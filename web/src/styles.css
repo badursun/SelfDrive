@@ -2971,3 +2971,21 @@ a.chip.port svg.lucide {
 .skill-source {
   font-size: 10.5px;
 }
+
+/* right bar: auditor state colour and group separator */
+.right-bar button.rb-on {
+  color: var(--ok);
+}
+.right-bar button.rb-off {
+  color: var(--bad);
+}
+.right-bar button.rb-on:hover,
+.right-bar button.rb-off:hover {
+  filter: brightness(1.25);
+}
+.rb-sep {
+  width: 22px;
+  height: 1px;
+  background: var(--line2);
+  margin: 6px 0;
+}

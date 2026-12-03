@@ -160,11 +160,11 @@ export function ProjectView({ project }: { project: Project }) {
               </Panel>
             </Group>
           </Panel>
-          {right && (
+          {right && (right !== 'verify' || project.settings.auditor) && (
             <>
               <Separator className="sep vertical" />
               <Panel id="right" defaultSize={380} minSize={280} maxSize="55%">
-                {right === 'verify' && (
+                {right === 'verify' && project.settings.auditor && (
                   <VerificationPanel project={project} tasks={st.tasks} evidence={st.evidence ?? []} verifying={st.verifying ?? []} />
                 )}
                 {right === 'skills' && <SkillsPanel project={project} />}
@@ -174,22 +174,35 @@ export function ProjectView({ project }: { project: Project }) {
           )}
         </Group>
         <nav className="right-bar">
-          <Tip label="Doğrulama" hint="SelfDrive'ın gözlemleri, bitti kontrolleri ve kararlar — görev görev" side="left">
-            <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')} aria-label="Doğrulama">
-              <ShieldCheck />
-              {(st.verifying?.length ?? 0) > 0 && <span className="rb-badge live">{st.verifying!.length}</span>}
+          {/* Group 1: independent verification — the auditor, and (when it is on) its audit history right below */}
+          <Tip
+            label={`Denetçi ${project.settings.auditor ? 'açık' : 'kapalı'}`}
+            hint={project.settings.auditor ? `Bağımsız doğrulama ajanı · ${STATE_LABEL[st.agents.auditor.state]}` : 'Bağımsız doğrulama ajanı ekle'}
+            side="left"
+          >
+            <button
+              className={`${right === 'auditor' ? 'active' : ''} ${project.settings.auditor ? 'rb-on' : 'rb-off'}`}
+              onClick={() => toggleRight('auditor')}
+              aria-label="Denetçi"
+            >
+              <ScanSearch />
+              {project.settings.auditor && <span className={`rb-dot s-${st.agents.auditor.state}`} />}
             </button>
           </Tip>
+          {project.settings.auditor && (
+            <Tip label="Doğrulama" hint="SelfDrive'ın gözlemleri, bitti kontrolleri ve kararlar — görev görev" side="left">
+              <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')} aria-label="Doğrulama">
+                <ShieldCheck />
+                {(st.verifying?.length ?? 0) > 0 && <span className="rb-badge live">{st.verifying!.length}</span>}
+              </button>
+            </Tip>
+          )}
+          <span className="rb-sep" />
+          {/* Group 2: what the agents know */}
           <Tip label="Skill'ler" hint={`${project.settings.skills.length} skill açık — proje bazında aç/kapa, oku, düzenle`} side="left">
             <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')} aria-label="Skill'ler">
               <Library />
               {project.settings.skills.length > 0 && <span className="rb-badge">{project.settings.skills.length}</span>}
-            </button>
-          </Tip>
-          <Tip label="Denetçi" hint={project.settings.auditor ? STATE_LABEL[st.agents.auditor.state] : 'Kapalı — bağımsız doğrulama ajanı ekle'} side="left">
-            <button className={right === 'auditor' ? 'active' : ''} onClick={() => toggleRight('auditor')} aria-label="Denetçi">
-              <ScanSearch />
-              {project.settings.auditor && <span className={`rb-dot s-${st.agents.auditor.state}`} />}
             </button>
           </Tip>
         </nav>
