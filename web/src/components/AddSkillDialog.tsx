@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CircleAlert, Download, FileCode2, FolderGit2, Loader2, PenLine, ShieldCheck } from 'lucide-react';
+import { CircleAlert, Download, FileCode2, FileText, FolderGit2, FolderOpen, HardDrive, Loader2, PenLine, ShieldCheck } from 'lucide-react';
 import { api } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { useAlert } from './ui.tsx';
@@ -20,7 +20,7 @@ interface Candidate {
 /** Add a skill to the library: from GitHub (with a safety preview) or written from scratch. */
 export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: string; onClose: () => void; onAdded: () => void }) {
   const alert = useAlert();
-  const [mode, setMode] = useState<'github' | 'write'>('github');
+  const [mode, setMode] = useState<'github' | 'local' | 'write'>('github');
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ token: string; repo: string; commit: string; candidates: Candidate[] } | null>(null);
@@ -46,10 +46,37 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
     }
   };
 
+  /** Read the picked files in the browser and send them for the same preview + scan as GitHub. */
+  const upload = async (list: FileList | null) => {
+    if (!list?.length) return;
+    setBusy(true);
+    setPreview(null);
+    try {
+      const files = await Promise.all(
+        [...list].map(
+          (f) =>
+            new Promise<{ path: string; data: string }>((resolve, reject) => {
+              const r = new FileReader();
+              r.onload = () => resolve({ path: (f as any).webkitRelativePath || f.name, data: String(r.result).split(',')[1] ?? '' });
+              r.onerror = () => reject(r.error);
+              r.readAsDataURL(f);
+            }),
+        ),
+      );
+      const p = await api('POST', '/skills/upload/preview', { files });
+      setPreview(p);
+      setPicked(p.candidates.filter((c: Candidate) => !c.warnings.length).map((c: Candidate) => c.dir));
+    } catch (e: any) {
+      alert('Yüklenemedi', e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const add = async () => {
     setBusy(true);
     try {
-      if (mode === 'github') await api('POST', '/skills/import/commit', { token: preview!.token, dirs: picked, projectId: enableHere ? projectId : null });
+      if (mode !== 'write') await api('POST', '/skills/import/commit', { token: preview!.token, dirs: picked, projectId: enableHere ? projectId : null });
       else await api('POST', '/skills/create', { name, description: desc, body, projectId: enableHere ? projectId : null });
       onAdded();
       onClose();
@@ -65,16 +92,39 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
   return (
     <Modal title="Skill ekle" onClose={onClose} wide>
       <div className="seg">
-        <button className={mode === 'github' ? 'active' : ''} onClick={() => setMode('github')}>
+        <button className={mode === 'github' ? 'active' : ''} onClick={() => (setMode('github'), setPreview(null))}>
           <FolderGit2 /> GitHub'dan
+        </button>
+        <button className={mode === 'local' ? 'active' : ''} onClick={() => (setMode('local'), setPreview(null))}>
+          <HardDrive /> Bilgisayardan
         </button>
         <button className={mode === 'write' ? 'active' : ''} onClick={() => setMode('write')}>
           <PenLine /> Kendim yazacağım
         </button>
       </div>
 
-      {mode === 'github' ? (
+      {mode !== 'write' ? (
         <div className="form">
+          {mode === 'local' ? (
+            <>
+              <div className="row">
+                <label className="file-pick">
+                  <input type="file" multiple {...({ webkitdirectory: '', directory: '' } as any)} onChange={(e) => void upload(e.target.files)} />
+                  <FolderOpen /> Klasör seç
+                </label>
+                <label className="file-pick">
+                  <input type="file" accept=".md,text/markdown" onChange={(e) => void upload(e.target.files)} />
+                  <FileText /> SKILL.md seç
+                </label>
+                {busy && <Loader2 className="spin" />}
+              </div>
+              <small className="muted">
+                Bir skill klasörü (içinde SKILL.md olan), birkaç skill içeren bir klasör ya da tek bir SKILL.md seçebilirsin. Dosyalar yüklenir, GitHub'dan
+                eklemedeki gibi taranır; sen seçmeden eklenmez.
+              </small>
+            </>
+          ) : (
+          <>
           <div className="row">
             <input
               style={{ flex: 1 }}
@@ -91,10 +141,13 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
             SelfDrive depoyu indirir (kod çalıştırmaz), içindeki skill'leri bulur ve her birini güvenlik taramasından geçirir. Sen bakıp seçmeden hiçbir şey
             eklenmez.
           </small>
+          </>
+          )}
           {preview && (
             <div className="imp-list">
               <div className="muted small">
-                {preview.repo} @ {preview.commit.slice(0, 7)} · {preview.candidates.length} skill bulundu
+                {preview.repo}
+                {preview.commit ? ` @ ${preview.commit.slice(0, 7)}` : ''} · {preview.candidates.length} skill bulundu
               </div>
               {preview.candidates.map((c) => (
                 <div key={c.dir} className={`imp ${c.warnings.length ? 'risky' : 'clean'}`}>
@@ -172,11 +225,11 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
         <button onClick={onClose}>Vazgeç</button>
         <button
           className={risky.length ? 'danger' : 'primary'}
-          disabled={busy || (mode === 'github' ? !preview || !picked.length : !name.trim() || !desc.trim())}
+          disabled={busy || (mode !== 'write' ? !preview || !picked.length : !name.trim() || !desc.trim())}
           onClick={add}
           title={risky.length ? 'Seçilenlerden bazılarında uyarı var' : undefined}
         >
-          {mode === 'github' ? `${picked.length || ''} skill ekle${risky.length ? ' (uyarılara rağmen)' : ''}` : 'Oluştur'}
+          {mode !== 'write' ? `${picked.length || ''} skill ekle${risky.length ? ' (uyarılara rağmen)' : ''}` : 'Oluştur'}
         </button>
       </div>
     </Modal>

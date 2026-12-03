@@ -11,7 +11,7 @@ import { BASE_URL, HOST, IS_PROD, PORT, ROOT, SKILL_PATH, WEB_DEV_PORT, readSkil
 import * as auth from './auth.ts';
 import { claudeSessions, codexSessions } from './sessionList.ts';
 import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from './skills.ts';
-import { commitImport, createSkill, previewImport, removeSkill, updateSkillMeta } from './skillImport.ts';
+import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
@@ -22,7 +22,8 @@ import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, 
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '4mb' }));
+// Larger limit only for skill uploads (files picked on the computer); everything else stays small.
+app.use((req, res, next) => (req.path === '/api/skills/upload/preview' ? next() : express.json({ limit: '4mb' })(req, res, next)));
 
 
 // ---------------- agent-facing endpoints (authenticated by per-agent token in the path) ----------------
@@ -260,6 +261,8 @@ api.get(
 
 // ---- adding your own skills ----
 api.post('/skills/import/preview', wrap((req) => previewImport(String(req.body?.url ?? ''))));
+// Files chosen on the user's computer arrive base64-encoded; this route alone accepts a larger body.
+api.post('/skills/upload/preview', express.json({ limit: '40mb' }), wrap((req) => previewUpload(req.body?.files ?? [])));
 
 api.post(
   '/skills/import/commit',

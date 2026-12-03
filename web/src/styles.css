@@ -3144,3 +3144,23 @@ textarea.mono {
   font-size: 12px;
   color: var(--bright);
 }
+
+.file-pick {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: #313131;
+  color: var(--text) !important;
+  cursor: pointer;
+  font-size: 13px !important;
+}
+.file-pick:hover {
+  background: #3a3a3a;
+}
+.file-pick input {
+  display: none;
+}

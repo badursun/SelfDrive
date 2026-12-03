@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, relative } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, normalize, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './config.ts';
 import { SKILLS_DIR, catalog, type SkillEntry } from './skills.ts';
@@ -130,16 +130,20 @@ export function parseGitHub(input: string): { owner: string; repo: string; ref: 
   throw new Error('GitHub bağlantısı anlaşılamadı (ör. https://github.com/sahip/depo/tree/main/skills/ad)');
 }
 
-export async function previewImport(url: string): Promise<ImportPreview> {
-  const g = parseGitHub(url);
+function newStaging(): { token: string; dest: string } {
   const token = randomBytes(8).toString('hex');
-  const dest = join(STAGING, token);
   mkdirSync(STAGING, { recursive: true });
   // Previews nobody added are dropped after an hour.
   for (const n of readdirSync(STAGING)) {
     const f = join(STAGING, n);
     if (Date.now() - statSync(f).mtimeMs > 3600_000) rmSync(f, { recursive: true, force: true });
   }
+  return { token, dest: join(STAGING, token) };
+}
+
+export async function previewImport(url: string): Promise<ImportPreview> {
+  const g = parseGitHub(url);
+  const { token, dest } = newStaging();
   const args = ['clone', '--depth', '1', '--quiet', ...(g.ref ? ['--branch', g.ref] : []), `https://github.com/${g.owner}/${g.repo}.git`, dest];
   try {
     // Cloning runs no code from the repository (no hooks, no install scripts).
@@ -151,7 +155,11 @@ export async function previewImport(url: string): Promise<ImportPreview> {
   const commit = (await run('git', ['-C', dest, 'rev-parse', 'HEAD'])).stdout.trim();
   const base = join(dest, g.path);
   if (!existsSync(base)) throw new Error(`Depoda bu yol yok: ${g.path}`);
+  return buildPreview(token, dest, base, `${g.owner}/${g.repo}`, commit);
+}
 
+/** Find every skill under `base`, describe and scan each, and remember the staging folder under `token`. */
+function buildPreview(token: string, dest: string, base: string, repo: string, commit: string): ImportPreview {
   // A skill folder, or a tree with several: every folder holding a SKILL.md (up to 40).
   const dirs: string[] = [];
   const walk = (d: string, depth: number) => {
@@ -188,8 +196,41 @@ export async function previewImport(url: string): Promise<ImportPreview> {
       skillMd: md.slice(0, 40_000),
     };
   });
-  writeFileSync(join(STAGING, `${token}.json`), JSON.stringify({ repo: `${g.owner}/${g.repo}`, commit, dest }));
-  return { token, repo: `${g.owner}/${g.repo}`, commit, candidates };
+  writeFileSync(join(STAGING, `${token}.json`), JSON.stringify({ repo, commit, dest }));
+  return { token, repo, commit, candidates };
+}
+
+/**
+ * Files picked on the user's computer (a skill folder, a folder of skills, or one SKILL.md), uploaded by the browser.
+ * Same preview and scan as a GitHub import.
+ */
+export function previewUpload(files: { path: string; data: string }[]): ImportPreview {
+  if (!Array.isArray(files) || !files.length) throw new Error('Dosya seçilmedi');
+  if (files.length > 2000) throw new Error('Çok fazla dosya (en fazla 2000)');
+  const { token, dest } = newStaging();
+  let total = 0;
+  for (const f of files) {
+    // Refuse (rather than quietly rewrite) anything that is not a plain relative path.
+    const raw = String(f.path);
+    if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.split('/').includes('..')) throw new Error(`geçersiz dosya yolu: ${raw}`);
+    const rel = normalize(raw);
+    if (/(^|\/)(\.git|node_modules|\.DS_Store)(\/|$)/.test(rel)) continue;
+    const buf = Buffer.from(String(f.data), 'base64');
+    total += buf.length;
+    if (total > 25 * 1024 * 1024) throw new Error('Toplam boyut 25 MB sınırını aşıyor');
+    const out = join(dest, rel);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, buf);
+  }
+  // A lone SKILL.md becomes a folder named after its frontmatter name.
+  const top = readdirSync(dest);
+  if (top.length === 1 && top[0] === 'SKILL.md') {
+    const fm = frontmatter(readFileSync(join(dest, 'SKILL.md'), 'utf8'));
+    const folder = slug(fm.name || 'skill');
+    mkdirSync(join(dest, folder));
+    renameSync(join(dest, 'SKILL.md'), join(dest, folder, 'SKILL.md'));
+  }
+  return buildPreview(token, dest, dest, 'bilgisayarından', '');
 }
 
 const slug = (s: string) =>
@@ -238,8 +279,7 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
       dirs: [id],
       use: {},
       origin: 'user',
-      url: `https://github.com/${meta.repo}/tree/${meta.commit}/${rel}`,
-      commit: meta.commit,
+      ...(meta.commit ? { url: `https://github.com/${meta.repo}/tree/${meta.commit}/${rel}`, commit: meta.commit } : {}),
     };
     list.push(entry);
     added.push(entry);
