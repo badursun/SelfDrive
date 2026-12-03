@@ -94,7 +94,7 @@ export function ProjectView({ project }: { project: Project }) {
               <Panel id="agents" minSize="20%">
                 <Group orientation="horizontal" className="fill" defaultLayout={hLayout.defaultLayout} onLayoutChanged={hLayout.onLayoutChanged}>
                   <Panel id="manager" defaultSize="38" minSize={300}>
-                    <section className="pane">
+                    <section className={`pane is-${st.agents.manager.state}`}>
                       <AgentBar project={project} role="manager" status={st.agents.manager} />
                       <Approvals projectId={project.id} status={st.agents.manager} />
                       <ManagerChat project={project} items={st.chat.manager ?? []} status={st.agents.manager} />
@@ -102,7 +102,7 @@ export function ProjectView({ project }: { project: Project }) {
                   </Panel>
                   <Separator className="sep vertical" />
                   <Panel id="developer" minSize={320}>
-                    <section className="pane">
+                    <section className={`pane is-${st.agents.developer.state}`}>
                       <AgentBar project={project} role="developer" status={st.agents.developer} />
                       <Approvals projectId={project.id} status={st.agents.developer} />
                       <DevTerminal project={project} status={st.agents.developer} chat={st.chat.developer ?? []} />
@@ -179,11 +179,15 @@ export function ProjectView({ project }: { project: Project }) {
           {/* Group 1: independent verification — the auditor, and (when it is on) its audit history right below */}
           <Tip
             label={`Denetçi ${project.settings.auditor ? 'açık' : 'kapalı'}`}
-            hint={project.settings.auditor ? `Bağımsız doğrulama ajanı · ${STATE_LABEL[st.agents.auditor.state]}` : 'Bağımsız doğrulama ajanı ekle'}
+            hint={
+              project.settings.auditor
+                ? `${STATE_LABEL[st.agents.auditor.state]}${st.agents.auditor.activity ? ` — ${st.agents.auditor.activity}` : ''}`
+                : 'Bağımsız doğrulama ajanı ekle'
+            }
             side="left"
           >
             <button
-              className={`${right === 'auditor' ? 'active' : ''} ${project.settings.auditor ? 'rb-on' : 'rb-off'}`}
+              className={`${right === 'auditor' ? 'active' : ''} ${project.settings.auditor ? 'rb-on' : 'rb-off'} rb-s-${project.settings.auditor ? st.agents.auditor.state : 'off'}`}
               onClick={() => toggleRight('auditor')}
               aria-label="Denetçi"
             >

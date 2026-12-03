@@ -1,6 +1,7 @@
 import { ScanSearch } from 'lucide-react';
 import type { AgentStatus, ChatItem, Project } from '../../../server/types.ts';
 import { api } from '../api.ts';
+import { STATE_LABEL, StateDot } from './bits.tsx';
 import { AgentBar } from './AgentBar.tsx';
 import { Approvals } from './Approvals.tsx';
 import { ChatPanel } from './ManagerChat.tsx';
@@ -35,8 +36,14 @@ export function AuditorPanel({ project, status, items }: { project: Project; sta
     );
   return (
     <div className="side-panel">
-      <section className="pane">
+      <section className={`pane is-${status.state}`}>
         <AgentBar project={project} role="auditor" status={status} />
+        {/* The panel is narrow, so the bar's activity text gets squeezed out: say it here in full, always. */}
+        <div className={`auditor-state s-${status.state}`}>
+          <StateDot state={status.state} />
+          <b>{STATE_LABEL[status.state]}</b>
+          <span>{status.activity || (status.state === 'stopped' ? 'Başlat ile açılır; doğrulama gelince çalışır.' : '')}</span>
+        </div>
         <Approvals projectId={project.id} status={status} />
         <ChatPanel project={project} role="auditor" items={items} status={status} />
       </section>

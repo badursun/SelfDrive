@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Project } from '../../../server/types.ts';
 import { useStore } from '../store.ts';
-import { STATE_LABEL } from './bits.tsx';
+import { STATE_LABEL, StateDot } from './bits.tsx';
 import { Coffee, HeartPulse, Mail, Repeat, Wifi, WifiOff, Workflow } from 'lucide-react';
 
 export function StatusBar({ online, project }: { online: boolean; project: Project | null }) {
@@ -34,6 +34,7 @@ export function StatusBar({ online, project }: { online: boolean; project: Proje
             return (
               <span key={r} className="sb-agent">
                 <span className="sb-sep" />
+                <StateDot state={a.state} />
                 <b>{r === 'manager' ? 'Yönetici' : r === 'developer' ? 'Yazılımcı' : 'Denetçi'}</b>
                 <span className="sb-model">
                   {cfg.adapter === 'claude' ? 'Claude' : cfg.adapter === 'codex' ? 'Codex' : cfg.adapter} {cfg.model ?? 'varsayılan'}

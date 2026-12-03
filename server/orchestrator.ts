@@ -1009,8 +1009,13 @@ export class ProjectRuntime {
     const a = this.agents[role];
     const pending = db.messages.pending(this.project.id, role);
     const since = this.lastActivity[role] ? ` · ${ago(this.lastActivity[role])}` : '';
-    // A stopped agent says nothing: its dot already shows it. Only pending mail is worth a line.
-    if (!a) return pending.length ? `başlatılınca ${pending.length} mesaj teslim edilecek` : '';
+    // Verifications handed to the auditor (step "denetçi inceliyor"): it must always say whether it is on them.
+    const audits = role === 'auditor' ? [...this.verifying].filter(([, step]) => /denetçi/.test(step)).map(([id]) => `#${id}`) : [];
+    // A stopped agent says nothing: its dot already shows it. Only pending mail (or waiting audits) is worth a line.
+    if (!a) {
+      if (audits.length) return `KAPALI — ${audits.join(', ')} doğrulaması onu bekliyor (Başlat ile devam eder)`;
+      return pending.length ? `başlatılınca ${pending.length} mesaj teslim edilecek` : '';
+    }
     const approval = [...a.approvals.values()][0];
     if (approval) return `onayını bekliyor: ${approval.title}`;
     const ask = db.attention.open(this.project.id).find((x) => x.role === role);
@@ -1023,11 +1028,13 @@ export class ProjectRuntime {
     const task = db.tasks.list(this.project.id).find((t) => t.status === 'in_progress' && t.id === this.currentTask);
     const runningSubs = db.subagents.list(this.project.id, 50).filter((s) => s.role === role && s.status === 'running').length;
     if (a.state === 'working') {
-      const what = role === 'developer' && task ? `#${task.id} ${task.title} üzerinde çalışıyor` : 'çalışıyor';
+      const what =
+        role === 'developer' && task ? `#${task.id} ${task.title} üzerinde çalışıyor` : audits.length ? `${audits.join(', ')} denetleniyor` : 'çalışıyor';
       const tool = a.tool ? ` · ${a.tool.name}${a.tool.detail ? `: ${clip(a.tool.detail, 70)}` : ''} (${ago(a.tool.since)})` : '';
       return `${what}${tool}${runningSubs ? ` · ${runningSubs} subagent` : ''}${a.detail ? ` · ${a.detail}` : ''}${since}`;
     }
     // idle
+    if (audits.length) return `${audits.join(', ')} doğrulaması sırada — ${pending.length ? 'mesaj teslim edilecek' : 'tur başlaması bekleniyor'}${since}`;
     if (pending.some((m) => m.wake) && role === 'manager' && !this.settings.autopilot)
       return `otopilot kapalı — ${pending.length} mesaj seni bekliyor (Uyandır ile teslim et)`;
     if (pending.length) return `boşta — ${pending.length} not sonraki turda iletilecek`;

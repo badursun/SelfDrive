@@ -3330,3 +3330,81 @@ textarea.mono {
   user-select: none;
   flex-shrink: 0;
 }
+
+/* The agent that is working stands out: blue frame and a tinted header; waiting for you = amber. */
+.pane {
+  position: relative;
+  transition: box-shadow 0.25s ease;
+}
+.pane.is-working {
+  box-shadow: inset 0 0 0 1px rgba(77, 170, 252, 0.55);
+}
+.pane.is-working > .agent-bar {
+  background: linear-gradient(90deg, rgba(77, 170, 252, 0.16), rgba(77, 170, 252, 0.04));
+}
+.pane.is-waiting {
+  box-shadow: inset 0 0 0 1px rgba(204, 167, 0, 0.6);
+}
+.pane.is-waiting > .agent-bar {
+  background: linear-gradient(90deg, rgba(204, 167, 0, 0.18), rgba(204, 167, 0, 0.04));
+}
+.pane.is-stopped > .agent-bar,
+.pane.is-error > .agent-bar {
+  opacity: 0.85;
+}
+/* Right-bar auditor icon follows the auditor's state. */
+.right-bar button.rb-s-working svg {
+  color: var(--work) !important;
+  animation: pulse 1.2s infinite;
+}
+.right-bar button.rb-s-waiting svg {
+  color: var(--warn) !important;
+  animation: pulse 0.8s infinite;
+}
+.right-bar button.rb-s-working .rb-dot,
+.right-bar button.rb-s-waiting .rb-dot {
+  width: 9px;
+  height: 9px;
+  bottom: 7px;
+  right: 7px;
+  box-shadow: 0 0 0 2px #000;
+}
+.sb-agent .dot {
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.auditor-state {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.auditor-state .dot {
+  align-self: center;
+  flex-shrink: 0;
+}
+.auditor-state b {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.auditor-state span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.auditor-state.s-working b {
+  color: var(--work);
+}
+.auditor-state.s-waiting b {
+  color: var(--warn);
+}
+.auditor-state.s-stopped b,
+.auditor-state.s-error b {
+  color: var(--bad);
+}
