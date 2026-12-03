@@ -1,0 +1,220 @@
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+/** A conversation an agent CLI already has on disk for a folder (including ones made outside SelfDrive). */
+export interface SessionInfo {
+  id: string;
+  title: string | null;
+  firstPrompt: string | null;
+  lastPrompt: string | null;
+  updatedAt: number;
+  size: number;
+  /** Where it was started: Codex app, Codex CLI, Claude Code, SelfDrive… */
+  origin?: string | null;
+  archived?: boolean;
+  /** Another program (e.g. the Codex app) holds this conversation open right now. */
+  openElsewhere?: boolean;
+}
+
+function readSlice(path: string, from: 'head' | 'tail', bytes: number): string {
+  let fd: number | null = null;
+  try {
+    const size = statSync(path).size;
+    fd = openSync(path, 'r');
+    const len = Math.min(bytes, size);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, from === 'head' ? 0 : size - len);
+    return buf.toString('utf8');
+  } catch {
+    return '';
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+
+const lines = (s: string, dropFirst: boolean) => {
+  const all = s.split('\n');
+  return (dropFirst ? all.slice(1) : all.slice(0, -1)).filter(Boolean);
+};
+const parse = (l: string) => {
+  try {
+    return JSON.parse(l);
+  } catch {
+    return null;
+  }
+};
+const oneLine = (s: string, n = 160) => {
+  const t = s.replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n) + '…' : t;
+};
+
+function userText(e: any): string | null {
+  if (e?.type !== 'user' || e.isMeta) return null;
+  const c = e.message?.content;
+  const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x: any) => x.type === 'text').map((x: any) => x.text).join(' ') : '';
+  if (!text.trim() || text.startsWith('<') || text.startsWith('Caveat:')) return null;
+  return text;
+}
+
+/** Claude keeps one JSONL per session in ~/.claude/projects/<folder with / and . turned into ->/. */
+export function claudeSessions(cwd: string): SessionInfo[] {
+  const dir = join(homedir(), '.claude', 'projects', cwd.replace(/[/.]/g, '-'));
+  if (!existsSync(dir)) return [];
+  const out: SessionInfo[] = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.jsonl')) continue;
+    const path = join(dir, name);
+    const st = statSync(path);
+    if (st.size < 200) continue;
+    // Files can be hundreds of MB: read only the head (first prompt) and the tail (latest title / prompt).
+    let firstPrompt: string | null = null;
+    for (const l of lines(readSlice(path, 'head', 512 * 1024), false)) {
+      const t = userText(parse(l));
+      if (t) {
+        firstPrompt = oneLine(t);
+        break;
+      }
+    }
+    let title: string | null = null;
+    let lastPrompt: string | null = null;
+    const tail = lines(readSlice(path, 'tail', 512 * 1024), true).reverse();
+    for (const l of tail) {
+      const e = parse(l);
+      if (!e) continue;
+      if (!title && (e.type === 'custom-title' || e.type === 'ai-title' || e.type === 'summary'))
+        title = e.customTitle ?? e.aiTitle ?? e.title ?? e.summary ?? null;
+      if (!lastPrompt && e.type === 'last-prompt' && typeof e.lastPrompt === 'string') lastPrompt = oneLine(e.lastPrompt);
+      if (!lastPrompt) {
+        const t = userText(e);
+        if (t) lastPrompt = oneLine(t);
+      }
+      if (title && lastPrompt) break;
+    }
+    if (!firstPrompt && !lastPrompt) continue; // nothing ever said: not worth resuming
+    out.push({ id: name.replace(/\.jsonl$/, ''), title, firstPrompt, lastPrompt, updatedAt: st.mtimeMs, size: st.size });
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+const ORIGIN: Record<string, string> = {
+  codex_work_desktop: 'Codex uygulaması',
+  codex_desktop: 'Codex uygulaması',
+  'codex-tui': 'Codex CLI',
+  codex_exec: 'codex exec',
+  codex_vscode: 'VS Code',
+  selfdrive: 'SelfDrive',
+};
+
+/** Codex keeps a writer lock per open thread; a lock some process holds means the thread is open there. */
+function codexLockHolders(ids: string[]): Set<string> {
+  const dir = join(homedir(), '.codex', 'thread-writer-locks');
+  const files = ids.map((id) => join(dir, `${id}.lock`)).filter((f) => existsSync(f));
+  const held = new Set<string>();
+  if (!files.length) return held;
+  try {
+    const out = execFileSync('/usr/sbin/lsof', ['-F', 'n', ...files], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
+    for (const line of out.split('\n')) if (line.startsWith('n')) held.add(line.slice(1).split('/').pop()!.replace(/\.lock$/, ''));
+  } catch (e: any) {
+    // lsof exits 1 when no file is open; its stdout still lists the open ones.
+    for (const line of String(e?.stdout ?? '').split('\n')) if (line.startsWith('n')) held.add(line.slice(1).split('/').pop()!.replace(/\.lock$/, ''));
+  }
+  return held;
+}
+
+/** Codex's own thread index (~/.codex/state_N.sqlite): titles as the app shows them, all dates, archive state. */
+function codexSessionsFromState(cwd: string): SessionInfo[] | null {
+  const dir = join(homedir(), '.codex');
+  const db = readdirSync(dir)
+    .filter((f) => /^state_\d+\.sqlite$/.test(f))
+    .sort((a, b) => Number(b.match(/\d+/)![0]) - Number(a.match(/\d+/)![0]))[0];
+  if (!db) return null;
+  let conn: DatabaseSync | null = null;
+  try {
+    conn = new DatabaseSync(join(dir, db), { readOnly: true });
+    const rows = conn
+      .prepare(
+        `SELECT id, name, title, first_user_message, preview, updated_at_ms, updated_at, archived, originator, rollout_path
+           FROM threads
+          WHERE cwd = ? AND agent_role IS NULL AND source NOT LIKE '{"subagent"%'
+          ORDER BY COALESCE(updated_at_ms, updated_at * 1000) DESC LIMIT 300`,
+      )
+      .all(cwd) as any[];
+    const held = codexLockHolders(rows.map((r) => r.id));
+    return rows.map((r) => {
+      let size = 0;
+      try {
+        size = statSync(r.rollout_path).size;
+      } catch {}
+      return {
+        id: r.id,
+        title: r.name || r.title || null,
+        firstPrompt: r.first_user_message ? oneLine(r.first_user_message) : null,
+        lastPrompt: r.preview ? oneLine(r.preview) : null,
+        updatedAt: r.updated_at_ms ?? r.updated_at * 1000,
+        size,
+        origin: ORIGIN[r.originator] ?? r.originator ?? null,
+        archived: !!r.archived,
+        openElsewhere: held.has(r.id),
+      };
+    });
+  } catch {
+    return null;
+  } finally {
+    conn?.close();
+  }
+}
+
+/** Codex sessions for a folder: from Codex's thread index, or by scanning rollouts if that is unavailable. */
+export function codexSessions(cwd: string, days = 90): SessionInfo[] {
+  const fromState = codexSessionsFromState(cwd);
+  if (fromState) return fromState;
+  return codexSessionsFromRollouts(cwd, days);
+}
+
+/** Codex sessions live in ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl; the first line names the folder. */
+function codexSessionsFromRollouts(cwd: string, days: number): SessionInfo[] {
+  const base = join(homedir(), '.codex', 'sessions');
+  const out: SessionInfo[] = [];
+  for (let back = 0; back < days; back++) {
+    const d = new Date(Date.now() - back * 86400_000);
+    const dir = join(base, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
+      const path = join(dir, name);
+      const head = readSlice(path, 'head', 512 * 1024);
+      const meta = parse(head.split('\n')[0])?.payload;
+      if (!meta || meta.cwd !== cwd || meta.source?.subagent) continue;
+      let firstPrompt: string | null = null;
+      for (const l of lines(head, false).slice(1)) {
+        const e = parse(l);
+        const p = e?.payload;
+        if (e?.type === 'response_item' && p?.type === 'message' && p.role === 'user') {
+          const t = (p.content ?? []).map((c: any) => c.text ?? '').join(' ');
+          if (t.trim() && !t.startsWith('<')) {
+            firstPrompt = oneLine(t);
+            break;
+          }
+        }
+      }
+      let lastPrompt: string | null = null;
+      for (const l of lines(readSlice(path, 'tail', 256 * 1024), true).reverse()) {
+        const e = parse(l);
+        const p = e?.payload;
+        if (e?.type === 'response_item' && p?.type === 'message' && p.role === 'user') {
+          const t = (p.content ?? []).map((c: any) => c.text ?? '').join(' ');
+          if (t.trim() && !t.startsWith('<')) {
+            lastPrompt = oneLine(t);
+            break;
+          }
+        }
+      }
+      const st = statSync(path);
+      out.push({ id: meta.id, title: null, firstPrompt, lastPrompt, updatedAt: st.mtimeMs, size: st.size });
+    }
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}

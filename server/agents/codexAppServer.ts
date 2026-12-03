@@ -1,0 +1,332 @@
+import type { AgentConfig } from '../types.ts';
+import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
+import { AgentRuntime, chatItem, type AgentHost } from './base.ts';
+import { codexPermission } from '../adapters/codexShared.ts';
+import { SKILL_PATH } from '../config.ts';
+
+/** Codex through `codex app-server` (JSON-RPC, thread/turn model). Used for chat views. */
+export class CodexAppServerAgent extends AgentRuntime {
+  readonly transport = 'codex-app-server';
+  readonly canSteer = true;
+  private rpc: JsonRpcProcess | null = null;
+  private threadId: string | null = null;
+  private turnId: string | null = null;
+  private lastAgentText: string | null = null;
+  private stopping = false;
+  /** A new thread gets the SelfDrive skill attached to its first turn. */
+  private needsSkill = false;
+  private spawnPrompts: string[] = [];
+
+  constructor(
+    host: AgentHost,
+    config: AgentConfig,
+    private bin: string,
+  ) {
+    super(host, config);
+  }
+
+  async start() {
+    if (this.rpc) return;
+    this.stopping = false;
+    this.setState('starting', null);
+    const rpc = new JsonRpcProcess(this.bin, ['app-server'], { cwd: this.host.project.path, strict: false });
+    this.rpc = rpc;
+    rpc.on('notification', (m: string, p: any) => this.onNotification(m, p));
+    rpc.on('request', (r: RpcRequest) => void this.onRequest(r));
+    rpc.on('stderr', (t: string) => {
+      if (/error/i.test(t)) this.host.onEvent('stderr', `${this.host.role}: ${t.trim().slice(0, 400)}`);
+    });
+    rpc.on('exit', (code: number) => {
+      this.rpc = null;
+      this.turnId = null;
+      this.setState(this.stopping ? 'stopped' : 'error', this.stopping ? null : `app-server exited (${code})`);
+    });
+
+    try {
+      await rpc.request('initialize', { clientInfo: { name: 'selfdrive', title: 'SelfDrive', version: '0.1.0' }, capabilities: null }, 20000);
+      rpc.notify('initialized');
+      const perm = codexPermission(this.config.permission);
+      const common = {
+        model: this.config.model || null,
+        cwd: this.host.project.path,
+        approvalPolicy: perm.approval,
+        sandbox: perm.sandbox,
+        developerInstructions: this.host.systemPrompt,
+        config: { mcp_servers: { selfdrive: { url: this.host.mcpUrl } } },
+      };
+      const prev = this.host.session;
+      let res: any;
+      if (prev?.resumable) {
+        try {
+          res = await rpc.request('thread/resume', { threadId: prev.sessionId, ...common }, 30000);
+        } catch (err: any) {
+          this.host.onEvent('agent', `${this.host.role}: could not resume thread (${err.message}), starting a new one`);
+        }
+      }
+      if (!res) {
+        res = await rpc.request('thread/start', common, 30000);
+        this.needsSkill = true;
+      }
+      this.threadId = res.thread.id;
+      this.host.saveSession(this.threadId!, true);
+      this.setState('idle', null);
+    } catch (err: any) {
+      this.setState('error', err.message);
+      rpc.kill();
+    }
+  }
+
+  async stop() {
+    this.stopping = true;
+    this.rpc?.kill();
+    if (!this.rpc) this.setState('stopped', null);
+  }
+
+  async send(text: string) {
+    if (!this.rpc || !this.threadId) throw new Error('agent not running');
+    const input: any[] = [{ type: 'text', text, text_elements: [] }];
+    if (this.needsSkill) {
+      input.unshift({ type: 'skill', name: 'selfdrive', path: SKILL_PATH });
+      this.needsSkill = false;
+    }
+    if (this.turnId && this.state !== 'idle') {
+      await this.rpc.request('turn/steer', { threadId: this.threadId, input, expectedTurnId: this.turnId });
+      return;
+    }
+    this.setState('working', null);
+    this.host.onTurnStart('selfdrive');
+    const res = await this.rpc.request('turn/start', {
+      threadId: this.threadId,
+      input,
+      effort: this.config.effort || null,
+    });
+    this.turnId = res?.turn?.id ?? this.turnId;
+  }
+
+  pid() {
+    return this.rpc?.child.pid ?? null;
+  }
+
+  async readThread(threadId: string) {
+    if (!this.rpc) return null;
+    const res = await this.rpc.request('thread/read', { threadId, includeTurns: true }, 20000).catch(() => null);
+    return res?.thread ?? null;
+  }
+
+  async interrupt() {
+    if (this.rpc && this.threadId && this.turnId)
+      await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId: this.turnId }).catch(() => {});
+  }
+
+  async compact() {
+    if (this.rpc && this.threadId) {
+      this.host.onCompact('start');
+      await this.rpc.request('thread/compact/start', { threadId: this.threadId }).catch((e) => this.host.onEvent('error', e.message));
+    }
+  }
+
+  private onNotification(method: string, p: any) {
+    switch (method) {
+      case 'turn/started':
+        this.turnId = p.turn?.id ?? this.turnId;
+        this.lastAgentText = null;
+        if (this.state !== 'working') this.setState('working', null);
+        break;
+      case 'turn/completed': {
+        this.turnId = null;
+        const status = p.turn?.status;
+        if (status === 'failed') this.host.onChat(chatItem(this.host.role, 'error', p.turn?.error?.message ?? 'turn failed'));
+        this.setState('idle', null);
+        this.host.onTurnEnd({ lastMessage: this.lastAgentText, reason: `turn ${status}` });
+        break;
+      }
+      case 'item/started':
+        this.onItem(p.item, false);
+        break;
+      case 'item/completed':
+        this.onItem(p.item, true);
+        break;
+      case 'item/agentMessage/delta':
+        this.host.onChatDelta(p.itemId, p.delta);
+        break;
+      case 'thread/tokenUsage/updated': {
+        const u = p.tokenUsage;
+        if (u) this.setContext(u.last?.inputTokens ?? u.total?.inputTokens ?? 0, u.modelContextWindow ?? null);
+        break;
+      }
+      case 'thread/compacted':
+        this.host.onCompact('done');
+        break;
+      case 'error':
+        this.host.onChat(chatItem(this.host.role, 'error', p?.error?.message ?? JSON.stringify(p)));
+        break;
+    }
+  }
+
+  private onItem(item: any, done: boolean) {
+    const role = this.host.role;
+    const status = done ? 'done' : 'running';
+    switch (item.type) {
+      case 'agentMessage':
+        if (done) this.lastAgentText = item.text;
+        this.host.onChat(chatItem(role, 'agent', item.text ?? '', { id: item.id, status }));
+        break;
+      case 'reasoning': {
+        const text = [...(item.summary ?? [])].join('\n').trim();
+        if (done && text) this.host.onChat(chatItem(role, 'reasoning', text, { id: item.id }));
+        break;
+      }
+      case 'commandExecution':
+        this.setTool(done ? null : { name: 'shell', detail: String(item.command ?? '').slice(0, 200), since: Date.now() });
+        this.host.onChat(
+          chatItem(role, 'command', done ? (item.aggregatedOutput ?? '').slice(-4000) : '', {
+            id: item.id,
+            title: item.command,
+            status: done ? (item.exitCode === 0 ? 'ok' : `exit ${item.exitCode ?? '?'}`) : 'running',
+          }),
+        );
+        break;
+      case 'fileChange':
+        this.host.onChat(
+          chatItem(role, 'file', (item.changes ?? []).map((c: any) => `${c.kind?.type ?? c.kind ?? 'edit'} ${c.path}`).join('\n'), {
+            id: item.id,
+            title: 'File changes',
+            status,
+          }),
+        );
+        break;
+      case 'mcpToolCall':
+        this.setTool(done ? null : { name: `${item.server}.${item.tool}`, detail: '', since: Date.now() });
+        this.host.onChat(
+          chatItem(role, 'tool', done ? mcpResultText(item).slice(0, 3000) : JSON.stringify(item.arguments ?? {}, null, 1), {
+            id: item.id,
+            title: `${item.server}.${item.tool}`,
+            status: done ? (item.error ? 'error' : 'ok') : 'running',
+          }),
+        );
+        break;
+      case 'webSearch':
+        if (done) this.host.onChat(chatItem(role, 'tool', item.query ?? '', { id: item.id, title: 'web search', status: 'ok' }));
+        break;
+      case 'collabAgentToolCall':
+        if (item.tool === 'spawnAgent' && !done && item.prompt) this.spawnPrompts.push(item.prompt);
+        break;
+      case 'subAgentActivity':
+        if (!done) break;
+        if (item.kind === 'started')
+          this.host.onSubagent({ kind: 'start', agentId: item.agentThreadId, agentType: item.agentPath || 'subagent', threadId: item.agentThreadId, prompt: this.spawnPrompts.shift() });
+        else if (item.kind === 'completed' || item.kind === 'interrupted')
+          this.host.onSubagent({ kind: 'stop', agentId: item.agentThreadId, lastMessage: null, failed: item.kind === 'interrupted' });
+        break;
+      case 'contextCompaction':
+        if (done) this.host.onChat(chatItem(role, 'system', 'Context compacted', { id: item.id }));
+        break;
+    }
+  }
+
+  private async onRequest(r: RpcRequest) {
+    const rpc = this.rpc!;
+    const p = r.params ?? {};
+    const role = this.host.role;
+    const id = `${role}-${r.id}`;
+    switch (r.method) {
+      case 'item/commandExecution/requestApproval':
+      case 'execCommandApproval': {
+        const choice = await this.addApproval({
+          id,
+          role,
+          source: 'permission',
+          autoOption: 'acceptForSession',
+          title: 'Komut çalıştırılsın mı?',
+          detail: [p.command ?? (Array.isArray(p.command) ? p.command.join(' ') : ''), p.cwd, p.reason].filter(Boolean).join('\n'),
+          options: [
+            { id: 'accept', label: 'Allow', kind: 'allow' },
+            { id: 'acceptForSession', label: 'Allow for session', kind: 'allow' },
+            { id: 'decline', label: 'Deny', kind: 'deny' },
+          ],
+        });
+        rpc.respond(r.id, r.method === 'execCommandApproval' ? { decision: legacy(choice) } : { decision: choice });
+        break;
+      }
+      case 'item/fileChange/requestApproval':
+      case 'applyPatchApproval': {
+        const choice = await this.addApproval({
+          id,
+          role,
+          source: 'permission',
+          autoOption: 'acceptForSession',
+          title: 'Dosya değişiklikleri uygulansın mı?',
+          detail: [p.reason, p.grantRoot].filter(Boolean).join('\n') || 'The agent wants to edit files.',
+          options: [
+            { id: 'accept', label: 'Allow', kind: 'allow' },
+            { id: 'acceptForSession', label: 'Allow for session', kind: 'allow' },
+            { id: 'decline', label: 'Deny', kind: 'deny' },
+          ],
+        });
+        rpc.respond(r.id, r.method === 'applyPatchApproval' ? { decision: legacy(choice) } : { decision: choice });
+        break;
+      }
+      case 'item/permissions/requestApproval': {
+        const choice = await this.addApproval({
+          id,
+          role,
+          source: 'permission',
+          autoOption: 'session',
+          title: 'Ek yetki verilsin mi?',
+          detail: `${p.reason ?? ''}\n${JSON.stringify(p.permissions ?? {}, null, 1)}`.trim(),
+          options: [
+            { id: 'turn', label: 'Allow this turn', kind: 'allow' },
+            { id: 'session', label: 'Allow for session', kind: 'allow' },
+            { id: 'deny', label: 'Deny', kind: 'deny' },
+          ],
+        });
+        rpc.respond(r.id, choice === 'deny' ? { permissions: {}, scope: 'turn' } : { permissions: p.permissions ?? {}, scope: choice });
+        break;
+      }
+      case 'mcpServer/elicitation/request': {
+        // Our own MCP server never elicits, but Codex can ask before calling a tool.
+        if (p.serverName === 'selfdrive') {
+          rpc.respond(r.id, { action: 'accept', content: {}, _meta: null });
+          break;
+        }
+        const choice = await this.addApproval({
+          id,
+          role,
+          source: 'question',
+          autoOption: 'accept',
+          title: `${p.serverName} soruyor`,
+          detail: p.message ?? '',
+          options: [
+            { id: 'accept', label: 'Accept', kind: 'allow' },
+            { id: 'decline', label: 'Decline', kind: 'deny' },
+          ],
+        });
+        rpc.respond(r.id, { action: choice, content: choice === 'accept' ? {} : null, _meta: null });
+        break;
+      }
+      case 'item/tool/requestUserInput': {
+        // Questions are routed into the chat as text; we answer with the first option so the turn can finish.
+        const answers: Record<string, unknown> = {};
+        for (const q of p.questions ?? []) {
+          this.host.onChat(chatItem(role, 'system', `Question from agent: ${q.question}`));
+          answers[q.id] = { answers: q.options?.[0]?.label ? [q.options[0].label] : [] };
+        }
+        rpc.respond(r.id, { answers });
+        break;
+      }
+      default:
+        rpc.respondError(r.id, `selfdrive does not handle ${r.method}`);
+    }
+  }
+}
+
+function legacy(choice: string) {
+  return choice === 'accept' ? 'approved' : choice === 'acceptForSession' ? 'approved_for_session' : 'denied';
+}
+
+function mcpResultText(item: any): string {
+  if (item.error) return typeof item.error === 'string' ? item.error : (item.error.message ?? JSON.stringify(item.error));
+  const content = item.result?.content;
+  if (Array.isArray(content)) return content.map((c: any) => c.text ?? `[${c.type}]`).join('\n');
+  return JSON.stringify(item.result ?? '', null, 1);
+}

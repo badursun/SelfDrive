@@ -1,0 +1,971 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { bus } from './bus.ts';
+import { BASE_URL } from './config.ts';
+import * as db from './db.ts';
+import { chatItem, type AgentHost, type AgentRuntime, type SubagentEvent, type TurnEnd } from './agents/base.ts';
+import { getAdapter, resolveBin } from './adapters/registry.ts';
+import { developerPrompt, managerPrompt } from './prompts.ts';
+import { parseCodexRollout } from './adapters/codexRollout.ts';
+import {
+  ROLE_VIEW,
+  ROLES,
+  type AgentMessage,
+  type AgentStatus,
+  type ChatItem,
+  type MessageKind,
+  type Party,
+  type Project,
+  type ProjectSettings,
+  type Role,
+  type Subagent,
+  type Task,
+  type TaskStatus,
+  type TriggerEvent,
+} from './types.ts';
+
+/** token -> agent, for the hook and MCP endpoints. */
+const agentTokens = new Map<string, { projectId: string; role: Role }>();
+export function lookupAgentToken(token: string) {
+  return agentTokens.get(token) ?? null;
+}
+
+const clip = (s: string | null | undefined, n: number) => (!s ? '' : s.length > n ? s.slice(0, n) + ' …' : s);
+const ago = (ts: number) => {
+  const s = Math.round((Date.now() - ts) / 1000);
+  return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
+};
+const NAME: Record<Party, string> = { manager: 'Manager', developer: 'Developer', user: 'User', system: 'SelfDrive' };
+const other = (r: Role): Role => (r === 'manager' ? 'developer' : 'manager');
+
+/** How a message looks inside the recipient's context. */
+function render(m: AgentMessage): string {
+  const meta = [`from ${NAME[m.sender]}`, m.kind, m.taskId ? `task #${m.taskId}` : null, `msg #${m.id}`].filter(Boolean).join(' · ');
+  return `[SelfDrive · ${meta}]\n${m.text}`;
+}
+
+/** Everything that runs for one project: its two agents, the mailbox between them and the wake-up logic. */
+export class ProjectRuntime {
+  readonly agents: Partial<Record<Role, AgentRuntime>> = {};
+  private readonly tokens = {} as Record<Role, string>;
+  private autoWakes = 0;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private nextHeartbeat: number | null = null;
+  private driveTimer: NodeJS.Timeout | null = null;
+  /** Automatic "board has work" wake-ups in a row that changed nothing. */
+  private driveStreak = 0;
+  private devTurn = { source: 'selfdrive' as 'selfdrive' | 'direct', reported: false, asked: false, startedAt: 0 };
+  private lastActivity: Record<Role, number> = { manager: 0, developer: 0 };
+  /** Who sent what we last put into the developer: the user's own messages do not wake the manager. */
+  private lastDevSender: Party = 'system';
+  private pumping: Record<Role, boolean> = { manager: false, developer: false };
+  private pumpAgain: Record<Role, boolean> = { manager: false, developer: false };
+  /** Claude announces a spawn (PreToolUse) before the subagent id exists (SubagentStart). */
+  termSize: Partial<Record<Role, { cols: number; rows: number }>> = {};
+  /** The manager handed work over (or asked the user) during its current turn. */
+  private managerMoved = false;
+  /** The manager's current turn was started by the user typing: they are present, no stall alert needed. */
+  private managerTurnByUser = false;
+  /** Last thing each agent said at the end of a turn: shows why it stopped. */
+  private lastWords: Record<Role, string | null> = { manager: null, developer: null };
+  /** Task the developer was last handed. */
+  private currentTask: number | null = null;
+  /** Developer question the manager has not answered yet. */
+  private pendingQuestion: string | null = null;
+  /** Roles whose settings changed mid-turn; restarted (same session) as soon as they are idle. */
+  private pendingRestart: Record<Role, boolean> = { manager: false, developer: false };
+  private spawnQueue: Record<Role, { description: string; prompt: string; agentType: string }[]> = { manager: [], developer: [] };
+
+  constructor(public project: Project) {
+    for (const role of ROLES) {
+      const token = randomBytes(18).toString('hex');
+      this.tokens[role] = token;
+      agentTokens.set(token, { projectId: project.id, role });
+    }
+    this.scheduleHeartbeat();
+  }
+
+  get settings(): ProjectSettings {
+    return this.project.settings;
+  }
+
+  // ======================= agent lifecycle =======================
+
+  private host(role: Role): AgentHost {
+    const rt = this;
+    const cfg = () => rt.settings.agents[role];
+    return {
+      get project() {
+        return rt.project;
+      },
+      role,
+      mcpUrl: `${BASE_URL}/mcp/${this.tokens[role]}`,
+      hookUrl: `${BASE_URL}/hook/${this.tokens[role]}`,
+      get systemPrompt() {
+        return rt.systemPrompt(role);
+      },
+      get session() {
+        return db.sessions.get(rt.project.id, role, cfg().adapter);
+      },
+      get autoApprove() {
+        return rt.settings.fullAuto;
+      },
+      get termSize() {
+        return rt.termSize[role] ?? null;
+      },
+      get livePermission() {
+        return rt.settings.agents[role].permission;
+      },
+      get pendingRestart() {
+        return rt.pendingRestart[role];
+      },
+      saveSession: (id, resumable) => db.sessions.set(rt.project.id, role, cfg().adapter, id, resumable),
+      onStatus: () => {
+        this.broadcastStatus(role);
+        const a = this.agents[role];
+        if (a && (a.state === 'idle' || a.state === 'working')) queueMicrotask(() => void this.pump(role));
+        this.onAnyStatus();
+      },
+      onChat: (item) => this.recordChat(item),
+      onChatDelta: (itemId, delta) => bus.send({ type: 'chat-delta', projectId: this.project.id, role, itemId, delta }),
+      onPty: (data, reset) =>
+        bus.send(reset ? { type: 'pty-reset', projectId: this.project.id, role, data } : { type: 'pty', projectId: this.project.id, role, data }),
+      onTurnStart: (source) => this.onTurnStart(role, source),
+      onTurnEnd: (info) => this.onTurnEnd(role, info),
+      onCompact: (phase) => {
+        this.event('compact', `${role}: context compaction ${phase === 'start' ? 'started' : 'finished'}`);
+        if (phase === 'done') this.fire('compact', `${role} compacted its context`);
+      },
+      onEvent: (type, text) => this.event(type, text),
+      onSubagent: (ev) => this.onSubagent(role, ev),
+      runningSubagents: () => db.subagents.list(rt.project.id, 100).filter((s) => s.role === role && s.status === 'running').length,
+    };
+  }
+
+  systemPrompt(role: Role) {
+    return role === 'manager' ? managerPrompt(this.project, this.settings) : developerPrompt(this.project, this.settings);
+  }
+
+  mcpUrl(role: Role) {
+    return `${BASE_URL}/mcp/${this.tokens[role]}`;
+  }
+
+  async startAgent(role: Role) {
+    if (this.agents[role]) return this.agents[role]!;
+    const config = this.settings.agents[role];
+    const adapter = getAdapter(config.adapter);
+    if (!adapter) throw new Error(`unknown adapter "${config.adapter}"`);
+    const bin = resolveBin(adapter.command);
+    if (!bin) throw new Error(`${adapter.name} is not installed (${adapter.command} not on PATH)`);
+    const view = adapter.views.includes(ROLE_VIEW[role]) ? ROLE_VIEW[role] : adapter.views[0];
+    const agent = adapter.create(view, this.host(role), { ...config }, bin);
+    this.agents[role] = agent;
+    this.setRunning(true);
+    this.event('agent', `${role}: starting ${adapter.name}${config.model ? ` (${config.model})` : ''} as ${agent.transport}`);
+    await agent.start();
+    return agent;
+  }
+
+  async stopAgent(role: Role) {
+    const a = this.agents[role];
+    if (!a) return;
+    await a.stop();
+    delete this.agents[role];
+    this.broadcastStatus(role);
+    this.onAnyStatus();
+  }
+
+  async restartAgent(role: Role, opts: { fresh?: boolean } = {}) {
+    this.pendingRestart[role] = false;
+    await this.stopAgent(role);
+    if (opts.fresh) db.sessions.clear(this.project.id, role, this.settings.agents[role].adapter);
+    await this.startAgent(role);
+  }
+
+  private setRunning(running: boolean) {
+    if (this.project.running === running) return;
+    this.project = { ...this.project, running, lastActiveAt: Date.now() };
+    db.projects.setRunning(this.project.id, running);
+    bus.send({ type: 'projects', projects: db.projects.list() });
+    this.scheduleHeartbeat();
+  }
+
+  /** One-click resume: both agents back on their saved sessions, pending messages delivered. */
+  async run() {
+    this.setRunning(true);
+    this.autoWakes = 0;
+    this.driveStreak = 0;
+    for (const role of ROLES) {
+      try {
+        await this.startAgent(role);
+      } catch (err: any) {
+        this.event('error', `${role}: ${err.message}`);
+      }
+    }
+    // Starting only brings the agents back on their sessions; it does not start a turn by itself.
+    // Messages that were already waiting are still delivered.
+    for (const r of ROLES) void this.pump(r);
+    this.event('project', 'project resumed');
+    this.scheduleDrive();
+  }
+
+  async pause() {
+    this.setRunning(false);
+    if (this.driveTimer) clearTimeout(this.driveTimer);
+    for (const role of ROLES) await this.stopAgent(role);
+    this.event('project', 'project paused; pending messages are kept');
+  }
+
+  async updateSettings(next: ProjectSettings) {
+    const prev = this.settings;
+    this.project = { ...this.project, settings: next };
+    db.projects.update(this.project.id, { settings: next });
+    if (prev.heartbeatMin !== next.heartbeatMin) this.scheduleHeartbeat();
+    if ((!prev.autopilot && next.autopilot) || (!prev.fullAuto && next.fullAuto)) {
+      this.autoWakes = 0;
+      this.driveStreak = 0;
+      for (const r of ROLES) void this.pump(r);
+      this.scheduleDrive();
+    }
+    if (!prev.fullAuto && next.fullAuto) for (const r of ROLES) this.agents[r]?.autoResolveAll();
+    for (const role of ROLES) {
+      const changed =
+        JSON.stringify(prev.agents[role]) !== JSON.stringify(next.agents[role]) ||
+        prev.instructions[role] !== next.instructions[role] ||
+        prev.fullAuto !== next.fullAuto;
+      if (!changed || !this.agents[role]) continue;
+      // The system prompt is fixed at launch; restart (same session) so the change reaches the agent.
+      if (this.agents[role]!.state !== 'working') {
+        this.event('agent', `${role}: settings changed, restarting on the same session`);
+        await this.restartAgent(role);
+      } else {
+        this.pendingRestart[role] = true;
+        this.event('agent', `${role}: settings changed while it works; it restarts on the same session when this turn ends`);
+        this.broadcastStatus(role);
+      }
+    }
+    this.broadcastRuntime();
+  }
+
+  async dispose() {
+    if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
+    if (this.driveTimer) clearTimeout(this.driveTimer);
+    for (const role of ROLES) {
+      const a = this.agents[role];
+      if (a) await a.stop();
+      delete this.agents[role];
+    }
+    for (const role of ROLES) agentTokens.delete(this.tokens[role]);
+  }
+
+  // ======================= mailbox =======================
+
+  /** Persist a message for an agent and try to deliver it. */
+  post(m: { sender: Party; recipient: Role; kind: MessageKind; text: string; taskId?: number | null; wake?: boolean; steer?: boolean }): AgentMessage {
+    const msg = db.messages.add(this.project.id, m);
+    bus.send({ type: 'message', projectId: this.project.id, message: msg });
+    if (m.sender === 'user' && m.recipient === 'manager' && m.kind === 'user')
+      this.recordChat(chatItem('manager', 'user', m.text, { id: `msg-${msg.id}`, from: 'user', status: 'pending' }));
+    this.broadcastStatus(m.recipient);
+    this.broadcastRuntime();
+    void this.pump(m.recipient);
+    return msg;
+  }
+
+  private describeDelivery(msg: AgentMessage): string {
+    const cur = db.messages.get(msg.id)!;
+    const a = this.agents[msg.recipient];
+    if (cur.status === 'delivered') return `Delivered to the ${msg.recipient} (msg #${msg.id}).`;
+    if (!a) return `Queued as msg #${msg.id}; the ${msg.recipient} is not running and gets it when it starts.`;
+    if (!cur.wake) return `Queued as msg #${msg.id}; it reaches the ${msg.recipient} with its next turn.`;
+    return `Queued as msg #${msg.id}; the ${msg.recipient} is ${a.state} and gets it as soon as its current turn ends.`;
+  }
+
+  /**
+   * Hand pending messages to an agent.
+   * Idle: everything pending goes in one turn (if anything in it is worth a turn).
+   * Busy: only steer messages, when the transport can fold them into the running turn.
+   */
+  async pump(role: Role): Promise<void> {
+    if (this.pumping[role]) {
+      this.pumpAgain[role] = true;
+      return;
+    }
+    this.pumping[role] = true;
+    try {
+      do {
+        this.pumpAgain[role] = false;
+        await this.pumpOnce(role);
+      } while (this.pumpAgain[role]);
+    } finally {
+      this.pumping[role] = false;
+    }
+  }
+
+  private async pumpOnce(role: Role) {
+    const pending = db.messages.pending(this.project.id, role);
+    if (!pending.length) return;
+    const agent = this.agents[role];
+    const fromUser = pending.some((m) => m.sender === 'user' && m.wake);
+    if (!agent) {
+      const worth = pending.some((m) => m.wake);
+      if (worth && (this.project.running || fromUser)) await this.startAgent(role).catch((e) => this.event('error', `${role}: ${e.message}`));
+      return; // it pumps again once it reports idle
+    }
+    let batch: AgentMessage[] = [];
+    if (agent.state === 'idle') {
+      const worthATurn = pending.some((m) => m.wake && (m.sender === 'user' || role === 'developer' || this.settings.autopilot));
+      if (!worthATurn) return;
+      if (role === 'manager' && !fromUser) {
+        const max = this.settings.maxAutoWakes;
+        if (max > 0 && this.autoWakes >= max) {
+          this.event('fuse', `autopilot paused: ${this.autoWakes} automatic wake-ups without user input (fuse ${max})`);
+          await this.updateSettings({ ...this.settings, autopilot: false });
+          bus.send({ type: 'projects', projects: db.projects.list() });
+          return;
+        }
+        this.autoWakes++;
+      }
+      batch = pending;
+    } else if ((agent.state === 'working' || agent.state === 'waiting') && agent.canSteer) {
+      batch = pending.filter((m) => m.steer);
+    }
+    if (!batch.length) return;
+
+    const onlyUser = batch.every((m) => m.sender === 'user');
+    let text = onlyUser && batch.length === 1 ? batch[0].text : batch.map(render).join('\n\n');
+    if (role === 'manager' && !onlyUser && agent.state === 'idle') text += `\n\n${this.snapshot('manager')}`;
+
+    const delivered = db.messages.markDelivered(batch.map((m) => m.id));
+    for (const m of delivered) bus.send({ type: 'message', projectId: this.project.id, message: m });
+    if (role === 'manager') {
+      if (agent.state === 'idle') this.managerTurnByUser = delivered.some((m) => m.sender === 'user');
+      for (const m of delivered.filter((m) => m.sender === 'user' && m.kind === 'user'))
+        this.recordChat(chatItem('manager', 'user', m.text, { id: `msg-${m.id}`, from: 'user', status: 'delivered', ts: m.createdAt }));
+      const auto = delivered.filter((m) => !(m.sender === 'user' && m.kind === 'user'));
+      if (auto.length)
+        this.recordChat(
+          chatItem('manager', 'user', auto.map(render).join('\n\n'), {
+            from: auto.every((m) => m.sender === 'developer') ? 'developer' : 'system',
+          }),
+        );
+      this.event('wake', `manager ← ${delivered.map((m) => `${NAME[m.sender]} ${m.kind}`).join(', ')}`);
+    } else {
+      this.lastDevSender = onlyUser ? 'user' : (batch.find((m) => m.sender !== 'user')?.sender ?? 'system');
+      this.event('deliver', `developer ← ${delivered.map((m) => `${NAME[m.sender]} ${m.kind}`).join(', ')}`);
+    }
+    this.lastActivity[role] = Date.now();
+    this.broadcastStatus(role);
+    this.broadcastRuntime();
+    try {
+      await agent.send(text);
+    } catch (err: any) {
+      this.event('error', `${role}: delivery failed (${err.message}); messages stay readable via the messages tool`);
+    }
+  }
+
+  // ======================= user input =======================
+
+  async userMessage(role: Role, text: string) {
+    this.autoWakes = 0;
+    this.driveStreak = 0;
+    this.setRunning(true);
+    const msg = this.post({ sender: 'user', recipient: role, kind: 'user', text, steer: true });
+    return this.describeDelivery(msg);
+  }
+
+  // ======================= turns =======================
+
+  private onTurnStart(role: Role, source: 'selfdrive' | 'direct') {
+    this.lastActivity[role] = Date.now();
+    if (role === 'manager') this.managerMoved = false;
+    if (role === 'developer') {
+      if (source === 'selfdrive' && this.lastDevSender === 'user') source = 'direct';
+      this.devTurn = { source, reported: false, asked: false, startedAt: Date.now() };
+      if (source === 'direct') this.autoWakes = 0;
+    }
+  }
+
+  private onTurnEnd(role: Role, info: TurnEnd) {
+    this.lastActivity[role] = Date.now();
+    if (info.lastMessage?.trim()) this.lastWords[role] = info.lastMessage.trim().replace(/\s+/g, ' ');
+    if (role === 'developer') {
+      const t = this.devTurn;
+      this.event('turn', `developer finished a turn (${ago(t.startedAt || Date.now())})${t.reported ? ', with report' : ''}${t.asked ? ', with question' : ''}`);
+      this.fire('developer_turn_end', info.lastMessage ?? '');
+      const last = clip(info.lastMessage, 6000) || '(no text captured)';
+      if (t.source === 'direct' && !t.reported && !t.asked) {
+        // The user drove the developer by hand: let the manager know, without waking it.
+        this.post({ sender: 'system', recipient: 'manager', kind: 'note', wake: false, text: `The user worked with the developer directly. Developer's last message:\n${last}` });
+      } else if (t.reported || t.asked) {
+        this.post({ sender: 'system', recipient: 'manager', kind: 'system', text: `The developer finished its turn. Its final message:\n${last}` });
+      } else {
+        this.post({
+          sender: 'system',
+          recipient: 'manager',
+          kind: 'system',
+          text: `The developer ended its turn without calling report. Its last message:\n${last}\nDecide the next step (review, dispatch, or ask it to report).`,
+        });
+      }
+      this.devTurn.reported = this.devTurn.asked = false;
+    } else {
+      this.fire('manager_turn_end', info.lastMessage ?? '');
+      this.checkManagerStall(info.lastMessage);
+    }
+    if (this.pendingRestart[role]) {
+      // Apply settings that changed during the turn before anything else is delivered.
+      this.event('agent', `${role}: turn ended, restarting with the new settings`);
+      setTimeout(() => void this.restartAgent(role).catch((e) => this.event('error', `${role}: ${e.message}`)), 1500);
+      return;
+    }
+    void this.pump(role);
+    this.scheduleDrive();
+  }
+
+  // ======================= heartbeat & full-auto drive =======================
+
+  private scheduleHeartbeat() {
+    if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+    this.nextHeartbeat = null;
+    const min = this.settings.heartbeatMin;
+    if (min > 0 && this.project.running) {
+      this.nextHeartbeat = Date.now() + min * 60_000;
+      this.heartbeatTimer = setTimeout(() => {
+        this.heartbeat();
+        this.scheduleHeartbeat();
+      }, min * 60_000);
+    }
+    this.broadcastRuntime();
+  }
+
+  private heartbeat() {
+    if (!this.settings.autopilot || !this.project.running) return;
+    const m = this.agents.manager;
+    // Only a manager the user started gets heartbeats; a heartbeat never launches an agent by itself.
+    if (!m || m.state !== 'idle') return;
+    this.fire('heartbeat', 'heartbeat');
+    this.post({
+      sender: 'system',
+      recipient: 'manager',
+      kind: 'system',
+      text: `Heartbeat (every ${this.settings.heartbeatMin} min): check the state below and keep the work moving. If nothing needs you, reply with one short line.`,
+    });
+  }
+
+  /** Full-auto: when both agents sit idle while the board has work, wake the manager instead of waiting for a heartbeat. */
+  scheduleDrive(delay = 45_000) {
+    if (this.driveTimer) clearTimeout(this.driveTimer);
+    this.driveTimer = null;
+    if (!this.settings.fullAuto || !this.settings.autopilot || !this.project.running) return;
+    this.driveTimer = setTimeout(() => this.drive(), delay);
+  }
+
+  private drive() {
+    this.driveTimer = null;
+    const m = this.agents.manager;
+    const d = this.agents.developer;
+    const idle = (a?: AgentRuntime) => !a || a.state === 'idle';
+    if (!idle(m) || !idle(d)) return this.scheduleDrive();
+    if (db.messages.pending(this.project.id, 'manager').some((x) => x.wake) || db.messages.pending(this.project.id, 'developer').length) return;
+    const open = db.tasks.list(this.project.id).filter((t) => ['todo', 'in_progress', 'review'].includes(t.status));
+    if (!open.length) return;
+    if (this.driveStreak >= 3) {
+      this.event('drive', 'full-auto: three nudges changed nothing; asking the user');
+      if (!db.attention.open(this.project.id).length) this.raiseStall(this.lastWords.manager, open.length);
+      return;
+    }
+    this.driveStreak++;
+    this.event('drive', `full-auto: both agents idle with ${open.length} open task(s); nudging the manager`);
+    this.post({
+      sender: 'system',
+      recipient: 'manager',
+      kind: 'system',
+      text:
+        'Full-auto: both agents are idle and the board still has open work. Review anything in review, then dispatch the next task. ' +
+        'If everything left is blocked or needs the user, mark it blocked with a comment and say so in one line.',
+    });
+  }
+
+  /** Short state summary for wake-ups and the project_status tool. */
+  snapshot(forRole: Role = 'manager'): string {
+    const tasks = db.tasks.list(this.project.id);
+    const by = (s: TaskStatus) => tasks.filter((t) => t.status === s);
+    const line = (t: Task) => `#${t.id} ${t.title}`;
+    const agentLine = (r: Role) => {
+      const a = this.agents[r];
+      return `${NAME[r]}: ${a ? a.state : 'stopped'}${a?.detail ? ` (${a.detail})` : ''}${this.lastActivity[r] ? `, last activity ${ago(this.lastActivity[r])} ago` : ''}${a?.context?.percent != null ? `, context ${a.context.percent}%` : ''}`;
+    };
+    const mine = db.messages.pending(this.project.id, forRole);
+    const theirs = db.messages.pending(this.project.id, other(forRole));
+    const running = db.subagents.list(this.project.id, 50).filter((s) => s.status === 'running');
+    const parts = [
+      agentLine('manager'),
+      agentLine('developer'),
+      `Board: ${tasks.length ? (['backlog', 'todo', 'in_progress', 'review', 'blocked', 'done'] as TaskStatus[]).map((s) => `${s} ${by(s).length}`).join(', ') : 'empty'}`,
+    ];
+    if (by('in_progress').length) parts.push(`In progress: ${by('in_progress').map(line).join('; ')}`);
+    if (by('review').length) parts.push(`In review: ${by('review').map(line).join('; ')}`);
+    if (by('blocked').length) parts.push(`Blocked: ${by('blocked').map(line).join('; ')}`);
+    if (mine.length) parts.push(`Messages waiting for you: ${mine.length} (read them with the messages tool)`);
+    if (theirs.length) parts.push(`Messages waiting for the ${other(forRole)}: ${theirs.length}`);
+    if (running.length) parts.push(`Running subagents: ${running.map((s) => `${s.role}'s ${s.agentType} "${clip(s.description || s.prompt, 60)}"`).join('; ')}`);
+    parts.push(
+      `Mode: autopilot ${this.settings.autopilot ? 'on' : 'off'}${this.settings.fullAuto ? ', FULL-AUTO (user away)' : ''}, heartbeat ${this.settings.heartbeatMin ? `${this.settings.heartbeatMin} min` : 'off'}`,
+    );
+    return `State:\n- ${parts.join('\n- ')}`;
+  }
+
+  // ======================= actions used by MCP tools and the UI =======================
+
+  dispatch(instructions: string, taskId: number | null, by: Party) {
+    if (taskId != null) {
+      const t = db.tasks.get(taskId);
+      if (!t || t.projectId !== this.project.id) throw new Error(`task #${taskId} not found`);
+      if (t.status !== 'in_progress') this.setTaskStatus(t, 'in_progress', by);
+      instructions = `Task #${t.id}: ${t.title}\n\n${instructions}\n\nWhen finished, call the selfdrive report tool with task_id=${t.id}.`;
+    }
+    this.driveStreak = 0;
+    if (taskId != null) this.currentTask = taskId;
+    if (by === 'manager') this.managerMoved = true;
+    this.event('dispatch', `${by} → developer${taskId != null ? ` (task #${taskId})` : ''}: ${clip(instructions, 160)}`);
+    const msg = this.post({ sender: by, recipient: 'developer', kind: 'task', text: instructions, taskId });
+    return this.describeDelivery(msg);
+  }
+
+  report(taskId: number | null, status: 'done' | 'partial' | 'blocked', summary: string) {
+    this.devTurn.reported = true;
+    if (status !== 'partial') this.currentTask = null;
+    let label = '';
+    if (taskId != null) {
+      const t = db.tasks.get(taskId);
+      if (t && t.projectId === this.project.id) {
+        label = ` for #${t.id} "${t.title}"`;
+        const next: TaskStatus = status === 'done' ? 'review' : status === 'blocked' ? 'blocked' : 'in_progress';
+        if (t.status !== next) this.setTaskStatus(t, next, 'developer');
+        db.tasks.comment(t.id, 'developer', `Report (${status}): ${summary}`);
+        this.broadcastTasks();
+      }
+    }
+    this.event('report', `developer report${label}: ${status}`);
+    this.fire('developer_report', summary);
+    // The developer's turn end wakes the manager, so it sees the final state; the report itself rides along.
+    const devIdle = this.agents.developer?.state === 'idle';
+    this.post({ sender: 'developer', recipient: 'manager', kind: 'report', taskId, wake: devIdle, steer: true, text: `Report${label}: ${status.toUpperCase()}\n${summary}` });
+  }
+
+  sendMessage(from: Role, to: Role, kind: 'note' | 'question' | 'answer' | 'request', text: string, taskId: number | null) {
+    if (from === 'manager' && kind === 'answer') this.pendingQuestion = null;
+    if (from === 'developer' && kind === 'question') {
+      this.pendingQuestion = text;
+      this.devTurn.asked = true;
+      this.fire('developer_question', text);
+    }
+    this.event(kind === 'question' ? 'question' : kind === 'answer' ? 'answer' : 'btw', `${from} → ${to} ${kind}: ${clip(text, 160)}`);
+    const msg = this.post({
+      sender: from,
+      recipient: to,
+      kind,
+      text,
+      taskId,
+      // Notes never start a turn on their own: they reach a busy agent at once and an idle one with its next turn.
+      wake: kind !== 'note',
+      steer: kind !== 'request',
+    });
+    return this.describeDelivery(msg);
+  }
+
+  setTaskStatus(t: Task, status: TaskStatus, by: Party) {
+    db.tasks.update(t.id, { status });
+    this.driveStreak = 0;
+    this.event('task', `#${t.id} ${t.title}: ${t.status} → ${status} (${by})`);
+    this.fire('task_status', `#${t.id} ${t.title}: ${t.status} -> ${status}`);
+    if (by === 'user')
+      this.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `I moved task #${t.id} "${t.title}" from ${t.status} to ${status}.` });
+    this.broadcastTasks();
+  }
+
+  taskEvent(text: string) {
+    this.event('task', text);
+    this.driveStreak = 0;
+    this.broadcastTasks();
+  }
+
+  // ======================= asking the user =======================
+
+  /** An agent needs the user: open an alert in the UI. Its answer comes back to that agent as a message. */
+  requestUser(role: Role, reason: string, need: string, options: string[], auto = false) {
+    // One open alert per agent at a time: a newer one replaces the older.
+    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role)) {
+      const r = db.attention.resolve(old.id, 'dismissed', null);
+      if (r) bus.send({ type: 'attention', projectId: this.project.id, attention: r });
+    }
+    if (role === 'manager') this.managerMoved = true;
+    const a = db.attention.add(this.project.id, { role, reason, need, options, auto });
+    this.event('attention', `${role} needs you: ${clip(need, 140)}`);
+    bus.send({ type: 'attention', projectId: this.project.id, attention: a });
+    this.broadcastStatus(role);
+    return a;
+  }
+
+  answerAttention(id: number, answer: string | null) {
+    const a = db.attention.get(id);
+    if (!a || a.projectId !== this.project.id || a.status !== 'open') throw new Error('alert not found');
+    const r = db.attention.resolve(id, answer ? 'answered' : 'dismissed', answer);
+    bus.send({ type: 'attention', projectId: this.project.id, attention: r! });
+    this.broadcastStatus(a.role);
+    if (answer) {
+      this.autoWakes = 0;
+      this.driveStreak = 0;
+      this.post({ sender: 'user', recipient: a.role, kind: 'user', text: `Re your question "${clip(a.need, 200)}": ${answer}`, steer: true });
+    }
+  }
+
+  /**
+   * The manager may not simply go quiet while the board has work and nothing is moving.
+   * If it ends a turn without dispatching or asking the user, SelfDrive raises the alert for it.
+   */
+  private checkManagerStall(lastMessage: string | null) {
+    if (this.managerMoved || this.managerTurnByUser || !this.settings.autopilot) return;
+    const dev = this.agents.developer;
+    if (dev && dev.state !== 'idle') return; // developer still working: the manager is rightly waiting for its report
+    if (db.messages.pending(this.project.id, 'developer').length || db.messages.pending(this.project.id, 'manager').some((m) => m.wake)) return;
+    if (db.attention.open(this.project.id).length) return;
+    const open = db.tasks.list(this.project.id).filter((t) => ['todo', 'in_progress', 'review'].includes(t.status));
+    if (!open.length) return;
+    if (this.settings.fullAuto && this.driveStreak < 3) return; // full-auto nudges first; the alert comes if nudging fails
+    this.raiseStall(lastMessage, open.length);
+  }
+
+  private raiseStall(lastMessage: string | null, openCount: number) {
+    this.requestUser(
+      'manager',
+      lastMessage?.trim()
+        ? `Yönetici ${openCount} açık iş varken görev göndermeden durdu. Son sözü:\n\n${clip(lastMessage, 1500)}`
+        : `Yönetici ${openCount} açık iş varken görev göndermeden ve sebep belirtmeden durdu.`,
+      'Nasıl devam etsin?',
+      ['Engeli bekleme, bağımsız görevlere geç', 'Sebebi ve senden ne istediğini açıkça yaz', 'Şimdilik bekle'],
+      true,
+    );
+  }
+
+  // ======================= subagents =======================
+
+  private onSubagent(role: Role, ev: SubagentEvent) {
+    const pid = this.project.id;
+    if (ev.kind === 'spawn') {
+      this.spawnQueue[role].push({ description: ev.description, prompt: ev.prompt, agentType: ev.agentType });
+      return;
+    }
+    const id = `${role}-${ev.agentId}`;
+    const cur = db.subagents.get(id);
+    let s: Subagent;
+    if (ev.kind === 'start') {
+      const i = this.spawnQueue[role].findIndex((q) => q.agentType === ev.agentType);
+      const spec = i >= 0 ? this.spawnQueue[role].splice(i, 1)[0] : this.spawnQueue[role].shift();
+      s = {
+        id,
+        projectId: pid,
+        role,
+        agentType: ev.agentType,
+        description: spec?.description ?? '',
+        prompt: spec?.prompt ?? ev.prompt ?? '',
+        status: 'running',
+        startedAt: Date.now(),
+        endedAt: null,
+        lastMessage: null,
+        toolCalls: 0,
+        lastTool: null,
+        transcriptPath: ev.transcriptPath ?? null,
+        threadId: ev.threadId ?? null,
+      };
+      this.event('subagent', `${role} spawned ${s.agentType}: ${clip(s.description || s.prompt, 120)}`);
+      this.post({
+        sender: 'system',
+        recipient: other(role),
+        kind: 'note',
+        wake: false,
+        steer: true,
+        text: `The ${role} spawned a subagent (${s.agentType}, id ${id}): ${clip(s.description || s.prompt, 400)}`,
+      });
+    } else if (ev.kind === 'tool') {
+      if (!cur) return;
+      s = { ...cur, toolCalls: cur.toolCalls + 1, lastTool: ev.tool };
+    } else {
+      if (!cur) return;
+      s = {
+        ...cur,
+        status: ev.failed ? 'failed' : 'done',
+        endedAt: Date.now(),
+        lastMessage: ev.lastMessage ?? cur.lastMessage,
+        transcriptPath: ev.transcriptPath ?? cur.transcriptPath,
+      };
+      this.event('subagent', `${role}'s ${s.agentType} ${s.status} after ${ago(s.startedAt)}`);
+      this.post({
+        sender: 'system',
+        recipient: other(role),
+        kind: 'note',
+        wake: false,
+        steer: true,
+        text: `The ${role}'s subagent ${id} (${s.agentType}) ${s.status === 'done' ? 'finished' : 'stopped'} after ${ago(s.startedAt)}.${s.lastMessage ? ` Result: ${clip(s.lastMessage, 800)}` : ''}`,
+      });
+    }
+    db.subagents.upsert(s);
+    bus.send({ type: 'subagent', projectId: pid, subagent: s });
+  }
+
+  /** A subagent's work as chat items: Claude from its transcript file, Codex from its thread. */
+  async subagentTranscript(id: string): Promise<ChatItem[]> {
+    const s = db.subagents.get(id);
+    if (!s || s.projectId !== this.project.id) throw new Error(`subagent ${id} not found`);
+    if (s.threadId) {
+      const thread = await this.agents[s.role]?.readThread(s.threadId);
+      const items: ChatItem[] = [];
+      for (const turn of thread?.turns ?? [])
+        for (const it of turn.items ?? []) {
+          if (it.type === 'agentMessage') items.push(chatItem(s.role, 'agent', it.text ?? '', { id: it.id }));
+          else if (it.type === 'userMessage')
+            items.push(chatItem(s.role, 'user', (it.content ?? []).map((c: any) => c.text ?? '').join('\n'), { id: it.id, from: s.role }));
+          else if (it.type === 'commandExecution')
+            items.push(chatItem(s.role, 'command', clip(it.aggregatedOutput, 3000), { id: it.id, title: it.command, status: it.exitCode === 0 ? 'ok' : `exit ${it.exitCode}` }));
+        }
+      if (!items.length && s.prompt) items.push(chatItem(s.role, 'user', s.prompt, { from: s.role }));
+      return items;
+    }
+    const path = s.transcriptPath ?? findClaudeSubagentTranscript(s.id.slice(s.role.length + 1));
+    if (!path) return s.prompt ? [chatItem(s.role, 'user', s.prompt, { from: s.role })] : [];
+    if (path.includes('/.codex/sessions/')) return parseCodexRollout(path, s.role);
+    return parseClaudeTranscript(path, s.role);
+  }
+
+  // ======================= triggers =======================
+
+  private fire(event: TriggerEvent, text: string) {
+    if (!this.settings.autopilot) return;
+    for (const tr of db.triggers.list(this.project.id)) {
+      if (!tr.enabled || tr.event !== event) continue;
+      if (tr.match) {
+        try {
+          if (!new RegExp(tr.match, 'i').test(text)) continue;
+        } catch {
+          continue;
+        }
+      }
+      this.event('trigger', `trigger #${tr.id} (${event}) → ${tr.target}`);
+      this.post({
+        sender: 'system',
+        recipient: tr.target,
+        kind: 'system',
+        text: `Trigger #${tr.id} (${event}): ${tr.message}${text && event !== 'heartbeat' ? `\nContext: ${clip(text, 600)}` : ''}`,
+      });
+    }
+  }
+
+  // ======================= broadcast helpers =======================
+
+  private onAnyStatus() {
+    statusListeners.forEach((l) => l());
+  }
+
+  isActive() {
+    return ROLES.some((r) => {
+      const a = this.agents[r];
+      return a && a.state !== 'stopped' && a.state !== 'error';
+    });
+  }
+
+  private recordChat(item: ChatItem) {
+    db.chat.upsert(this.project.id, item);
+    bus.send({ type: 'chat', projectId: this.project.id, item });
+  }
+
+  event(type: string, text: string) {
+    bus.send({ type: 'event', projectId: this.project.id, event: db.events.add(this.project.id, type, text) });
+  }
+
+  /** Plain-language "what is it doing / waiting for" line for the UI. */
+  activity(role: Role): string {
+    const a = this.agents[role];
+    const pending = db.messages.pending(this.project.id, role);
+    const since = this.lastActivity[role] ? ` · ${ago(this.lastActivity[role])}` : '';
+    // A stopped agent says nothing: its dot already shows it. Only pending mail is worth a line.
+    if (!a) return pending.length ? `başlatılınca ${pending.length} mesaj teslim edilecek` : '';
+    const approval = [...a.approvals.values()][0];
+    if (approval) return `onayını bekliyor: ${approval.title}`;
+    const ask = db.attention.open(this.project.id).find((x) => x.role === role);
+    if (ask && a.state !== 'working') return `seni bekliyor: ${clip(ask.need, 140)}`;
+    if (this.pendingRestart[role] && a.state !== 'idle') return 'çalışıyor; tur bitince yeni ayarlarla yeniden başlayacak';
+    if (a.state === 'starting') return 'açılıyor…';
+    if (a.state === 'error') return `hata: ${a.detail ?? 'süreç kapandı'}`;
+    const task = db.tasks.list(this.project.id).find((t) => t.status === 'in_progress' && t.id === this.currentTask);
+    const runningSubs = db.subagents.list(this.project.id, 50).filter((s) => s.role === role && s.status === 'running').length;
+    if (a.state === 'working') {
+      const what = role === 'developer' && task ? `#${task.id} ${task.title} üzerinde çalışıyor` : 'çalışıyor';
+      const tool = a.tool ? ` · ${a.tool.name}${a.tool.detail ? `: ${clip(a.tool.detail, 70)}` : ''} (${ago(a.tool.since)})` : '';
+      return `${what}${tool}${runningSubs ? ` · ${runningSubs} subagent` : ''}${a.detail ? ` · ${a.detail}` : ''}${since}`;
+    }
+    // idle
+    if (pending.some((m) => m.wake) && role === 'manager' && !this.settings.autopilot)
+      return `otopilot kapalı — ${pending.length} mesaj seni bekliyor (Uyandır ile teslim et)`;
+    if (pending.length) return `boşta — ${pending.length} not sonraki turda iletilecek`;
+    const said = this.lastWords[role] ? ` · son söz: ${clip(this.lastWords[role], 160)}` : '';
+    if (role === 'developer') {
+      if (this.pendingQuestion) return `yöneticinin cevabını bekliyor: ${clip(this.pendingQuestion, 80)}`;
+      return `boşta — yöneticiden görev bekliyor${since}${said}`;
+    }
+    const devQ = this.pendingQuestion ? ` · yazılımcının sorusu cevap bekliyor` : '';
+    const hb = this.nextHeartbeat && this.settings.autopilot ? ` · heartbeat ${Math.max(0, Math.round((this.nextHeartbeat - Date.now()) / 60000))} dk sonra` : '';
+    return `boşta${since}${hb}${devQ}${said}`;
+  }
+
+  status(role: Role): AgentStatus {
+    const a = this.agents[role];
+    const cfg = this.settings.agents[role];
+    const queue = db.messages.pending(this.project.id, role).length;
+    if (a) return { ...a.status(queue), activity: this.activity(role) };
+    return {
+      role,
+      state: 'stopped',
+      adapter: cfg.adapter,
+      model: cfg.model,
+      transport: '-',
+      detail: null,
+      context: null,
+      sessionId: db.sessions.get(this.project.id, role, cfg.adapter)?.sessionId ?? null,
+      queue,
+      approvals: [],
+      pendingRestart: false,
+      activity: this.activity(role),
+      tool: null,
+    };
+  }
+
+  broadcastStatus(role: Role) {
+    bus.send({ type: 'agent', projectId: this.project.id, status: this.status(role) });
+  }
+
+  broadcastTasks() {
+    bus.send({ type: 'tasks', projectId: this.project.id, tasks: db.tasks.list(this.project.id) });
+  }
+
+  broadcastTriggers() {
+    bus.send({ type: 'triggers', projectId: this.project.id, triggers: db.triggers.list(this.project.id) });
+  }
+
+  runtimeInfo() {
+    return {
+      autoWakes: this.autoWakes,
+      nextHeartbeat: this.nextHeartbeat,
+      pendingForManager: db.messages.pending(this.project.id, 'manager').length,
+    };
+  }
+
+  broadcastRuntime() {
+    bus.send({ type: 'runtime', projectId: this.project.id, ...this.runtimeInfo() });
+  }
+}
+
+// ======================= transcripts =======================
+
+function findClaudeSubagentTranscript(agentId: string): string | null {
+  const base = join(homedir(), '.claude', 'projects');
+  try {
+    for (const proj of readdirSync(base)) {
+      let sessions: string[] = [];
+      try {
+        sessions = readdirSync(join(base, proj));
+      } catch {
+        continue;
+      }
+      for (const sess of sessions) {
+        const p = join(base, proj, sess, 'subagents', `agent-${agentId}.jsonl`);
+        if (existsSync(p)) return p;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function parseClaudeTranscript(path: string, role: Role): ChatItem[] {
+  const out: ChatItem[] = [];
+  let lines: string[] = [];
+  try {
+    lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+  } catch {
+    return out;
+  }
+  for (const line of lines) {
+    let e: any;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const ts = e.timestamp ? Date.parse(e.timestamp) : Date.now();
+    const content = e.message?.content;
+    if (e.type === 'user') {
+      if (typeof content === 'string') out.push(chatItem(role, 'user', content, { ts, from: role }));
+      else
+        for (const c of content ?? []) {
+          if (c.type === 'text') out.push(chatItem(role, 'user', c.text, { ts, from: role }));
+          if (c.type === 'tool_result') {
+            const prev = out.find((i) => i.id === `tool-${c.tool_use_id}`);
+            const text = Array.isArray(c.content) ? c.content.map((x: any) => x.text ?? '').join('\n') : String(c.content ?? '');
+            if (prev) Object.assign(prev, { text: clip(text, 3000), status: c.is_error ? 'error' : 'ok' });
+          }
+        }
+    } else if (e.type === 'assistant') {
+      for (const c of content ?? []) {
+        if (c.type === 'text' && c.text?.trim()) out.push(chatItem(role, 'agent', c.text, { ts }));
+        if (c.type === 'thinking' && c.thinking?.trim()) out.push(chatItem(role, 'reasoning', c.thinking, { ts }));
+        if (c.type === 'tool_use')
+          out.push(
+            chatItem(role, c.name === 'Bash' ? 'command' : 'tool', c.name === 'Bash' ? '' : clip(JSON.stringify(c.input ?? {}), 1500), {
+              id: `tool-${c.id}`,
+              ts,
+              title: c.name === 'Bash' ? c.input?.command : c.name,
+              status: 'running',
+            }),
+          );
+      }
+    }
+  }
+  return out;
+}
+
+// ======================= registry of project runtimes =======================
+
+const runtimes = new Map<string, ProjectRuntime>();
+const statusListeners = new Set<() => void>();
+
+/** Called whenever any agent anywhere changes state (caffeinate listens). */
+export function onAnyAgentStatus(l: () => void) {
+  statusListeners.add(l);
+}
+
+export function runtime(projectId: string): ProjectRuntime {
+  let rt = runtimes.get(projectId);
+  if (!rt) {
+    const p = db.projects.get(projectId);
+    if (!p) throw new Error('project not found');
+    rt = new ProjectRuntime(p);
+    runtimes.set(projectId, rt);
+  }
+  return rt;
+}
+
+export function allRuntimes() {
+  return [...runtimes.values()];
+}
+
+export async function disposeRuntime(projectId: string) {
+  const rt = runtimes.get(projectId);
+  runtimes.delete(projectId);
+  await rt?.dispose();
+}
+
+export async function disposeAll() {
+  await Promise.all([...runtimes.keys()].map(disposeRuntime));
+}

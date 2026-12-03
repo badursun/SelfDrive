@@ -1,0 +1,98 @@
+# SelfDrive
+
+Her proje için bir **yönetici** ve bir **yazılımcı** CLI ajanını tarayıcıdan süren yerel sistem.
+Yönetici ile chat'ten konuşursun; yazılımcı gerçek bir terminalde çalışır. Biri işini bitirince
+diğerini uyandırır; kanban, heartbeat ve tetikleyicilerle iş kendi kendine ilerler.
+
+## Çalıştırma
+
+```bash
+pnpm install
+pnpm dev          # daemon (127.0.0.1:1881) + arayüz (127.0.0.1:5317)
+```
+
+İlk açılışta, **bu bilgisayardan** `http://127.0.0.1:1881/` adresine girip bir parola belirlersin. Sonraki girişler
+(tünel üzerinden dahil) bu parolayla olur. Oturum çerezi 30 gün geçerlidir; ⚙ Ayarlar'dan parola değiştirilir/çıkış yapılır.
+Parolayı unutursan: `node scripts/reset-password.mjs` (yalnızca bu bilgisayarda), sonra 127.0.0.1'den yenisini belirle.
+
+Veri: `~/.selfdrive/` (SQLite, erişim anahtarı, özel adapter tanımları). `SELFDRIVE_HOME` / `SELFDRIVE_PORT` ile değişir.
+
+> Daemon'u başka bir ajan oturumunun içinden (ör. Claude Code terminali) başlatmak sorun değil:
+> alt ajanlara o oturumun işaret değişkenleri aktarılmaz (`server/env.ts`).
+
+## Nasıl çalışır
+
+```
+Tarayıcı (VS Code tarzı: React + xterm.js) ⇄ WebSocket/REST ⇄ daemon (Node/TS, 127.0.0.1)
+  ├ orchestrator   kalıcı mesaj kutusu, uyandırma, heartbeat, tam otomatik sürüş, sigorta, devam et/durdur
+  ├ adapter'lar    claude · codex · opencode · ~/.selfdrive/adapters.json (ACP / terminal)
+  ├ MCP sunucusu   /mcp/<ajan-anahtarı>   (iki ajana da enjekte edilir; araç listesi tek kaynaktan)
+  ├ hook ucu       /hook/<ajan-anahtarı>/<olay>  (Claude hook'ları, Codex notify; izin isteklerine cevap döner)
+  └ caffeinate     macOS uyku engeli
+```
+
+| Rol | Görünüm | Claude | Codex | opencode / diğer |
+|---|---|---|---|---|
+| Yönetici | chat | `claude -p` stream-json + hook'lar | `codex app-server` (JSON-RPC) | ACP |
+| Yazılımcı | terminal | TUI + hook'lar + statusline | TUI + `notify` | TUI, sessizlikle bitiş |
+
+ACP, chat rolünde opencode ve sonradan eklenen ajanlar için kullanılır. Claude ve Codex'te native protokoller
+ACP'nin vermediği şeyleri verir (steer, subagent olayları, izin hook'u, token kullanımı).
+
+**Ajanların farkındalığı**
+- Her ajan başlarken: rol sistem promptu (araç listesiyle), `selfdrive` skill'i (Claude: `--plugin-dir` ile
+  `selfdrive:selfdrive`; Codex: ilk turda skill girdisi; ACP: ilk mesajda), MCP sunucu talimatları.
+  Hepsi arayüzde 🤖 Ajanlar panelinde görünür; rol başına "ek talimat" eklenebilir.
+- **Mesaj kutusu kalıcıdır** (SQLite). Her mesaj alıcıya *kullanıcı turu* olarak, `[SelfDrive · from … · kind …]`
+  başlığıyla teslim edilir (hook ile enjekte edilen bağlamı Claude güvenilmez sayıyor, bu yüzden kullanılmıyor).
+  Meşgul ajana `note`/`answer` gibi mesajlar çalışan tura eklenir (steer); `task`/`request` tur bitince gider.
+  Daemon kapansa bile bekleyen mesajlar kaybolmaz. İletişim paneli her mesajın durumunu gösterir.
+- İki rol de kanban'ı okur/yazar/yorumlar; yazılımcı bulduğu işleri backlog'a ekleyebilir, "done" dediği iş review'a düşer.
+
+**MCP araçları** — ortak: `selfdrive_guide`, `project_status`, `kanban_list/get/create/update/comment`, `send_message`,
+`btw`, `messages`, `subagents_list`, `subagent_transcript`. Yönetici: `dispatch_task`, `answer_developer`, `kanban_delete`,
+`developer_control`, `set_heartbeat`, `trigger_add/list/remove`. Yazılımcı: `report`, `ask_manager`.
+
+**Subagent'lar** — Claude'da `PreToolUse(Agent)`/`SubagentStart`/`PostToolUse`/`SubagentStop` hook'ları, Codex'te
+`subAgentActivity` öğeleri ile izlenir. Arayüzde canlı transcript, araç sayısı ve sonuç; diğer ajana başlangıç ve bitişte not düşülür.
+Arka planda subagent çalışırken Claude turu "bitmiş" sayılmaz.
+
+**Onaylar** — Claude'un izin istekleri (`PermissionRequest` hook'u, iki rolde de), Codex ve ACP onayları, terminalin
+başlangıç diyalogları (klasör güveni, bypass onayı; ekran headless xterm ile okunur) arayüzde kart olarak gelir.
+
+**Tam otomatik mod** (proje başına) — tüm onaylar ve diyaloglar otomatik geçilir; ajanlar boşta kalıp board'da iş
+varsa yönetici heartbeat'i beklemeden uyandırılır (değişiklik olmadan 3 dürtmeden sonra durur). Sigorta `0` = sınırsız.
+Geceye bırakırken: ⚙ Genel ayarlar → uyku engeli, Mac prizde ve kapak açık.
+
+**Devam et / Durdur** — tek tuşla iki ajan kayıtlı oturumlarıyla (`--resume`, `thread/resume`, `session/load`) açılır,
+bekleyen mesajlar teslim edilir, yönetici kaldığı yerden devam etmesi için bilgilendirilir. İsteğe bağlı: daemon açılınca otomatik devam.
+
+## Yeni bir ajan uygulaması eklemek
+
+Kod yazmadan, `~/.selfdrive/adapters.json`:
+
+```json
+[
+  {
+    "id": "gemini",
+    "name": "Gemini CLI",
+    "acp": { "command": "gemini", "args": ["--experimental-acp"] },
+    "terminal": { "command": "gemini", "args": ["-m", "{model}"], "quietMs": 8000 },
+    "models": ["gemini-3-pro"],
+    "permissions": [{ "id": "default", "label": "Default" }]
+  }
+]
+```
+
+ACP konuşan her ajan chat rolünde tam entegre çalışır (HTTP MCP destekliyorsa SelfDrive araçlarıyla).
+Daha sıkı entegrasyon (hook'lar, model listesi) için `server/adapters/registry.ts` içine bir `AdapterDef` ekle.
+
+## Güvenlik
+
+- Daemon yalnızca `127.0.0.1`'e bağlanır; dışarıdan erişim bir tünel (cloudflared, ngrok…) ile olur.
+- Tek parola (scrypt), HttpOnly + SameSite=Strict oturum çerezi, aynı köken kontrolü ve API'de özel başlık (CSRF).
+  İlk parola yalnızca yerel istekle (proxy başlığı yok) belirlenebilir. Hatalı girişler IP başına yavaşlatılır.
+- Bypass modundaki bir ajan uzak kabuk demektir: tünel açarken güçlü parola kullan; mümkünse tünelin önüne
+  Cloudflare Access gibi ikinci bir kapı koy.
+- Hook ve MCP uçları her ajan için daemon başına üretilen gizli anahtarla korunur.
+- ACP ajanlarının dosya okuma/yazma istekleri proje klasörüyle sınırlıdır.

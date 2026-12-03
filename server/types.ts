@@ -1,0 +1,326 @@
+// Shared types between the daemon and the web UI. Keep this file dependency-free.
+
+/** Role an agent plays in a project. Kept as a string union so new roles can be added later. */
+export type Role = 'manager' | 'developer';
+export const ROLES: Role[] = ['manager', 'developer'];
+
+/** How the UI shows an agent: a chat transcript or a live terminal. */
+export type View = 'chat' | 'terminal';
+export const ROLE_VIEW: Record<Role, View> = { manager: 'chat', developer: 'terminal' };
+
+export type AgentState = 'stopped' | 'starting' | 'idle' | 'working' | 'waiting' | 'error';
+
+export interface AgentConfig {
+  /** Adapter id from the registry: claude, codex, opencode, or a custom one. */
+  adapter: string;
+  model: string | null;
+  effort: string | null;
+  /** Adapter-specific permission preset id. */
+  permission: string;
+}
+
+export interface ProjectSettings {
+  /** 0 = off. */
+  heartbeatMin: number;
+  /** When false, agents never wake each other; only the user drives. */
+  autopilot: boolean;
+  /**
+   * Unattended mode: approvals and startup dialogs are accepted automatically and the manager is
+   * woken whenever the board has work while both agents sit idle.
+   */
+  fullAuto: boolean;
+  /** Safety fuse: max automatic manager wake-ups without user input. 0 = unlimited. */
+  maxAutoWakes: number;
+  agents: Record<Role, AgentConfig>;
+  /** Extra standing instructions per role, appended to the system prompt. */
+  instructions: Record<Role, string>;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  createdAt: number;
+  settings: ProjectSettings;
+  /** The user wants this project running (survives daemon restarts; "resume" starts it again). */
+  running: boolean;
+  lastActiveAt: number | null;
+}
+
+export type TaskStatus = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done' | 'blocked';
+export const TASK_STATUSES: TaskStatus[] = ['backlog', 'todo', 'in_progress', 'review', 'done', 'blocked'];
+export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent';
+
+export interface Task {
+  id: number;
+  projectId: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  sort: number;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  comments: number;
+}
+
+export interface TaskComment {
+  id: number;
+  taskId: number;
+  author: string;
+  text: string;
+  ts: number;
+}
+
+export type Party = Role | 'user' | 'system';
+export type MessageKind = 'task' | 'request' | 'question' | 'answer' | 'note' | 'report' | 'system' | 'user';
+
+/** Everything addressed to an agent goes through this persistent mailbox. */
+export interface AgentMessage {
+  id: number;
+  projectId: string;
+  sender: Party;
+  recipient: Role;
+  kind: MessageKind;
+  text: string;
+  taskId: number | null;
+  /** pending: not yet in the agent's context. delivered: handed to the agent as a user turn. */
+  status: 'pending' | 'delivered';
+  /** Whether this message alone is reason to start a turn (notes ride along with the next one). */
+  wake: boolean;
+  /** Deliver into a running turn when the transport allows it. */
+  steer: boolean;
+  createdAt: number;
+  deliveredAt: number | null;
+}
+
+export interface Subagent {
+  id: string;
+  projectId: string;
+  /** The SelfDrive agent that spawned it. */
+  role: Role;
+  agentType: string;
+  description: string;
+  prompt: string;
+  status: 'running' | 'done' | 'failed';
+  startedAt: number;
+  endedAt: number | null;
+  lastMessage: string | null;
+  toolCalls: number;
+  lastTool: string | null;
+  /** Claude: transcript JSONL. Codex: thread id. */
+  transcriptPath: string | null;
+  threadId: string | null;
+}
+
+/** An agent cannot go on without the user: shown as an alert dialog until answered. */
+export interface Attention {
+  id: number;
+  projectId: string;
+  role: Role;
+  /** What stops it, with evidence. */
+  reason: string;
+  /** Exactly what it wants from the user. */
+  need: string;
+  options: string[];
+  /** true when SelfDrive raised it because the agent stopped without saying why. */
+  auto: boolean;
+  status: 'open' | 'answered' | 'dismissed';
+  answer: string | null;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+export type ChatKind = 'user' | 'agent' | 'reasoning' | 'tool' | 'command' | 'file' | 'system' | 'error';
+
+export interface ChatItem {
+  id: string;
+  role: Role;
+  kind: ChatKind;
+  text: string;
+  title?: string;
+  status?: string;
+  /** Who wrote a user-kind item: user, developer, system, trigger, heartbeat. */
+  from?: string;
+  ts: number;
+}
+
+export interface TimelineEvent {
+  id: number;
+  projectId: string;
+  type: string;
+  text: string;
+  ts: number;
+}
+
+export type TriggerEvent =
+  | 'developer_turn_end'
+  | 'developer_report'
+  | 'developer_question'
+  | 'manager_turn_end'
+  | 'task_status'
+  | 'heartbeat'
+  | 'compact';
+export const TRIGGER_EVENTS: TriggerEvent[] = [
+  'developer_turn_end',
+  'developer_report',
+  'developer_question',
+  'manager_turn_end',
+  'task_status',
+  'heartbeat',
+  'compact',
+];
+
+export interface Trigger {
+  id: number;
+  projectId: string;
+  event: TriggerEvent;
+  /** Optional regex tested against the event text. */
+  match: string | null;
+  target: Role;
+  message: string;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface ApprovalOption {
+  id: string;
+  label: string;
+  kind: 'allow' | 'deny' | 'defer';
+}
+
+export interface Approval {
+  id: string;
+  role: Role;
+  title: string;
+  detail: string;
+  options: ApprovalOption[];
+  /** Option chosen automatically in full-auto mode. */
+  autoOption?: string;
+  source: 'permission' | 'dialog' | 'question';
+}
+
+export interface ContextUsage {
+  used: number;
+  window: number | null;
+  percent: number | null;
+}
+
+export interface AgentStatus {
+  role: Role;
+  state: AgentState;
+  adapter: string;
+  model: string | null;
+  transport: string;
+  detail: string | null;
+  context: ContextUsage | null;
+  sessionId: string | null;
+  queue: number;
+  approvals: Approval[];
+  /** Settings changed while it was busy: it restarts on the same session when the turn ends. */
+  pendingRestart: boolean;
+  /** One line, in the UI's language: what this agent is doing or waiting for right now. */
+  activity: string;
+  /** The tool call in flight, when the transport tells us. */
+  tool: RunningTool | null;
+}
+
+export interface RunningTool {
+  name: string;
+  detail: string;
+  since: number;
+}
+
+export interface ProcInfo {
+  pid: number;
+  ppid: number;
+  /** Depth below the agent's own process (1 = direct child). */
+  depth: number;
+  command: string;
+  kind: 'shell' | 'mcp' | 'server' | 'agent' | 'system' | 'process';
+  ageSec: number;
+  cpu: number;
+  memMb: number;
+  ports: number[];
+}
+
+export interface AgentProcesses {
+  role: Role;
+  rootPid: number | null;
+  processes: ProcInfo[];
+}
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  efforts?: string[];
+  isDefault?: boolean;
+}
+
+export interface PermissionOption {
+  id: string;
+  label: string;
+  dangerous?: boolean;
+}
+
+export interface AdapterInfo {
+  id: string;
+  name: string;
+  installed: boolean;
+  version: string | null;
+  /** Which views this adapter can serve. */
+  views: View[];
+  models: ModelOption[];
+  permissions: PermissionOption[];
+  defaultPermission: string;
+  efforts: string[];
+  custom: boolean;
+}
+
+export interface GlobalSettings {
+  /** macOS: keep the Mac awake. running = while any project is running. */
+  caffeinate: 'off' | 'running' | 'always';
+  caffeinateDisplay: boolean;
+  /** Start projects that were running when the daemon stopped. */
+  autoResume: boolean;
+}
+
+export interface ToolInfo {
+  name: string;
+  description: string;
+}
+
+export interface AgentBrief {
+  role: Role;
+  systemPrompt: string;
+  skillPath: string;
+  skill: string;
+  tools: ToolInfo[];
+  mcpUrl: string;
+}
+
+/** Server -> browser WebSocket messages. */
+export type ServerMessage =
+  | { type: 'projects'; projects: Project[] }
+  | { type: 'agent'; projectId: string; status: AgentStatus }
+  | { type: 'pty'; projectId: string; role: Role; data: string }
+  | { type: 'pty-reset'; projectId: string; role: Role; data: string }
+  | { type: 'chat'; projectId: string; item: ChatItem }
+  | { type: 'chat-delta'; projectId: string; role: Role; itemId: string; delta: string }
+  | { type: 'tasks'; projectId: string; tasks: Task[] }
+  | { type: 'event'; projectId: string; event: TimelineEvent }
+  | { type: 'triggers'; projectId: string; triggers: Trigger[] }
+  | { type: 'runtime'; projectId: string; autoWakes: number; nextHeartbeat: number | null; pendingForManager: number }
+  | { type: 'message'; projectId: string; message: AgentMessage }
+  | { type: 'subagent'; projectId: string; subagent: Subagent }
+  | { type: 'global'; settings: GlobalSettings; caffeinated: boolean }
+  | { type: 'attention'; projectId: string; attention: Attention }
+  | { type: 'processes'; projectId: string; agents: AgentProcesses[] };
+
+/** Browser -> server WebSocket messages. */
+export type ClientMessage =
+  | { type: 'pty-input'; projectId: string; role: Role; data: string }
+  | { type: 'pty-resize'; projectId: string; role: Role; cols: number; rows: number }
+  | { type: 'pty-attach'; projectId: string; role: Role };

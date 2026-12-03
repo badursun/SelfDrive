@@ -1,0 +1,163 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import type {
+  AgentProcesses,
+  Attention,
+  AgentMessage,
+  GlobalSettings,
+  Subagent,
+  AdapterInfo,
+  AgentStatus,
+  ChatItem,
+  Project,
+  Role,
+  ServerMessage,
+  Task,
+  TimelineEvent,
+  Trigger,
+} from '../../server/types.ts';
+import { api, onConnection, onMessage } from './api.ts';
+
+export interface ProjectState {
+  agents: Record<Role, AgentStatus>;
+  tasks: Task[];
+  chat: Record<Role, ChatItem[]>;
+  events: TimelineEvent[];
+  triggers: Trigger[];
+  messages: AgentMessage[];
+  subagents: Subagent[];
+  attention: Attention[];
+  processes?: AgentProcesses[];
+  runtime: { autoWakes: number; nextHeartbeat: number | null; pendingForManager: number };
+}
+
+interface State {
+  projects: Project[];
+  byId: Record<string, ProjectState>;
+  adapters: AdapterInfo[];
+  global: { settings: GlobalSettings; caffeinated: boolean } | null;
+}
+
+let state: State = { projects: [], byId: {}, adapters: [], global: null };
+const subs = new Set<() => void>();
+const set = (fn: (s: State) => State) => {
+  state = fn(state);
+  subs.forEach((s) => s());
+};
+
+export function useStore<T>(sel: (s: State) => T): T {
+  return useSyncExternalStore(
+    (cb) => {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+    () => sel(state),
+  );
+}
+
+const patchProject = (id: string, fn: (p: ProjectState) => ProjectState) =>
+  set((s) => (s.byId[id] ? { ...s, byId: { ...s.byId, [id]: fn(s.byId[id]) } } : s));
+
+export async function loadProject(id: string) {
+  const data = await api<ProjectState & { project: Project }>('GET', `/projects/${id}/state`);
+  const { project: _p, ...rest } = data;
+  set((s) => ({ ...s, byId: { ...s.byId, [id]: rest } }));
+}
+
+export async function loadAdapters() {
+  const adapters = await api<AdapterInfo[]>('GET', '/adapters');
+  set((s) => ({ ...s, adapters }));
+}
+
+function upsertChat(list: ChatItem[], item: ChatItem): ChatItem[] {
+  const i = list.findIndex((x) => x.id === item.id);
+  if (i < 0) return [...list, item].slice(-500);
+  const next = list.slice();
+  next[i] = item;
+  return next;
+}
+
+function reduce(msg: ServerMessage) {
+  switch (msg.type) {
+    case 'projects': {
+      // The server sends the project list first on every (re)connect: resync everything we missed.
+      const all = resync;
+      resync = false;
+      set((s) => ({ ...s, projects: msg.projects }));
+      for (const p of msg.projects) if (all || !state.byId[p.id]) void loadProject(p.id).catch(() => {});
+      break;
+    }
+    case 'agent':
+      patchProject(msg.projectId, (p) => ({ ...p, agents: { ...p.agents, [msg.status.role]: msg.status } }));
+      break;
+    case 'tasks':
+      patchProject(msg.projectId, (p) => ({ ...p, tasks: msg.tasks }));
+      break;
+    case 'triggers':
+      patchProject(msg.projectId, (p) => ({ ...p, triggers: msg.triggers }));
+      break;
+    case 'event':
+      patchProject(msg.projectId, (p) => ({ ...p, events: [...p.events, msg.event].slice(-400) }));
+      break;
+    case 'runtime':
+      patchProject(msg.projectId, (p) => ({
+        ...p,
+        runtime: { autoWakes: msg.autoWakes, nextHeartbeat: msg.nextHeartbeat, pendingForManager: msg.pendingForManager },
+      }));
+      break;
+    case 'chat':
+      patchProject(msg.projectId, (p) => ({
+        ...p,
+        chat: { ...p.chat, [msg.item.role]: upsertChat(p.chat[msg.item.role] ?? [], msg.item) },
+      }));
+      break;
+    case 'message':
+      patchProject(msg.projectId, (p) => {
+        const i = p.messages.findIndex((m) => m.id === msg.message.id);
+        const messages = i < 0 ? [...p.messages, msg.message].slice(-400) : p.messages.map((m, j) => (j === i ? msg.message : m));
+        return { ...p, messages };
+      });
+      break;
+    case 'subagent':
+      patchProject(msg.projectId, (p) => {
+        const i = p.subagents.findIndex((x) => x.id === msg.subagent.id);
+        const subagents = i < 0 ? [...p.subagents, msg.subagent] : p.subagents.map((x, j) => (j === i ? msg.subagent : x));
+        return { ...p, subagents };
+      });
+      break;
+    case 'processes':
+      patchProject(msg.projectId, (p) => ({ ...p, processes: msg.agents }));
+      break;
+    case 'attention':
+      patchProject(msg.projectId, (p) => {
+        const rest = (p.attention ?? []).filter((a) => a.id !== msg.attention.id);
+        return { ...p, attention: msg.attention.status === 'open' ? [...rest, msg.attention] : rest };
+      });
+      break;
+    case 'global':
+      set((s) => ({ ...s, global: { settings: msg.settings, caffeinated: msg.caffeinated } }));
+      break;
+    case 'chat-delta':
+      patchProject(msg.projectId, (p) => {
+        const list = p.chat[msg.role] ?? [];
+        const cur = list.find((x) => x.id === msg.itemId);
+        const item: ChatItem = cur
+          ? { ...cur, text: cur.text + msg.delta }
+          : { id: msg.itemId, role: msg.role, kind: 'agent', text: msg.delta, status: 'running', ts: Date.now() };
+        return { ...p, chat: { ...p.chat, [msg.role]: upsertChat(list, item) } };
+      });
+      break;
+  }
+}
+
+let resync = false;
+
+export function useServerSync() {
+  useEffect(() => onMessage(reduce), []);
+  useEffect(
+    () =>
+      onConnection((up) => {
+        if (up) resync = true;
+      }),
+    [],
+  );
+}

@@ -1,0 +1,5 @@
+{
+  "name": "selfdrive",
+  "version": "0.2.0",
+  "description": "How to work inside SelfDrive: the manager/developer protocol, the kanban, messages and subagents."
+}

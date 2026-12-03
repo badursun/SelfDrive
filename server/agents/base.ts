@@ -1,0 +1,174 @@
+import type {
+  AgentConfig,
+  AgentState,
+  RunningTool,
+  AgentStatus,
+  Approval,
+  ChatItem,
+  ContextUsage,
+  Project,
+  Role,
+} from '../types.ts';
+
+export interface TurnEnd {
+  /** Final assistant text of the turn, when the transport can tell. */
+  lastMessage: string | null;
+  reason: string;
+}
+
+/** What a running agent may call back into. Implemented by the project orchestrator. */
+export interface AgentHost {
+  readonly project: Project;
+  readonly role: Role;
+  /** Streamable-HTTP MCP endpoint for this agent (token in the path). */
+  readonly mcpUrl: string;
+  /** Hook endpoint prefix for this agent: POST `${hookUrl}/<EventName>`. */
+  readonly hookUrl: string;
+  readonly systemPrompt: string;
+  readonly session: { sessionId: string; resumable: boolean } | null;
+  saveSession(sessionId: string, resumable: boolean): void;
+  onStatus(): void;
+  onChat(item: ChatItem): void;
+  onChatDelta(itemId: string, delta: string): void;
+  onPty(data: string, reset?: boolean): void;
+  onTurnStart(source: 'selfdrive' | 'direct'): void;
+  onTurnEnd(info: TurnEnd): void;
+  onCompact(phase: 'start' | 'done'): void;
+  onEvent(type: string, text: string): void;
+  /** Subagent lifecycle seen by the transport (Claude hooks, Codex items). */
+  onSubagent(ev: SubagentEvent): void;
+  /** Last size the browser's terminal reported, so a (re)started TUI draws at the right width. */
+  readonly termSize: { cols: number; rows: number } | null;
+  /** Subagents this agent started that have not finished yet. */
+  runningSubagents(): number;
+  /** Full-auto: approvals resolve themselves with their autoOption. */
+  readonly autoApprove: boolean;
+  /** The permission preset currently chosen in the UI (may be newer than the one the process was launched with). */
+  readonly livePermission: string;
+  /** Settings changed while this agent was busy. */
+  readonly pendingRestart: boolean;
+}
+
+export type SubagentEvent =
+  | { kind: 'spawn'; toolUseId: string; agentType: string; description: string; prompt: string }
+  | { kind: 'start'; agentId: string; agentType: string; threadId?: string; transcriptPath?: string; prompt?: string }
+  | { kind: 'tool'; agentId: string; tool: string }
+  | { kind: 'stop'; agentId: string; lastMessage: string | null; transcriptPath?: string | null; failed?: boolean };
+
+export abstract class AgentRuntime {
+  state: AgentState = 'stopped';
+  /** Tool call in flight (set by hooks / item events). */
+  tool: RunningTool | null = null;
+  detail: string | null = null;
+  context: ContextUsage | null = null;
+  approvals = new Map<string, Approval & { resolve: (optionId: string) => void }>();
+  /** True when send() may be called while the agent is working (it steers the running turn). */
+  abstract readonly canSteer: boolean;
+  abstract readonly transport: string;
+
+  constructor(
+    protected host: AgentHost,
+    readonly config: AgentConfig,
+  ) {}
+
+  abstract start(): Promise<void>;
+  abstract stop(): Promise<void>;
+  /** Deliver a message to the agent. Callers only call it while idle, unless canSteer. */
+  abstract send(text: string): Promise<void>;
+  abstract interrupt(): Promise<void>;
+  abstract compact(): Promise<void>;
+
+  /** Hook calls from the CLI (Claude hooks, Codex notify). A returned value is sent back to the hook as JSON. */
+  handleHook(_event: string, _payload: any): unknown {
+    return undefined;
+  }
+
+  /** OS process id of the agent itself, for the process view. */
+  abstract pid(): number | null;
+
+  setTool(tool: RunningTool | null) {
+    this.tool = tool;
+    this.host.onStatus();
+  }
+
+  /** Thread transcript of a Codex subagent; other transports return null. */
+  async readThread(_threadId: string): Promise<any | null> {
+    return null;
+  }
+
+  // Terminal-only surface; chat transports ignore these.
+  write(_data: string): void {}
+  resize(_cols: number, _rows: number): void {}
+  buffer(): string {
+    return '';
+  }
+
+  protected setState(state: AgentState, detail: string | null = this.detail) {
+    this.state = state;
+    this.detail = detail;
+    this.host.onStatus();
+  }
+
+  protected setContext(used: number, window: number | null) {
+    this.context = { used, window, percent: window ? Math.min(100, Math.round((used / window) * 100)) : null };
+    this.host.onStatus();
+  }
+
+  addApproval(a: Approval): Promise<string> {
+    if (this.host.autoApprove && a.autoOption) {
+      this.host.onEvent('approval', `${this.host.role}: auto-approved "${a.title}" (full-auto)`);
+      return Promise.resolve(a.autoOption);
+    }
+    this.host.onEvent('approval', `${this.host.role}: waiting for approval: ${a.title}`);
+    const prev = this.state;
+    return new Promise((resolve) => {
+      this.approvals.set(a.id, {
+        ...a,
+        resolve: (o) => {
+          if (this.state === 'waiting' && this.approvals.size === 0) this.setState(prev === 'waiting' ? 'working' : prev, null);
+          resolve(o);
+        },
+      });
+      this.setState('waiting', a.title);
+    });
+  }
+
+  /** Approve everything still open (full-auto switched on while something was waiting). */
+  autoResolveAll() {
+    for (const a of [...this.approvals.values()]) if (a.autoOption) this.resolveApproval(a.id, a.autoOption);
+  }
+
+  resolveApproval(id: string, optionId: string) {
+    const a = this.approvals.get(id);
+    if (!a) return false;
+    this.approvals.delete(id);
+    a.resolve(optionId);
+    this.host.onStatus();
+    return true;
+  }
+
+  status(queue: number): AgentStatus {
+    return {
+      role: this.host.role,
+      state: this.state,
+      adapter: this.config.adapter,
+      model: this.config.model,
+      transport: this.transport,
+      detail: this.detail,
+      context: this.context,
+      sessionId: this.host.session?.sessionId ?? null,
+      queue,
+      approvals: [...this.approvals.values()].map(({ resolve: _r, ...a }) => a),
+      pendingRestart: this.host.pendingRestart,
+      tool: this.tool,
+      activity: "",
+    };
+  }
+}
+
+let seq = 0;
+export const itemId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
+
+export function chatItem(role: Role, kind: ChatItem['kind'], text: string, extra: Partial<ChatItem> = {}): ChatItem {
+  return { id: extra.id ?? itemId(kind), role, kind, text, ts: Date.now(), ...extra };
+}

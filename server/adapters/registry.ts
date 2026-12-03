@@ -1,0 +1,280 @@
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { promisify } from 'node:util';
+import { ADAPTERS_FILE, HOOK_DIR } from '../config.ts';
+import { AcpAgent } from '../agents/acp.ts';
+import type { AgentHost, AgentRuntime } from '../agents/base.ts';
+import { ClaudeStreamAgent } from '../agents/claudeStream.ts';
+import { CodexAppServerAgent } from '../agents/codexAppServer.ts';
+import { PtyAgent } from '../agents/pty.ts';
+import { JsonRpcProcess } from '../jsonrpc.ts';
+import type { AdapterInfo, AgentConfig, ModelOption, PermissionOption, View } from '../types.ts';
+import { CLAUDE_PERMISSIONS, claudeCommonArgs, claudeHookSettings, claudeSessionArgs } from './claudeShared.ts';
+import { CODEX_PERMISSIONS, codexPermission, toml } from './codexShared.ts';
+
+const run = promisify(execFile);
+
+/**
+ * One entry per CLI agent SelfDrive can drive. Adding an app = adding an AdapterDef here,
+ * or (without code) an ACP/terminal entry in ~/.selfdrive/adapters.json.
+ */
+export interface AdapterDef {
+  id: string;
+  name: string;
+  command: string;
+  views: View[];
+  permissions: PermissionOption[];
+  defaultPermission: string;
+  efforts: string[];
+  custom?: boolean;
+  models(bin: string): Promise<ModelOption[]>;
+  create(view: View, host: AgentHost, config: AgentConfig, bin: string): AgentRuntime;
+}
+
+// ---------- binary lookup ----------
+
+const EXTRA_PATHS = [join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.bun/bin'), join(homedir(), '.opencode/bin')];
+
+export function resolveBin(command: string): string | null {
+  if (command.includes('/')) return existsSync(command) ? command : null;
+  for (const dir of [...(process.env.PATH ?? '').split(delimiter), ...EXTRA_PATHS]) {
+    if (!dir) continue;
+    const p = join(dir, command);
+    try {
+      accessSync(p, constants.X_OK);
+      return p;
+    } catch {}
+  }
+  return null;
+}
+
+async function version(bin: string): Promise<string | null> {
+  try {
+    const { stdout } = await run(bin, ['--version'], { timeout: 8000 });
+    return stdout.trim().split('\n')[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- built-in adapters ----------
+
+const claude: AdapterDef = {
+  id: 'claude',
+  name: 'Claude Code',
+  command: 'claude',
+  views: ['terminal', 'chat'],
+  permissions: CLAUDE_PERMISSIONS,
+  defaultPermission: 'acceptEdits',
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  async models() {
+    // Claude Code has no model-list command; aliases follow the latest release of each family.
+    return [
+      { id: 'fable', label: 'Fable (latest)' },
+      { id: 'opus', label: 'Opus (latest)' },
+      { id: 'sonnet', label: 'Sonnet (latest)' },
+      { id: 'haiku', label: 'Haiku (latest)' },
+      { id: 'claude-fable-5-2', label: 'claude-fable-5-2' },
+      { id: 'claude-opus-5-5', label: 'claude-opus-5-5' },
+      { id: 'claude-sonnet-5-5', label: 'claude-sonnet-5-5' },
+      { id: 'claude-haiku-5-5', label: 'claude-haiku-5-5' },
+    ];
+  },
+  create(view, host, config, bin) {
+    if (view === 'chat') return new ClaudeStreamAgent(host, config, bin);
+    const session = claudeSessionArgs(host, randomUUID());
+    return new PtyAgent(host, config, {
+      cmd: bin,
+      args: [...claudeCommonArgs(host, config), '--settings', JSON.stringify(claudeHookSettings(host.hookUrl, { lifecycle: true })), ...session],
+      completion: 'claude-hooks',
+      compactCommand: '/compact',
+    });
+  },
+};
+
+/** The user's own `notify` from ~/.codex/config.toml (e.g. Codex Computer Use), so SelfDrive can chain it instead of replacing it. */
+function userCodexNotify(): string[] {
+  try {
+    const text = readFileSync(join(homedir(), '.codex', 'config.toml'), 'utf8');
+    const m = text.match(/^notify\s*=\s*(\[[^\]]*\])/m);
+    if (!m) return [];
+    const arr = JSON.parse(m[1]);
+    return Array.isArray(arr) && arr.every((x) => typeof x === 'string') ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+let codexModelCache: { at: number; models: ModelOption[] } | null = null;
+
+const codex: AdapterDef = {
+  id: 'codex',
+  name: 'Codex',
+  command: 'codex',
+  views: ['chat', 'terminal'],
+  permissions: CODEX_PERMISSIONS,
+  defaultPermission: 'auto',
+  efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+  async models(bin) {
+    if (codexModelCache && Date.now() - codexModelCache.at < 10 * 60_000) return codexModelCache.models;
+    const rpc = new JsonRpcProcess(bin, ['app-server'], { cwd: homedir(), strict: false });
+    try {
+      await rpc.request('initialize', { clientInfo: { name: 'selfdrive', title: null, version: '0.1.0' }, capabilities: null }, 15000);
+      rpc.notify('initialized');
+      const res = await rpc.request('model/list', {}, 15000);
+      const models: ModelOption[] = (res?.data ?? [])
+        .filter((m: any) => !m.hidden)
+        .map((m: any) => ({
+          id: m.model ?? m.id,
+          label: m.displayName ?? m.id,
+          isDefault: !!m.isDefault,
+          efforts: (m.supportedReasoningEfforts ?? []).map((e: any) => (typeof e === 'string' ? e : e.reasoningEffort ?? e.effort)).filter(Boolean),
+        }));
+      codexModelCache = { at: Date.now(), models };
+      return models;
+    } catch {
+      return [];
+    } finally {
+      rpc.kill();
+    }
+  },
+  create(view, host, config, bin) {
+    if (view === 'chat') return new CodexAppServerAgent(host, config, bin);
+    // A terminal Codex has no approval hook we can answer from the UI: unattended, it must never stop to ask.
+    let permission = config.permission;
+    if (host.autoApprove && (permission === 'read-only' || permission === 'auto')) {
+      permission = 'full-auto';
+      host.onEvent('agent', `${host.role}: full-auto, so Codex runs with "workspace write, never ask"`);
+    }
+    const perm = codexPermission(permission);
+    const args: string[] = [];
+    if (host.session?.resumable) args.push('resume', host.session.sessionId);
+    args.push('-C', host.project.path);
+    if (config.model) args.push('-m', config.model);
+    if (config.effort) args.push('-c', `model_reasoning_effort=${toml(config.effort)}`);
+    if (permission === 'bypass') args.push('--dangerously-bypass-approvals-and-sandbox');
+    else args.push('-a', perm.approval, '-s', perm.sandbox);
+    args.push(
+      '-c',
+      `mcp_servers.selfdrive.url=${toml(host.mcpUrl)}`,
+      '-c',
+      `notify=${toml(['node', join(HOOK_DIR, 'codex-notify.mjs'), `${host.hookUrl}/codex-notify`, ...userCodexNotify()])}`,
+      '-c',
+      `developer_instructions=${toml(host.systemPrompt)}`,
+    );
+    return new PtyAgent(host, config, { cmd: bin, args, completion: 'codex-notify', compactCommand: '/compact', rollout: true });
+  },
+};
+
+const opencode: AdapterDef = {
+  id: 'opencode',
+  name: 'opencode',
+  command: 'opencode',
+  views: ['chat', 'terminal'],
+  permissions: [
+    { id: 'build', label: 'Build (full tools)' },
+    { id: 'plan', label: 'Plan (read only)' },
+  ],
+  defaultPermission: 'build',
+  efforts: [],
+  async models(bin) {
+    try {
+      const { stdout } = await run(bin, ['models'], { timeout: 20000 });
+      return stdout
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((id) => ({ id, label: id }));
+    } catch {
+      return [];
+    }
+  },
+  create(view, host, config, bin) {
+    if (view === 'chat') return new AcpAgent(host, config, bin, ['acp']);
+    const args = config.model ? ['-m', config.model] : [];
+    return new PtyAgent(host, config, { cmd: bin, args, completion: 'quiet', compactCommand: '/compact' });
+  },
+};
+
+// ---------- user-defined adapters (~/.selfdrive/adapters.json) ----------
+
+interface CustomAdapterSpec {
+  id: string;
+  name?: string;
+  /** ACP launch, e.g. { "command": "gemini", "args": ["--experimental-acp"] } */
+  acp?: { command: string; args?: string[] };
+  /** Terminal launch; "{model}" in args is replaced, args containing it are dropped when no model is set. */
+  terminal?: { command: string; args?: string[]; quietMs?: number };
+  models?: string[];
+  permissions?: { id: string; label: string; dangerous?: boolean }[];
+}
+
+function loadCustom(): AdapterDef[] {
+  if (!existsSync(ADAPTERS_FILE)) return [];
+  let specs: CustomAdapterSpec[];
+  try {
+    specs = JSON.parse(readFileSync(ADAPTERS_FILE, 'utf8'));
+  } catch (err: any) {
+    console.error(`[selfdrive] ${ADAPTERS_FILE}: ${err.message}`);
+    return [];
+  }
+  return specs
+    .filter((s) => s.id && (s.acp || s.terminal))
+    .map((s) => {
+      const views: View[] = [];
+      if (s.acp) views.push('chat');
+      if (s.terminal) views.push('terminal');
+      const perms = s.permissions?.length ? s.permissions : [{ id: 'default', label: 'Default' }];
+      return {
+        id: s.id,
+        name: s.name ?? s.id,
+        command: (s.acp ?? s.terminal)!.command,
+        views,
+        permissions: perms,
+        defaultPermission: perms[0].id,
+        efforts: [],
+        custom: true,
+        async models() {
+          return (s.models ?? []).map((id) => ({ id, label: id }));
+        },
+        create(view, host, config, bin) {
+          if (view === 'chat' && s.acp) return new AcpAgent(host, config, resolveBin(s.acp.command) ?? bin, s.acp.args ?? []);
+          const t = s.terminal!;
+          const args = (t.args ?? []).flatMap((a) => (a.includes('{model}') ? (config.model ? [a.replace('{model}', config.model)] : []) : [a]));
+          return new PtyAgent(host, config, { cmd: resolveBin(t.command) ?? t.command, args, completion: 'quiet', quietMs: t.quietMs });
+        },
+      } satisfies AdapterDef;
+    });
+}
+
+export function adapters(): AdapterDef[] {
+  return [claude, codex, opencode, ...loadCustom()];
+}
+
+export function getAdapter(id: string): AdapterDef | null {
+  return adapters().find((a) => a.id === id) ?? null;
+}
+
+export async function adapterInfo(): Promise<AdapterInfo[]> {
+  return Promise.all(
+    adapters().map(async (a) => {
+      const bin = resolveBin(a.command);
+      const [ver, models] = bin ? await Promise.all([version(bin), a.models(bin)]) : [null, []];
+      return {
+        id: a.id,
+        name: a.name,
+        installed: !!bin,
+        version: ver,
+        views: a.views,
+        models,
+        permissions: a.permissions,
+        defaultPermission: a.defaultPermission,
+        efforts: a.efforts,
+        custom: !!a.custom,
+      };
+    }),
+  );
+}

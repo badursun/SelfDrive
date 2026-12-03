@@ -1,0 +1,556 @@
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { bus } from './bus.ts';
+import { BASE_URL, HOST, IS_PROD, PORT, ROOT, SKILL_PATH, WEB_DEV_PORT, readSkill } from './config.ts';
+import * as auth from './auth.ts';
+import { claudeSessions, codexSessions } from './sessionList.ts';
+import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
+import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
+import * as db from './db.ts';
+import { buildMcpServer, toolsFor } from './mcp.ts';
+import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime } from './orchestrator.ts';
+import { adapterInfo, getAdapter } from './adapters/registry.ts';
+import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '4mb' }));
+
+
+// ---------------- agent-facing endpoints (authenticated by per-agent token in the path) ----------------
+
+app.post('/hook/:token/:event', async (req, res) => {
+  const who = lookupAgentToken(req.params.token);
+  if (!who) return res.status(204).end();
+  const agent = runtime(who.projectId).agents[who.role];
+  try {
+    // Some hooks (PermissionRequest) wait for an answer and send it back as the hook's output.
+    const out = await agent?.handleHook(req.params.event, req.body);
+    if (out && typeof out === 'object') return res.json(out);
+  } catch (err) {
+    console.error('[hook]', err);
+  }
+  if (!res.headersSent) res.status(204).end();
+});
+
+app.all('/mcp/:token', async (req, res) => {
+  const who = lookupAgentToken(req.params.token);
+  if (!who) return res.status(404).json({ error: 'unknown agent' });
+  if (req.method !== 'POST')
+    return res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null });
+  const server = buildMcpServer(who.projectId, who.role);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on('close', () => {
+    void transport.close();
+    void server.close();
+  });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (err: any) {
+    console.error('[mcp]', err);
+    if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: err.message }, id: null });
+  }
+});
+
+// ---------------- UI API ----------------
+
+// ---- login (open endpoints) ----
+const authApi = express.Router();
+authApi.use((req, res, next) => (auth.sameOrigin(req) ? next() : res.status(403).json({ error: 'cross-origin request' })));
+authApi.get('/status', (req, res) => {
+  res.json({ configured: auth.isConfigured(), authenticated: auth.isAuthenticated(req), canSetup: !auth.isConfigured() && auth.isLocal(req) });
+});
+authApi.post('/setup', (req, res) => {
+  // First-run only, and only from this Mac: nobody on a tunnel can claim the app.
+  if (auth.isConfigured()) return res.status(409).json({ error: 'Parola zaten belirlenmiş' });
+  if (!auth.isLocal(req)) return res.status(403).json({ error: 'İlk parola yalnızca bu bilgisayardan (127.0.0.1) belirlenebilir' });
+  try {
+    auth.setPassword(String(req.body?.password ?? ''));
+  } catch (e: any) {
+    return res.status(400).json({ error: e.message });
+  }
+  res.set('Set-Cookie', auth.sessionCookie(req)).json({ ok: true });
+});
+authApi.post('/login', (req, res) => {
+  const ip = auth.clientIp(req);
+  const wait = auth.lockedFor(ip);
+  if (wait) return res.status(429).json({ error: `Çok fazla hatalı deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.` });
+  if (!auth.verifyPassword(String(req.body?.password ?? ''))) {
+    auth.recordFailure(ip);
+    console.warn(`[auth] failed login from ${ip}`);
+    return res.status(401).json({ error: 'Parola hatalı' });
+  }
+  auth.recordSuccess(ip);
+  res.set('Set-Cookie', auth.sessionCookie(req)).json({ ok: true });
+});
+authApi.post('/logout', (req, res) => {
+  res.set('Set-Cookie', auth.endSession(req)).json({ ok: true });
+});
+app.use('/api/auth', authApi);
+
+const api = express.Router();
+api.use((req: Request, res: Response, next: NextFunction) => {
+  // Session cookie (SameSite=Strict) + same origin + a custom header no cross-site form can send.
+  if (!auth.sameOrigin(req) || req.headers['x-selfdrive'] !== '1' || !auth.isAuthenticated(req))
+    return res.status(401).json({ error: 'unauthorized' });
+  next();
+});
+api.post('/auth/password', (req, res) => {
+  const { current, next } = (req.body ?? {}) as { current?: string; next?: string };
+  if (!auth.verifyPassword(String(current ?? ''))) return res.status(400).json({ error: 'Mevcut parola hatalı' });
+  try {
+    auth.setPassword(String(next ?? ''));
+  } catch (e: any) {
+    return res.status(400).json({ error: e.message });
+  }
+  res.set('Set-Cookie', auth.sessionCookie(req)).json({ ok: true });
+});
+const wrap =
+  (fn: (req: Request, res: Response) => Promise<unknown> | unknown) => async (req: Request, res: Response) => {
+    try {
+      const out = await fn(req, res);
+      if (!res.headersSent) res.json(out ?? { ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message });
+    }
+  };
+const role = (r: string): Role => {
+  if (!ROLES.includes(r as Role)) throw new Error('bad role');
+  return r as Role;
+};
+const pid = (req: Request) => String(req.params.id);
+
+function defaultSettings(): ProjectSettings {
+  return {
+    heartbeatMin: 10,
+    autopilot: true,
+    fullAuto: false,
+    maxAutoWakes: 30,
+    instructions: { manager: '', developer: '' },
+    agents: {
+      manager: { adapter: 'codex', model: null, effort: null, permission: 'read-only' },
+      developer: { adapter: 'claude', model: null, effort: null, permission: 'acceptEdits' },
+    },
+  };
+}
+
+api.get('/adapters', wrap(() => adapterInfo()));
+
+api.get(
+  '/dirs',
+  wrap((req) => {
+    const base = resolve(String(req.query.path || join(homedir(), 'Developer', 'projects')));
+    const dirs = readdirSync(base, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+      .map((d) => d.name)
+      .sort((a, b) => a.localeCompare(b));
+    return { path: base, parent: resolve(base, '..'), dirs };
+  }),
+);
+
+api.get('/projects', wrap(() => db.projects.list()));
+
+api.post(
+  '/projects',
+  wrap((req) => {
+    const { name, path, create } = req.body as { name?: string; path?: string; create?: boolean };
+    if (!path) throw new Error('path is required');
+    const full = resolve(path.replace(/^~(?=$|\/)/, homedir()));
+    if (!existsSync(full)) {
+      if (!create) throw new Error(`folder does not exist: ${full}`);
+      mkdirSync(full, { recursive: true });
+    } else if (!statSync(full).isDirectory()) throw new Error('not a folder');
+    const p = db.projects.create(name?.trim() || full.split('/').pop()!, full, defaultSettings());
+    bus.send({ type: 'projects', projects: db.projects.list() });
+    return p;
+  }),
+);
+
+api.patch(
+  '/projects/:id',
+  wrap(async (req) => {
+    const { name, settings } = req.body as { name?: string; settings?: ProjectSettings };
+    if (name) db.projects.update(pid(req), { name });
+    if (settings) {
+      for (const r of ROLES) if (!getAdapter(settings.agents[r].adapter)) throw new Error(`unknown adapter ${settings.agents[r].adapter}`);
+      await runtime(pid(req)).updateSettings(settings);
+    }
+    if (name) runtime(pid(req)).project = db.projects.get(pid(req))!;
+    bus.send({ type: 'projects', projects: db.projects.list() });
+    return db.projects.get(pid(req));
+  }),
+);
+
+api.delete(
+  '/projects/:id',
+  wrap(async (req) => {
+    await disposeRuntime(pid(req));
+    db.projects.remove(pid(req));
+    bus.send({ type: 'projects', projects: db.projects.list() });
+  }),
+);
+
+api.get(
+  '/projects/:id/state',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    return {
+      project: rt.project,
+      agents: Object.fromEntries(ROLES.map((r) => [r, rt.status(r)])),
+      tasks: db.tasks.list(rt.project.id),
+      chat: Object.fromEntries(ROLES.map((r) => [r, db.chat.list(rt.project.id, r)])),
+      events: db.events.list(rt.project.id),
+      triggers: db.triggers.list(rt.project.id),
+      messages: db.messages.list(rt.project.id),
+      subagents: db.subagents.list(rt.project.id),
+      attention: db.attention.open(rt.project.id),
+      runtime: rt.runtimeInfo(),
+    };
+  }),
+);
+
+api.post(
+  '/projects/:id/reveal',
+  wrap(async (req) => {
+    const rt = runtime(pid(req));
+    // Only meaningful on this Mac; harmless through a tunnel (opens Finder on the host).
+    await new Promise<void>((resolve, reject) =>
+      execFile('/usr/bin/open', [rt.project.path], (err) => (err ? reject(err) : resolve())),
+    );
+  }),
+);
+
+api.get('/projects/:id/processes', wrap((req) => latestProcesses(pid(req))));
+
+api.post(
+  '/projects/:id/processes/:pid/kill',
+  wrap((req) => {
+    const target = Number(req.params.pid);
+    // Only processes that run under this project's own agents can be stopped from here.
+    if (!Number.isInteger(target) || processOwner(target) !== pid(req)) throw new Error('bu süreç bu projenin ajanlarına ait değil');
+    const rt = runtime(pid(req));
+    if (Object.values(rt.agents).some((a) => a?.pid() === target)) throw new Error('ajanın kendisini buradan değil, ajan çubuğundaki Kapat ile durdur');
+    process.kill(target, req.body?.force ? 'SIGKILL' : 'SIGTERM');
+    rt.event('control', `user stopped process ${target}${req.body?.force ? ' (SIGKILL)' : ''}`);
+  }),
+);
+
+api.post(
+  '/projects/:id/attention/:aid',
+  wrap((req) => {
+    const answer = typeof req.body?.answer === 'string' && req.body.answer.trim() ? req.body.answer.trim() : null;
+    runtime(pid(req)).answerAttention(Number(req.params.aid), answer);
+  }),
+);
+
+api.post(
+  '/projects/:id/run',
+  wrap(async (req) => {
+    await runtime(pid(req)).run();
+    updateCaffeinate();
+  }),
+);
+
+api.post(
+  '/projects/:id/pause',
+  wrap(async (req) => {
+    await runtime(pid(req)).pause();
+    updateCaffeinate();
+  }),
+);
+
+api.get(
+  '/projects/:id/agents/:role/brief',
+  wrap((req): AgentBrief => {
+    const rt = runtime(pid(req));
+    const r = role(String(req.params.role));
+    return { role: r, systemPrompt: rt.systemPrompt(r), skillPath: SKILL_PATH, skill: readSkill(), tools: toolsFor(r), mcpUrl: rt.mcpUrl(r).replace(/[0-9a-f]{20,}/, '<agent-token>') };
+  }),
+);
+
+api.get(
+  '/projects/:id/agents/:role/sessions',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const r = role(String(req.params.role));
+    const adapter = rt.settings.agents[r].adapter;
+    const sessions = adapter === 'claude' ? claudeSessions(rt.project.path) : adapter === 'codex' ? codexSessions(rt.project.path) : [];
+    return { adapter, current: db.sessions.get(rt.project.id, r, adapter)?.sessionId ?? null, sessions };
+  }),
+);
+
+api.post(
+  '/projects/:id/agents/:role/session',
+  wrap(async (req) => {
+    const rt = runtime(pid(req));
+    const r = role(String(req.params.role));
+    const sessionId = String(req.body?.sessionId ?? '');
+    if (!/^[0-9a-f-]{16,}$/i.test(sessionId)) throw new Error('bad session id');
+    const adapter = rt.settings.agents[r].adapter;
+    db.sessions.set(rt.project.id, r, adapter, sessionId, true);
+    rt.event('agent', `${r}: continuing ${adapter} session ${sessionId.slice(0, 8)} picked by the user`);
+    if (rt.agents[r]) await rt.restartAgent(r);
+    else await rt.startAgent(r);
+    return rt.status(r);
+  }),
+);
+
+api.get(
+  '/projects/:id/subagents/:sid/transcript',
+  wrap((req) => runtime(pid(req)).subagentTranscript(String(req.params.sid))),
+);
+
+api.get(
+  '/projects/:id/tasks/:taskId/comments',
+  wrap((req) => {
+    const t = db.tasks.get(Number(req.params.taskId));
+    if (!t || t.projectId !== pid(req)) throw new Error('task not found');
+    return db.tasks.comments(t.id);
+  }),
+);
+
+api.post(
+  '/projects/:id/tasks/:taskId/comments',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const t = db.tasks.get(Number(req.params.taskId));
+    if (!t || t.projectId !== rt.project.id) throw new Error('task not found');
+    const text = String(req.body?.text ?? '').trim();
+    if (!text) throw new Error('empty comment');
+    const c = db.tasks.comment(t.id, 'user', text);
+    rt.taskEvent(`user commented on #${t.id}`);
+    rt.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `Comment on task #${t.id} "${t.title}": ${text}` });
+    return c;
+  }),
+);
+
+api.get('/global', wrap(() => ({ settings: db.globalSettings.get(), caffeinated: caffeinated() })));
+api.put(
+  '/global',
+  wrap((req) => {
+    const s = { ...db.globalSettings.get(), ...(req.body as Partial<GlobalSettings>) };
+    db.globalSettings.set(s);
+    updateCaffeinate();
+    broadcastGlobal();
+    return { settings: s, caffeinated: caffeinated() };
+  }),
+);
+
+api.post(
+  '/projects/:id/agents/:role/:action',
+  wrap(async (req) => {
+    const rt = runtime(pid(req));
+    const r = role(String(req.params.role));
+    const action = String(req.params.action);
+    switch (action) {
+      case 'start':
+        await rt.startAgent(r);
+        break;
+      case 'stop':
+        await rt.stopAgent(r);
+        break;
+      case 'restart':
+        await rt.restartAgent(r);
+        break;
+      case 'new-session':
+        await rt.restartAgent(r, { fresh: true });
+        break;
+      case 'interrupt':
+        await rt.agents[r]?.interrupt();
+        break;
+      case 'compact':
+        await rt.agents[r]?.compact();
+        break;
+      case 'message': {
+        const text = String(req.body?.text ?? '').trim();
+        if (!text) throw new Error('empty message');
+        return { result: await rt.userMessage(r, text) };
+      }
+      case 'wake':
+        rt.post({ sender: 'user', recipient: 'manager', kind: 'system', text: 'The user asks you to check the current state (below) and keep the work moving.' });
+        break;
+      case 'approval': {
+        const { id, option } = req.body as { id: string; option: string };
+        if (!rt.agents[r]?.resolveApproval(id, option)) throw new Error('approval not found');
+        break;
+      }
+      default:
+        throw new Error(`unknown action ${action}`);
+    }
+    rt.broadcastStatus(r);
+    return rt.status(r);
+  }),
+);
+
+api.post(
+  '/projects/:id/tasks',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const t = db.tasks.create(rt.project.id, req.body, 'user');
+    rt.taskEvent(`user created #${t.id} ${t.title}`);
+    rt.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `I added task #${t.id} "${t.title}" (${t.status}).` });
+    return t;
+  }),
+);
+
+api.patch(
+  '/projects/:id/tasks/:taskId',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const t = db.tasks.get(Number(req.params.taskId));
+    if (!t || t.projectId !== rt.project.id) throw new Error('task not found');
+    const { status, ...rest } = req.body ?? {};
+    if (status && !TASK_STATUSES.includes(status)) throw new Error('bad status');
+    db.tasks.update(t.id, rest);
+    if (status && status !== t.status) rt.setTaskStatus(db.tasks.get(t.id)!, status, 'user');
+    else rt.broadcastTasks();
+    return db.tasks.get(t.id);
+  }),
+);
+
+api.delete(
+  '/projects/:id/tasks/:taskId',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const t = db.tasks.get(Number(req.params.taskId));
+    if (!t || t.projectId !== rt.project.id) throw new Error('task not found');
+    db.tasks.remove(t.id);
+    rt.taskEvent(`user deleted #${t.id} ${t.title}`);
+  }),
+);
+
+api.post(
+  '/projects/:id/tasks/:taskId/dispatch',
+  wrap(async (req) => {
+    const rt = runtime(pid(req));
+    const t = db.tasks.get(Number(req.params.taskId));
+    if (!t || t.projectId !== rt.project.id) throw new Error('task not found');
+    return { result: await rt.dispatch(t.description || t.title, t.id, 'user') };
+  }),
+);
+
+api.post(
+  '/projects/:id/triggers',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const { event, match, target, message } = req.body ?? {};
+    if (!TRIGGER_EVENTS.includes(event)) throw new Error('bad event');
+    const t = db.triggers.create(rt.project.id, { event, match: match || null, target: role(target), message }, 'user');
+    rt.broadcastTriggers();
+    return t;
+  }),
+);
+
+api.patch(
+  '/projects/:id/triggers/:tid',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const t = db.triggers.get(Number(req.params.tid));
+    if (!t || t.projectId !== rt.project.id) throw new Error('not found');
+    db.triggers.setEnabled(t.id, !!req.body?.enabled);
+    rt.broadcastTriggers();
+  }),
+);
+
+api.delete(
+  '/projects/:id/triggers/:tid',
+  wrap((req) => {
+    const rt = runtime(pid(req));
+    const t = db.triggers.get(Number(req.params.tid));
+    if (!t || t.projectId !== rt.project.id) throw new Error('not found');
+    db.triggers.remove(t.id);
+    rt.broadcastTriggers();
+  }),
+);
+
+app.use('/api', api);
+
+// ---------------- static UI (production) ----------------
+
+const dist = join(ROOT, 'web', 'dist');
+if (IS_PROD && existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get(/^\/(?!api|mcp|hook|ws).*/, (_req, res) => res.sendFile(join(dist, 'index.html')));
+}
+
+// ---------------- WebSocket ----------------
+
+const server = createServer(app);
+const wss = new WebSocketServer({ noServer: true });
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url ?? '/', BASE_URL);
+  if (url.pathname !== '/ws' || !auth.sameOrigin(req) || !auth.isAuthenticated(req)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    return socket.destroy();
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+});
+
+const clients = new Set<WebSocket>();
+wss.on('connection', (ws) => {
+  clients.add(ws);
+  ws.on('close', () => clients.delete(ws));
+  ws.on('message', (raw) => {
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(String(raw));
+    } catch {
+      return;
+    }
+    try {
+      const rt = runtime(msg.projectId);
+      const agent = rt.agents[msg.role];
+      if (msg.type === 'pty-input') agent?.write(msg.data);
+      else if (msg.type === 'pty-resize') {
+        if (msg.cols >= 20 && msg.rows >= 5) rt.termSize[msg.role] = { cols: msg.cols, rows: msg.rows };
+        agent?.resize(msg.cols, msg.rows);
+      }
+      else if (msg.type === 'pty-attach') {
+        const out: ServerMessage = { type: 'pty-reset', projectId: msg.projectId, role: msg.role, data: agent?.buffer() ?? '' };
+        ws.send(JSON.stringify(out));
+      }
+    } catch {}
+  });
+  ws.send(JSON.stringify({ type: 'projects', projects: db.projects.list() } satisfies ServerMessage));
+  ws.send(JSON.stringify({ type: 'global', settings: db.globalSettings.get(), caffeinated: caffeinated() } satisfies ServerMessage));
+});
+
+bus.on('message', (msg: ServerMessage) => {
+  const data = JSON.stringify(msg);
+  for (const ws of clients) if (ws.readyState === ws.OPEN) ws.send(data);
+});
+
+// ---------------- boot ----------------
+
+db.subagents.closeStale();
+startProcessWatch();
+onAnyAgentStatus(() => updateCaffeinate());
+
+server.listen(PORT, HOST, () => {
+  const uiPort = IS_PROD ? PORT : WEB_DEV_PORT;
+  console.log(`\n  SelfDrive daemon on ${BASE_URL}`);
+  console.log(`  Open: http://127.0.0.1:${uiPort}/${auth.isConfigured() ? '' : '  (first visit: set the password)'}\n`);
+  updateCaffeinate();
+  if (db.globalSettings.get().autoResume)
+    for (const p of db.projects.list().filter((x) => x.running)) {
+      console.log(`  resuming ${p.name}`);
+      void runtime(p.id).run().catch((e) => console.error('[resume]', e));
+    }
+});
+
+let shuttingDown = false;
+for (const sig of ['SIGINT', 'SIGTERM'] as const)
+  process.on(sig, async () => {
+    if (shuttingDown) process.exit(1);
+    shuttingDown = true;
+    console.log('\n[selfdrive] stopping agents…');
+    await disposeAll();
+    process.exit(0);
+  });

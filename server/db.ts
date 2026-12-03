@@ -1,0 +1,471 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DATA_DIR } from './config.ts';
+import type {
+  Attention,
+  AgentMessage,
+  GlobalSettings,
+  MessageKind,
+  Party,
+  Subagent,
+  TaskComment,
+  ChatItem,
+  Project,
+  ProjectSettings,
+  Role,
+  Task,
+  TaskPriority,
+  TaskStatus,
+  TimelineEvent,
+  Trigger,
+  TriggerEvent,
+} from './types.ts';
+
+const db = new DatabaseSync(join(DATA_DIR, 'selfdrive.db'));
+db.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  path TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  settings TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  adapter TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  resumable INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (project_id, role, adapter)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  sort REAL NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  item TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, role, ts);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  text TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_project ON events(project_id, id);
+CREATE TABLE IF NOT EXISTS triggers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  event TEXT NOT NULL,
+  match TEXT,
+  target TEXT NOT NULL,
+  message TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  author TEXT NOT NULL,
+  text TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sender TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  text TEXT NOT NULL,
+  task_id INTEGER,
+  status TEXT NOT NULL DEFAULT 'pending',
+  wake INTEGER NOT NULL DEFAULT 1,
+  steer INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  delivered_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS messages_pending ON messages(project_id, recipient, status);
+CREATE TABLE IF NOT EXISTS subagents (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  started_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attention (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  need TEXT NOT NULL,
+  options TEXT NOT NULL DEFAULT '[]',
+  auto INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'open',
+  answer TEXT,
+  created_at INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS kv (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`);
+
+// Columns added after the first release.
+const cols = (table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+if (!cols('projects').includes('running')) db.exec('ALTER TABLE projects ADD COLUMN running INTEGER NOT NULL DEFAULT 0');
+if (!cols('projects').includes('last_active_at')) db.exec('ALTER TABLE projects ADD COLUMN last_active_at INTEGER');
+
+type Row = Record<string, any>;
+
+/** Fill in settings fields that older rows do not have. */
+function normalizeSettings(s: any): ProjectSettings {
+  return {
+    heartbeatMin: s.heartbeatMin ?? 10,
+    autopilot: s.autopilot ?? true,
+    fullAuto: s.fullAuto ?? false,
+    maxAutoWakes: s.maxAutoWakes ?? 30,
+    agents: s.agents,
+    instructions: { manager: '', developer: '', ...(s.instructions ?? {}) },
+  };
+}
+
+const toProject = (r: Row): Project => ({
+  id: r.id,
+  name: r.name,
+  path: r.path,
+  createdAt: r.created_at,
+  settings: normalizeSettings(JSON.parse(r.settings)),
+  running: !!r.running,
+  lastActiveAt: r.last_active_at ?? null,
+});
+const toTask = (r: Row): Task => ({
+  id: r.id,
+  projectId: r.project_id,
+  title: r.title,
+  description: r.description,
+  status: r.status,
+  priority: r.priority,
+  sort: r.sort,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  comments: r.comments ?? 0,
+});
+const toTrigger = (r: Row): Trigger => ({
+  id: r.id,
+  projectId: r.project_id,
+  event: r.event,
+  match: r.match,
+  target: r.target,
+  message: r.message,
+  enabled: !!r.enabled,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+});
+
+export const projects = {
+  list(): Project[] {
+    return (db.prepare('SELECT * FROM projects ORDER BY sort, created_at').all() as Row[]).map(toProject);
+  },
+  get(id: string): Project | null {
+    const r = db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Row | undefined;
+    return r ? toProject(r) : null;
+  },
+  create(name: string, path: string, settings: ProjectSettings): Project {
+    const id = randomUUID().slice(0, 8);
+    db.prepare('INSERT INTO projects (id, name, path, created_at, settings) VALUES (?, ?, ?, ?, ?)').run(
+      id,
+      name,
+      path,
+      Date.now(),
+      JSON.stringify(settings),
+    );
+    return this.get(id)!;
+  },
+  update(id: string, patch: { name?: string; settings?: ProjectSettings }) {
+    if (patch.name !== undefined) db.prepare('UPDATE projects SET name = ? WHERE id = ?').run(patch.name, id);
+    if (patch.settings) db.prepare('UPDATE projects SET settings = ? WHERE id = ?').run(JSON.stringify(patch.settings), id);
+    return this.get(id);
+  },
+  remove(id: string) {
+    db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  },
+  setRunning(id: string, running: boolean) {
+    db.prepare('UPDATE projects SET running = ?, last_active_at = ? WHERE id = ?').run(running ? 1 : 0, Date.now(), id);
+  },
+};
+
+export const sessions = {
+  get(projectId: string, role: Role, adapter: string): { sessionId: string; resumable: boolean } | null {
+    const r = db
+      .prepare('SELECT * FROM sessions WHERE project_id = ? AND role = ? AND adapter = ?')
+      .get(projectId, role, adapter) as Row | undefined;
+    return r ? { sessionId: r.session_id, resumable: !!r.resumable } : null;
+  },
+  set(projectId: string, role: Role, adapter: string, sessionId: string, resumable: boolean) {
+    db.prepare(
+      `INSERT INTO sessions (project_id, role, adapter, session_id, resumable) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(project_id, role, adapter) DO UPDATE SET session_id = excluded.session_id, resumable = excluded.resumable`,
+    ).run(projectId, role, adapter, sessionId, resumable ? 1 : 0);
+  },
+  clear(projectId: string, role: Role, adapter: string) {
+    db.prepare('DELETE FROM sessions WHERE project_id = ? AND role = ? AND adapter = ?').run(projectId, role, adapter);
+  },
+};
+
+export const tasks = {
+  list(projectId: string): Task[] {
+    return (db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM task_comments c WHERE c.task_id = t.id) AS comments FROM tasks t WHERE project_id = ? ORDER BY sort, id`).all(projectId) as Row[]).map(toTask);
+  },
+  get(id: number): Task | null {
+    const r = db.prepare('SELECT t.*, (SELECT COUNT(*) FROM task_comments c WHERE c.task_id = t.id) AS comments FROM tasks t WHERE id = ?').get(id) as Row | undefined;
+    return r ? toTask(r) : null;
+  },
+  create(
+    projectId: string,
+    input: { title: string; description?: string; status?: TaskStatus; priority?: TaskPriority },
+    createdBy: string,
+  ): Task {
+    const max = db.prepare('SELECT MAX(sort) AS m FROM tasks WHERE project_id = ?').get(projectId) as Row;
+    const now = Date.now();
+    const res = db
+      .prepare(
+        `INSERT INTO tasks (project_id, title, description, status, priority, sort, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        projectId,
+        input.title,
+        input.description ?? '',
+        input.status ?? 'todo',
+        input.priority ?? 'normal',
+        (max?.m ?? 0) + 1,
+        createdBy,
+        now,
+        now,
+      );
+    return this.get(Number(res.lastInsertRowid))!;
+  },
+  update(
+    id: number,
+    patch: Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'sort'>>,
+  ): Task | null {
+    const cur = this.get(id);
+    if (!cur) return null;
+    const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+    db.prepare(
+      'UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, sort = ?, updated_at = ? WHERE id = ?',
+    ).run(next.title, next.description, next.status, next.priority, next.sort, Date.now(), id);
+    return this.get(id);
+  },
+  remove(id: number) {
+    db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+  },
+  comment(taskId: number, author: string, text: string): TaskComment {
+    const ts = Date.now();
+    const res = db.prepare('INSERT INTO task_comments (task_id, author, text, ts) VALUES (?, ?, ?, ?)').run(taskId, author, text, ts);
+    db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(ts, taskId);
+    return { id: Number(res.lastInsertRowid), taskId, author, text, ts };
+  },
+  comments(taskId: number): TaskComment[] {
+    return (db.prepare('SELECT * FROM task_comments WHERE task_id = ? ORDER BY id').all(taskId) as Row[]).map((r) => ({
+      id: r.id,
+      taskId: r.task_id,
+      author: r.author,
+      text: r.text,
+      ts: r.ts,
+    }));
+  },
+};
+
+const toMessage = (r: Row): AgentMessage => ({
+  id: r.id,
+  projectId: r.project_id,
+  sender: r.sender,
+  recipient: r.recipient,
+  kind: r.kind,
+  text: r.text,
+  taskId: r.task_id ?? null,
+  status: r.status,
+  wake: !!r.wake,
+  steer: !!r.steer,
+  createdAt: r.created_at,
+  deliveredAt: r.delivered_at ?? null,
+});
+
+export const messages = {
+  add(
+    projectId: string,
+    m: { sender: Party; recipient: Role; kind: MessageKind; text: string; taskId?: number | null; wake?: boolean; steer?: boolean },
+  ): AgentMessage {
+    const res = db
+      .prepare(
+        'INSERT INTO messages (project_id, sender, recipient, kind, text, task_id, status, wake, steer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(projectId, m.sender, m.recipient, m.kind, m.text, m.taskId ?? null, 'pending', m.wake === false ? 0 : 1, m.steer ? 1 : 0, Date.now());
+    return this.get(Number(res.lastInsertRowid))!;
+  },
+  get(id: number): AgentMessage | null {
+    const r = db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined;
+    return r ? toMessage(r) : null;
+  },
+  pending(projectId: string, recipient: Role): AgentMessage[] {
+    return (
+      db.prepare("SELECT * FROM messages WHERE project_id = ? AND recipient = ? AND status = 'pending' ORDER BY id").all(projectId, recipient) as Row[]
+    ).map(toMessage);
+  },
+  markDelivered(ids: number[]): AgentMessage[] {
+    const now = Date.now();
+    const stmt = db.prepare("UPDATE messages SET status = 'delivered', delivered_at = ? WHERE id = ?");
+    for (const id of ids) stmt.run(now, id);
+    return ids.map((id) => this.get(id)!).filter(Boolean);
+  },
+  list(projectId: string, limit = 200): AgentMessage[] {
+    return (db.prepare('SELECT * FROM messages WHERE project_id = ? ORDER BY id DESC LIMIT ?').all(projectId, limit) as Row[]).map(toMessage).reverse();
+  },
+};
+
+export const subagents = {
+  upsert(s: Subagent) {
+    db.prepare(
+      'INSERT INTO subagents (id, project_id, data, started_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data',
+    ).run(s.id, s.projectId, JSON.stringify(s), s.startedAt);
+  },
+  get(id: string): Subagent | null {
+    const r = db.prepare('SELECT data FROM subagents WHERE id = ?').get(id) as Row | undefined;
+    return r ? JSON.parse(r.data) : null;
+  },
+  list(projectId: string, limit = 100): Subagent[] {
+    return (db.prepare('SELECT data FROM subagents WHERE project_id = ? ORDER BY started_at DESC LIMIT ?').all(projectId, limit) as Row[])
+      .map((r) => JSON.parse(r.data) as Subagent)
+      .reverse();
+  },
+  /** Subagents still marked running when the daemon stopped cannot be followed any more. */
+  closeStale() {
+    for (const r of db.prepare('SELECT data FROM subagents').all() as Row[]) {
+      const s = JSON.parse(r.data) as Subagent;
+      if (s.status === 'running') this.upsert({ ...s, status: 'failed', endedAt: s.endedAt ?? Date.now(), lastMessage: s.lastMessage ?? 'lost track (daemon restarted)' });
+    }
+  },
+};
+
+const toAttention = (r: Row): Attention => ({
+  id: r.id,
+  projectId: r.project_id,
+  role: r.role,
+  reason: r.reason,
+  need: r.need,
+  options: JSON.parse(r.options),
+  auto: !!r.auto,
+  status: r.status,
+  answer: r.answer ?? null,
+  createdAt: r.created_at,
+  resolvedAt: r.resolved_at ?? null,
+});
+
+export const attention = {
+  add(projectId: string, a: { role: Role; reason: string; need: string; options?: string[]; auto?: boolean }): Attention {
+    const res = db
+      .prepare('INSERT INTO attention (project_id, role, reason, need, options, auto, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(projectId, a.role, a.reason, a.need, JSON.stringify(a.options ?? []), a.auto ? 1 : 0, Date.now());
+    return this.get(Number(res.lastInsertRowid))!;
+  },
+  get(id: number): Attention | null {
+    const r = db.prepare('SELECT * FROM attention WHERE id = ?').get(id) as Row | undefined;
+    return r ? toAttention(r) : null;
+  },
+  open(projectId: string): Attention[] {
+    return (db.prepare("SELECT * FROM attention WHERE project_id = ? AND status = 'open' ORDER BY id").all(projectId) as Row[]).map(toAttention);
+  },
+  resolve(id: number, status: 'answered' | 'dismissed', answer: string | null): Attention | null {
+    db.prepare('UPDATE attention SET status = ?, answer = ?, resolved_at = ? WHERE id = ?').run(status, answer, Date.now(), id);
+    return this.get(id);
+  },
+};
+
+const GLOBAL_DEFAULTS: GlobalSettings = { caffeinate: 'running', caffeinateDisplay: false, autoResume: false };
+
+export const globalSettings = {
+  get(): GlobalSettings {
+    const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
+    return { ...GLOBAL_DEFAULTS, ...(r ? JSON.parse(r.value) : {}) };
+  },
+  set(s: GlobalSettings) {
+    db.prepare("INSERT INTO kv (key, value) VALUES ('global', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(s));
+  },
+};
+
+export const chat = {
+  list(projectId: string, role: Role, limit = 300): ChatItem[] {
+    const rows = db
+      .prepare('SELECT item FROM chat WHERE project_id = ? AND role = ? ORDER BY ts DESC, rowid DESC LIMIT ?')
+      .all(projectId, role, limit) as Row[];
+    return rows.map((r) => JSON.parse(r.item) as ChatItem).reverse();
+  },
+  upsert(projectId: string, item: ChatItem) {
+    db.prepare(
+      `INSERT INTO chat (id, project_id, role, item, ts) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET item = excluded.item`,
+    ).run(item.id, projectId, item.role, JSON.stringify(item), item.ts);
+  },
+};
+
+export const events = {
+  add(projectId: string, type: string, text: string): TimelineEvent {
+    const ts = Date.now();
+    const res = db.prepare('INSERT INTO events (project_id, type, text, ts) VALUES (?, ?, ?, ?)').run(projectId, type, text, ts);
+    return { id: Number(res.lastInsertRowid), projectId, type, text, ts };
+  },
+  list(projectId: string, limit = 200): TimelineEvent[] {
+    const rows = db
+      .prepare('SELECT * FROM events WHERE project_id = ? ORDER BY id DESC LIMIT ?')
+      .all(projectId, limit) as Row[];
+    return rows.map((r) => ({ id: r.id, projectId: r.project_id, type: r.type, text: r.text, ts: r.ts })).reverse();
+  },
+};
+
+export const triggers = {
+  list(projectId: string): Trigger[] {
+    return (db.prepare('SELECT * FROM triggers WHERE project_id = ? ORDER BY id').all(projectId) as Row[]).map(toTrigger);
+  },
+  create(
+    projectId: string,
+    input: { event: TriggerEvent; match?: string | null; target: Role; message: string },
+    createdBy: string,
+  ): Trigger {
+    const res = db
+      .prepare(
+        'INSERT INTO triggers (project_id, event, match, target, message, enabled, created_by, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
+      )
+      .run(projectId, input.event, input.match ?? null, input.target, input.message, createdBy, Date.now());
+    return toTrigger(db.prepare('SELECT * FROM triggers WHERE id = ?').get(Number(res.lastInsertRowid)) as Row);
+  },
+  setEnabled(id: number, enabled: boolean) {
+    db.prepare('UPDATE triggers SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
+  },
+  remove(id: number) {
+    db.prepare('DELETE FROM triggers WHERE id = ?').run(id);
+  },
+  get(id: number): Trigger | null {
+    const r = db.prepare('SELECT * FROM triggers WHERE id = ?').get(id) as Row | undefined;
+    return r ? toTrigger(r) : null;
+  },
+};

@@ -1,0 +1,80 @@
+import type { ClientMessage, ServerMessage } from '../../server/types.ts';
+
+// Old token-based links: drop the ?t= from the address bar; auth is a session cookie now.
+{
+  const url = new URL(location.href);
+  if (url.searchParams.has('t')) {
+    url.searchParams.delete('t');
+    history.replaceState(null, '', url.toString());
+  }
+  localStorage.removeItem('selfdrive.token');
+}
+
+const unauthorized = new Set<() => void>();
+/** Called when the session is gone (expired, password changed elsewhere, logged out). */
+export function onUnauthorized(l: () => void) {
+  unauthorized.add(l);
+  return () => void unauthorized.delete(l);
+}
+
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-selfdrive': '1' },
+    credentials: 'same-origin',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.startsWith('/auth/')) unauthorized.forEach((l) => l());
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data as T;
+}
+
+type Listener = (msg: ServerMessage) => void;
+const listeners = new Set<Listener>();
+const statusListeners = new Set<(up: boolean) => void>();
+let ws: WebSocket | null = null;
+let retry = 0;
+let stopped = false;
+
+export function disconnect() {
+  stopped = true;
+  ws?.close();
+}
+
+export function reconnect() {
+  stopped = false;
+  connect();
+}
+
+export function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  if (ws && ws.readyState <= WebSocket.OPEN) return;
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => {
+    retry = 0;
+    statusListeners.forEach((l) => l(true));
+  };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data) as ServerMessage;
+    listeners.forEach((l) => l(msg));
+  };
+  ws.onclose = () => {
+    statusListeners.forEach((l) => l(false));
+    if (!stopped) setTimeout(connect, Math.min(5000, 500 * 2 ** retry++));
+  };
+}
+
+export function onMessage(l: Listener) {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+}
+
+export function onConnection(l: (up: boolean) => void) {
+  statusListeners.add(l);
+  return () => void statusListeners.delete(l);
+}
+
+export function wsSend(msg: ClientMessage) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}

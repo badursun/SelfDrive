@@ -1,0 +1,403 @@
+import { readFileSync } from 'node:fs';
+import * as pty from 'node-pty';
+import xtermHeadless from '@xterm/headless';
+import type { AgentConfig } from '../types.ts';
+import { agentEnv } from '../env.ts';
+import { handleClaudeSharedHook } from '../adapters/claudeShared.ts';
+import { CodexRolloutWatcher } from '../adapters/codexRollout.ts';
+import { AgentRuntime, type AgentHost } from './base.ts';
+
+const { Terminal: HeadlessTerminal } = xtermHeadless as unknown as typeof import('@xterm/headless');
+
+/**
+ * How we learn that a terminal agent finished a turn.
+ * - claude-hooks: Claude Code hooks (SessionStart / UserPromptSubmit / Stop / Notification / ...) + status line.
+ * - codex-notify: Codex `notify` program, called with agent-turn-complete.
+ * - quiet: no integration; output silence means idle. For CLIs we know nothing about.
+ */
+export type Completion = 'claude-hooks' | 'codex-notify' | 'quiet';
+
+export interface PtyLaunch {
+  cmd: string;
+  args: string[];
+  env?: Record<string, string>;
+  completion: Completion;
+  /** Keys that submit a pasted prompt. */
+  submit?: string;
+  interruptKeys?: string;
+  compactCommand?: string | null;
+  quietMs?: number;
+  /** Codex: follow ~/.codex/sessions for subagents and context usage. */
+  rollout?: boolean;
+}
+
+const MAX_BUFFER = 600_000;
+const OPTION_LINE = /^\s*(❯|›|>)?\s*(\d+\.\s*)?(Yes|No)\b/i;
+
+/** Startup questions CLIs ask in the terminal, which we turn into UI cards. */
+const DIALOGS: { kind: string; title: string; test: RegExp; yes: RegExp; no: RegExp }[] = [
+  {
+    kind: 'bypass',
+    title: 'Bypass permissions modu onaylansın mı?',
+    test: /Bypass Permissions mode|Yes, I accept/i,
+    yes: /Yes, I accept/i,
+    no: /No, exit/i,
+  },
+  {
+    kind: 'trust',
+    title: 'Klasöre güvenilsin mi?',
+    test: /trust this folder|Do you trust|trust the (files|contents)|Accessing workspace/i,
+    yes: /\bYes\b/i,
+    no: /\bNo\b/i,
+  },
+];
+
+export class PtyAgent extends AgentRuntime {
+  readonly transport = 'pty';
+  /** Claude and Codex TUIs both accept typing while busy and fold it into the running turn. */
+  readonly canSteer: boolean;
+  private term: pty.IPty | null = null;
+  private screen: InstanceType<typeof HeadlessTerminal> | null = null;
+  private chunks: string[] = [];
+  private size = 0;
+  private cols = 120;
+  private rows = 34;
+  private pending: string[] = [];
+  private quietTimer: NodeJS.Timeout | null = null;
+  private dialogTimer: NodeJS.Timeout | null = null;
+  private openDialog: string | null = null;
+  private lastInjectAt = 0;
+  private stopping = false;
+  private watcher: CodexRolloutWatcher | null = null;
+
+  constructor(
+    host: AgentHost,
+    config: AgentConfig,
+    private launch: PtyLaunch,
+  ) {
+    super(host, config);
+    this.canSteer = launch.completion !== 'quiet';
+    if (host.termSize) {
+      this.cols = host.termSize.cols;
+      this.rows = host.termSize.rows;
+    }
+  }
+
+  async start() {
+    if (this.term) return;
+    this.stopping = false;
+    this.openDialog = null;
+    this.setState('starting', null);
+    this.chunks = [];
+    this.size = 0;
+    this.host.onPty('', true);
+    this.screen?.dispose();
+    this.screen = new HeadlessTerminal({ cols: this.cols, rows: this.rows, allowProposedApi: true });
+    try {
+      this.term = pty.spawn(this.launch.cmd, this.launch.args, {
+        name: 'xterm-256color',
+        cols: this.cols,
+        rows: this.rows,
+        cwd: this.host.project.path,
+        env: agentEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', ...this.launch.env }),
+      });
+    } catch (err: any) {
+      this.setState('error', `spawn failed: ${err.message}`);
+      return;
+    }
+    this.term.onData((data) => this.onOutput(data));
+    if (this.launch.rollout) {
+      const prev = this.host.session;
+      this.watcher = new CodexRolloutWatcher({
+        cwd: this.host.project.path,
+        since: Date.now(),
+        knownId: prev?.resumable ? prev.sessionId : null,
+        onMain: (id) => this.host.saveSession(id, true),
+        onContext: (used, window) => this.setContext(used, window),
+        onSubagent: (ev) => this.host.onSubagent(ev),
+      });
+      this.watcher.start();
+    }
+    this.term.onExit(({ exitCode }) => {
+      this.term = null;
+      this.watcher?.stop();
+      this.watcher = null;
+      for (const id of [...this.approvals.keys()]) this.resolveApproval(id, 'deny');
+      this.onOutput(`\r\n\x1b[90m[selfdrive] process exited (${exitCode})\x1b[0m\r\n`);
+      this.host.onEvent('agent', `${this.host.role} exited (${exitCode})`);
+      this.setState(this.stopping || exitCode === 0 ? 'stopped' : 'error', this.stopping ? null : `exit ${exitCode}`);
+    });
+  }
+
+  private onOutput(data: string) {
+    this.chunks.push(data);
+    this.size += data.length;
+    while (this.size > MAX_BUFFER && this.chunks.length > 1) this.size -= this.chunks.shift()!.length;
+    this.screen?.write(data);
+    this.host.onPty(data);
+
+    if (this.state === 'starting' && !this.openDialog) {
+      // Let the screen settle before reading it.
+      if (this.dialogTimer) clearTimeout(this.dialogTimer);
+      this.dialogTimer = setTimeout(() => this.checkDialogs(), 400);
+    }
+    // Readiness / completion by silence where no hook tells us.
+    if (this.state === 'starting' && this.launch.completion !== 'claude-hooks')
+      this.armQuiet(2000, () => {
+        if (!this.openDialog) this.becomeIdle();
+      });
+    if (this.state === 'working' && this.launch.completion === 'quiet')
+      this.armQuiet(this.launch.quietMs ?? 8000, () => {
+        this.becomeIdle();
+        this.host.onTurnEnd({ lastMessage: null, reason: 'output went quiet' });
+      });
+  }
+
+  /** Visible screen lines (rendered, not raw bytes). */
+  private screenLines(): string[] {
+    const buf = this.screen?.buffer.active;
+    if (!buf) return [];
+    const out: string[] = [];
+    for (let i = buf.viewportY; i < buf.viewportY + this.rows; i++) out.push(buf.getLine(i)?.translateToString(true) ?? '');
+    return out;
+  }
+
+  private dialogOptions(lines: string[]) {
+    return lines.map((l, i) => ({ l, i })).filter(({ l }) => OPTION_LINE.test(l));
+  }
+
+  private checkDialogs() {
+    if (this.state !== 'starting' || this.openDialog || !this.term) return;
+    const lines = this.screenLines();
+    const all = lines.join('\n');
+    const dialog = DIALOGS.find((d) => d.test.test(all));
+    if (!dialog) return;
+    if (!this.dialogOptions(lines).some((o) => dialog.yes.test(o.l))) return;
+    this.openDialog = dialog.kind;
+    const body = lines
+      .filter((l) => l.trim() && !/^[\s─━│╭╮╰╯]+$/.test(l))
+      .slice(0, 16)
+      .join('\n');
+    void this.addApproval({
+      id: `${this.host.role}-dialog-${dialog.kind}-${Date.now()}`,
+      role: this.host.role,
+      title: dialog.title,
+      detail: body,
+      options: [
+        { id: 'yes', label: 'Evet', kind: 'allow' },
+        { id: 'no', label: 'Hayır (ajan kapanır)', kind: 'deny' },
+      ],
+      autoOption: 'yes',
+      source: 'dialog',
+    }).then((choice) => this.answerDialog(dialog, choice === 'yes'));
+  }
+
+  /** Move the menu cursor to the wanted option and press Enter. */
+  private async answerDialog(dialog: (typeof DIALOGS)[number], yes: boolean) {
+    const options = this.dialogOptions(this.screenLines());
+    const cur = Math.max(0, options.findIndex((o) => /^\s*(❯|›|>)/.test(o.l)));
+    const want = options.findIndex((o) => (yes ? dialog.yes : dialog.no).test(o.l));
+    if (want >= 0 && this.term) {
+      const diff = want - cur;
+      for (let k = 0; k < Math.abs(diff); k++) {
+        this.term.write(diff > 0 ? '\x1b[B' : '\x1b[A');
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      await new Promise((r) => setTimeout(r, 150));
+      this.term?.write('\r');
+    }
+    this.host.onEvent('dialog', `${this.host.role}: answered "${dialog.title}" with ${yes ? 'yes' : 'no'}`);
+    // A second dialog (e.g. bypass after trust) may follow; give the screen time to redraw.
+    setTimeout(() => {
+      this.openDialog = null;
+      this.checkDialogs();
+    }, 1200);
+  }
+
+  private armQuiet(ms: number, fn: () => void) {
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.quietTimer = setTimeout(() => {
+      this.quietTimer = null;
+      fn();
+    }, ms);
+  }
+
+  private becomeIdle() {
+    this.setState('idle', null);
+    const next = this.pending.shift();
+    if (next !== undefined) void this.send(next);
+  }
+
+  async stop() {
+    this.stopping = true;
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    if (this.dialogTimer) clearTimeout(this.dialogTimer);
+    const t = this.term;
+    if (!t) return this.setState('stopped', null);
+    await new Promise<void>((resolve) => {
+      const done = setTimeout(() => {
+        try {
+          t.kill('SIGKILL');
+        } catch {}
+        resolve();
+      }, 4000);
+      t.onExit(() => {
+        clearTimeout(done);
+        resolve();
+      });
+      try {
+        t.kill('SIGTERM');
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  async send(text: string) {
+    if (!this.term || this.state === 'starting') {
+      this.pending.push(text);
+      return;
+    }
+    this.lastInjectAt = Date.now();
+    // Bracketed paste keeps multi-line prompts as one message; Enter submits it.
+    this.term.write(`\x1b[200~${text.replace(/\r?\n/g, '\r')}\x1b[201~`);
+    await new Promise((r) => setTimeout(r, 300));
+    this.term?.write(this.launch.submit ?? '\r');
+    if (this.state === 'idle') {
+      this.setState('working', null);
+      this.host.onTurnStart('selfdrive');
+    }
+  }
+
+  async interrupt() {
+    this.term?.write(this.launch.interruptKeys ?? '\x1b');
+  }
+
+  async compact() {
+    if (!this.launch.compactCommand || !this.term) return;
+    this.term.write(this.launch.compactCommand);
+    await new Promise((r) => setTimeout(r, 200));
+    this.term?.write('\r');
+  }
+
+  write(data: string) {
+    if (!this.term) return;
+    this.term.write(data);
+    if (this.launch.completion === 'quiet' && this.state === 'idle' && data.includes('\r')) {
+      this.setState('working', null);
+      this.host.onTurnStart('direct');
+    }
+  }
+
+  resize(cols: number, rows: number) {
+    if (cols < 20 || rows < 5) return;
+    this.cols = cols;
+    this.rows = rows;
+    try {
+      this.term?.resize(cols, rows);
+      this.screen?.resize(cols, rows);
+    } catch {}
+  }
+
+  buffer() {
+    return this.chunks.join('');
+  }
+
+  pid() {
+    return this.term?.pid ?? null;
+  }
+
+  handleHook(event: string, p: any): unknown {
+    if (this.launch.completion === 'claude-hooks') {
+      const shared = handleClaudeSharedHook(this, this.host, event, p, { canDefer: true });
+      if (shared !== undefined) return shared;
+    }
+    switch (event) {
+      // ---- Claude Code hooks ----
+      case 'SessionStart':
+        if (p?.session_id) {
+          // A brand-new session has nothing to resume until its first turn ends (Stop marks it resumable).
+          const cur = this.host.session;
+          this.host.saveSession(p.session_id, !!cur?.resumable && cur.sessionId === p.session_id);
+        }
+        if (p?.source === 'compact') this.host.onCompact('done');
+        if (this.state === 'starting' || this.state === 'stopped') {
+          // The TUI is drawn but needs a moment before it accepts input.
+          setTimeout(() => {
+            this.openDialog = null;
+            if (this.state === 'starting') this.becomeIdle();
+          }, 800);
+        }
+        break;
+      case 'UserPromptSubmit':
+        if (this.state !== 'working') {
+          this.setState('working', null);
+          this.host.onTurnStart(Date.now() - this.lastInjectAt < 5000 ? 'selfdrive' : 'direct');
+        }
+        break;
+      case 'Stop': {
+        this.tool = null;
+        if (p?.session_id) this.host.saveSession(p.session_id, true);
+        // Background subagents/tasks still running: Claude resumes on its own when they finish,
+        // so the work is not over and nobody should be told it is.
+        const bg = Math.max(Array.isArray(p?.background_tasks) ? p.background_tasks.length : 0, this.host.runningSubagents());
+        if (bg > 0) {
+          this.setState('working', `arka planda ${bg} iş sürüyor`);
+          break;
+        }
+        const last = typeof p?.last_assistant_message === 'string' ? p.last_assistant_message : lastAssistantFromTranscript(p?.transcript_path);
+        this.becomeIdle();
+        this.host.onTurnEnd({ lastMessage: last, reason: 'stop hook' });
+        break;
+      }
+      case 'Notification': {
+        // Permission prompts arrive through PermissionRequest; this surfaces anything else waiting on a human.
+        const msg: string = p?.message ?? '';
+        if (msg && !/waiting for your input/i.test(msg)) this.host.onEvent('notice', `${this.host.role}: ${msg}`);
+        break;
+      }
+      case 'StatusLine': {
+        const cw = p?.context_window;
+        if (cw) {
+          const cu = cw.current_usage;
+          const used = cu
+            ? (cu.input_tokens ?? 0) + (cu.cache_creation_input_tokens ?? 0) + (cu.cache_read_input_tokens ?? 0)
+            : (cw.total_input_tokens ?? 0);
+          const window = cw.context_window_size ?? null;
+          if (typeof cw.used_percentage === 'number' && window) this.setContext(Math.round((cw.used_percentage / 100) * window), window);
+          else this.setContext(used, window);
+        }
+        break;
+      }
+      // ---- Codex notify ----
+      case 'codex-notify':
+        if (p?.type === 'agent-turn-complete') {
+          if (p['thread-id']) this.host.saveSession(p['thread-id'], true);
+          this.becomeIdle();
+          this.host.onTurnEnd({ lastMessage: p['last-assistant-message'] ?? null, reason: 'codex notify' });
+        }
+        break;
+    }
+    return undefined;
+  }
+}
+
+/** Last assistant text from a Claude Code transcript (JSONL). */
+export function lastAssistantFromTranscript(path: unknown): string | null {
+  if (typeof path !== 'string') return null;
+  try {
+    const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+    for (let i = lines.length - 1; i >= 0 && i > lines.length - 400; i--) {
+      const e = JSON.parse(lines[i]);
+      if (e.type !== 'assistant') continue;
+      const content = e.message?.content;
+      const text = Array.isArray(content)
+        ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
+        : typeof content === 'string'
+          ? content
+          : '';
+      if (text.trim()) return text.trim();
+    }
+  } catch {}
+  return null;
+}

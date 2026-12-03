@@ -1,0 +1,369 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { readSkill } from './config.ts';
+import * as db from './db.ts';
+import { runtime, type ProjectRuntime } from './orchestrator.ts';
+import { TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
+
+const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
+const taskLine = (t: Task) => `#${t.id} [${t.status}] (${t.priority}) ${t.title}${t.comments ? ` · ${t.comments} comment(s)` : ''}`;
+const statusEnum = z.enum(TASK_STATUSES as [TaskStatus, ...TaskStatus[]]);
+const priorityEnum = z.enum(['low', 'normal', 'high', 'urgent']);
+const other = (r: Role): Role => (r === 'manager' ? 'developer' : 'manager');
+const ROLE_NAME: Record<Role, string> = { manager: 'Manager', developer: 'Developer' };
+
+interface Ctx {
+  rt: ProjectRuntime;
+  projectId: string;
+  role: Role;
+}
+
+interface ToolDef {
+  name: string;
+  roles: Role[];
+  description: string | ((role: Role) => string);
+  input?: z.ZodRawShape;
+  run: (args: any, ctx: Ctx) => Promise<string> | string;
+}
+
+function ownTask(ctx: Ctx, id: number): Task {
+  const t = db.tasks.get(id);
+  if (!t || t.projectId !== ctx.projectId) throw new Error(`task #${id} not found`);
+  return t;
+}
+
+/**
+ * Every SelfDrive capability an agent has. The same list drives the MCP server, the system prompt
+ * and the "agent brief" in the UI, so what an agent is told always matches what it can call.
+ */
+export const TOOLS: ToolDef[] = [
+  // ---------------- shared ----------------
+  {
+    name: 'selfdrive_guide',
+    roles: ['manager', 'developer'],
+    description: 'The SelfDrive operating manual (same as the selfdrive skill): roles, protocol, tools.',
+    run: () => readSkill(),
+  },
+  {
+    name: 'project_status',
+    roles: ['manager', 'developer'],
+    description: 'Live snapshot: both agents, the board, messages waiting for you, running subagents.',
+    run: (_a, c) => c.rt.snapshot(c.role),
+  },
+  {
+    name: 'kanban_list',
+    roles: ['manager', 'developer'],
+    description: 'List kanban tasks, optionally filtered by status.',
+    input: { status: statusEnum.optional() },
+    run: ({ status }, c) => {
+      const list = db.tasks.list(c.projectId).filter((t) => !status || t.status === status);
+      return list.length ? list.map((t) => `${taskLine(t)}${t.description ? `\n    ${t.description.replace(/\n/g, '\n    ')}` : ''}`).join('\n') : 'No tasks.';
+    },
+  },
+  {
+    name: 'kanban_get',
+    roles: ['manager', 'developer'],
+    description: 'One task with its full description and comment thread.',
+    input: { task_id: z.number().int() },
+    run: ({ task_id }, c) => {
+      const t = ownTask(c, task_id);
+      const comments = db.tasks.comments(t.id);
+      return [
+        taskLine(t),
+        `created by ${t.createdBy}, updated ${new Date(t.updatedAt).toISOString()}`,
+        '',
+        t.description || '(no description)',
+        ...(comments.length ? ['', 'Comments:', ...comments.map((m) => `- ${m.author} @ ${new Date(m.ts).toISOString()}: ${m.text}`)] : []),
+      ].join('\n');
+    },
+  },
+  {
+    name: 'kanban_create',
+    roles: ['manager', 'developer'],
+    description: (r) =>
+      r === 'manager'
+        ? 'Create a task. Keep it small and verifiable; put acceptance criteria in the description.'
+        : 'Add a follow-up task you discovered (it lands in backlog unless you set a status). Do not start it yourself; the manager decides.',
+    input: {
+      title: z.string().min(1),
+      description: z.string().optional(),
+      priority: priorityEnum.optional(),
+      status: statusEnum.optional(),
+    },
+    run: (a, c) => {
+      const t = db.tasks.create(c.projectId, { ...a, status: a.status ?? (c.role === 'developer' ? 'backlog' : 'todo') }, c.role);
+      c.rt.taskEvent(`${c.role} created #${t.id} ${t.title}`);
+      if (c.role === 'developer') c.rt.post({ sender: 'system', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `The developer added task #${t.id} "${t.title}" to ${t.status}.` });
+      return `Created ${taskLine(t)}`;
+    },
+  },
+  {
+    name: 'kanban_update',
+    roles: ['manager', 'developer'],
+    description: (r) =>
+      r === 'manager'
+        ? 'Change a task: status, title, description or priority.'
+        : 'Update a task you are working on. Setting status "done" moves it to review: the manager closes tasks.',
+    input: {
+      task_id: z.number().int(),
+      status: statusEnum.optional(),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      priority: priorityEnum.optional(),
+    },
+    run: ({ task_id, status, ...rest }, c) => {
+      const t = ownTask(c, task_id);
+      if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest);
+      let next = status as TaskStatus | undefined;
+      if (c.role === 'developer' && next === 'done') next = 'review';
+      if (next && next !== t.status) c.rt.setTaskStatus(db.tasks.get(task_id)!, next, c.role);
+      else c.rt.broadcastTasks();
+      return `Updated ${taskLine(db.tasks.get(task_id)!)}`;
+    },
+  },
+  {
+    name: 'kanban_comment',
+    roles: ['manager', 'developer'],
+    description: 'Add a comment to a task: decisions, findings, review notes. Both agents and the user see it.',
+    input: { task_id: z.number().int(), text: z.string().min(1) },
+    run: ({ task_id, text }, c) => {
+      const t = ownTask(c, task_id);
+      db.tasks.comment(t.id, c.role, text);
+      c.rt.taskEvent(`${c.role} commented on #${t.id}`);
+      return `Comment added to #${t.id}.`;
+    },
+  },
+  {
+    name: 'send_message',
+    roles: ['manager', 'developer'],
+    description: (r) =>
+      `Message the ${r === 'manager' ? 'developer' : 'manager'}. kind: note (FYI; delivered into its running turn or with its next one), question (needs an answer), answer (reply to a question), request (asks it to do something now). ` +
+      (r === 'manager' ? 'To hand over a kanban task use dispatch_task instead.' : 'For your end-of-task summary use report instead.'),
+    input: {
+      text: z.string().min(1),
+      kind: z.enum(['note', 'question', 'answer', 'request']).default('note'),
+      task_id: z.number().int().optional(),
+    },
+    run: ({ text, kind, task_id }, c) => c.rt.sendMessage(c.role, other(c.role), kind, text, task_id ?? null),
+  },
+  {
+    name: 'btw',
+    roles: ['manager', 'developer'],
+    description: 'Shortcut for send_message(kind="note"): a side note that does not start new work.',
+    input: { message: z.string().min(1) },
+    run: ({ message }, c) => c.rt.sendMessage(c.role, other(c.role), 'note', message, null),
+  },
+  {
+    name: 'messages',
+    roles: ['manager', 'developer'],
+    description: 'Message history between the agents (and from the user/SelfDrive), newest last, with delivery status.',
+    input: { limit: z.number().int().min(1).max(200).default(30), only_mine: z.boolean().default(false).describe('only messages to or from you') },
+    run: ({ limit, only_mine }, c) => {
+      const list = db.messages
+        .list(c.projectId, 400)
+        .filter((m) => !only_mine || m.recipient === c.role || m.sender === c.role)
+        .slice(-limit);
+      if (!list.length) return 'No messages yet.';
+      return list
+        .map(
+          (m) =>
+            `#${m.id} ${new Date(m.createdAt).toISOString().slice(11, 19)} ${m.sender} → ${m.recipient} [${m.kind}${m.taskId ? ` · task #${m.taskId}` : ''}] ${m.status}\n    ${m.text.replace(/\n/g, '\n    ')}`,
+        )
+        .join('\n');
+    },
+  },
+  {
+    name: 'subagents_list',
+    roles: ['manager', 'developer'],
+    description: 'Subagents spawned by either agent: who spawned them, type, task, status, last activity.',
+    run: (_a, c) => {
+      const list = db.subagents.list(c.projectId, 40);
+      if (!list.length) return 'No subagents yet.';
+      return list
+        .map(
+          (s) =>
+            `${s.id} · ${s.role}'s ${s.agentType} · ${s.status} · ${s.toolCalls} tool call(s)${s.lastTool ? `, last ${s.lastTool}` : ''}\n    ${s.description || s.prompt.slice(0, 160)}${s.lastMessage ? `\n    result: ${s.lastMessage.slice(0, 300).replace(/\n/g, ' ')}` : ''}`,
+        )
+        .join('\n');
+    },
+  },
+  {
+    name: 'subagent_transcript',
+    roles: ['manager', 'developer'],
+    description: 'What a subagent did: its prompt, tool calls and messages.',
+    input: { subagent_id: z.string() },
+    run: async ({ subagent_id }, c) => {
+      const items = await c.rt.subagentTranscript(subagent_id);
+      return items.length ? items.map((i) => `[${i.kind}${i.title ? ` ${i.title}` : ''}] ${i.text}`).join('\n').slice(-20000) : 'No transcript available.';
+    },
+  },
+
+  {
+    name: 'request_user',
+    roles: ['manager', 'developer'],
+    description:
+      'Ask the user for help when you cannot go on: you are blocked by the environment, need a decision only the user can make, or are waiting on something nobody else will tell you about. ' +
+      'It opens an alert in the user\'s UI. Write it in the language the user writes in. Give the reason (what stops you, with evidence), the need (exactly what you want the user to do or decide) and 2-4 concrete options. ' +
+      'The answer arrives later as a message; meanwhile continue with any work that does not depend on it. Never end a turn silently while work is left: use this instead.',
+    input: {
+      reason: z.string().min(1),
+      need: z.string().min(1),
+      options: z.array(z.string()).max(5).optional(),
+    },
+    run: ({ reason, need, options }, c) => {
+      const a = c.rt.requestUser(c.role, reason, need, options ?? []);
+      return `Alert #${a.id} is on the user's screen. Their answer will arrive as a message. Continue with independent work meanwhile, or end your turn if there is none.`;
+    },
+  },
+
+  // ---------------- manager ----------------
+  {
+    name: 'dispatch_task',
+    roles: ['manager'],
+    description:
+      'Hand work to the developer. With task_id the task moves to in_progress and the developer is asked to report on it. The developer cannot see your chat: make the instructions self-contained. If it is busy, the message waits for its current turn to end.',
+    input: { instructions: z.string().min(1), task_id: z.number().int().optional() },
+    run: ({ instructions, task_id }, c) => c.rt.dispatch(instructions, task_id ?? null, 'manager'),
+  },
+  {
+    name: 'answer_developer',
+    roles: ['manager'],
+    description: "Shortcut for send_message(kind=\"answer\"): answer the developer's question.",
+    input: { answer: z.string().min(1) },
+    run: ({ answer }, c) => c.rt.sendMessage('manager', 'developer', 'answer', answer, null),
+  },
+  {
+    name: 'kanban_delete',
+    roles: ['manager'],
+    description: 'Delete a task.',
+    input: { task_id: z.number().int() },
+    run: ({ task_id }, c) => {
+      const t = ownTask(c, task_id);
+      db.tasks.remove(t.id);
+      c.rt.taskEvent(`manager deleted #${t.id} ${t.title}`);
+      return `Deleted #${t.id}.`;
+    },
+  },
+  {
+    name: 'developer_control',
+    roles: ['manager'],
+    description: "Control the developer's session: interrupt its current turn, or compact its context.",
+    input: { action: z.enum(['interrupt', 'compact']) },
+    run: async ({ action }, c) => {
+      const dev = c.rt.agents.developer;
+      if (!dev) return 'The developer is not running.';
+      await (action === 'interrupt' ? dev.interrupt() : dev.compact());
+      c.rt.event('control', `manager: developer ${action}`);
+      return `Developer ${action} requested.`;
+    },
+  },
+  {
+    name: 'set_heartbeat',
+    roles: ['manager'],
+    description: 'How often you are woken to check on the project when nothing else happens. 0 turns it off.',
+    input: { minutes: z.number().int().min(0).max(24 * 60) },
+    run: async ({ minutes }, c) => {
+      await c.rt.updateSettings({ ...c.rt.settings, heartbeatMin: minutes });
+      c.rt.event('heartbeat', `manager set heartbeat to ${minutes} min`);
+      return minutes ? `Heartbeat every ${minutes} min.` : 'Heartbeat off.';
+    },
+  },
+  {
+    name: 'trigger_add',
+    roles: ['manager'],
+    description:
+      'Add a standing automation: when <event> happens (and its text matches the optional regex), <message> is sent to <target>. Example: after each developer report, remind it to run the full test suite.',
+    input: {
+      event: z.enum(TRIGGER_EVENTS as [string, ...string[]]),
+      message: z.string().min(1),
+      target: z.enum(['manager', 'developer']),
+      match: z.string().optional().describe('case-insensitive regex tested against the event text'),
+    },
+    run: (a, c) => {
+      const t = db.triggers.create(c.projectId, { ...a, event: a.event, target: a.target }, 'manager');
+      c.rt.event('trigger', `manager added trigger #${t.id} on ${t.event}`);
+      c.rt.broadcastTriggers();
+      return `Trigger #${t.id} added.`;
+    },
+  },
+  {
+    name: 'trigger_list',
+    roles: ['manager'],
+    description: 'List standing automations.',
+    run: (_a, c) => {
+      const list = db.triggers.list(c.projectId);
+      return list.length
+        ? list.map((t) => `#${t.id} ${t.enabled ? 'on ' : 'off'} ${t.event}${t.match ? ` /${t.match}/` : ''} → ${t.target}: ${t.message}`).join('\n')
+        : 'No triggers.';
+    },
+  },
+  {
+    name: 'trigger_remove',
+    roles: ['manager'],
+    description: 'Delete a standing automation.',
+    input: { trigger_id: z.number().int() },
+    run: ({ trigger_id }, c) => {
+      const t = db.triggers.get(trigger_id);
+      if (!t || t.projectId !== c.projectId) return 'Not found.';
+      db.triggers.remove(trigger_id);
+      c.rt.broadcastTriggers();
+      return `Trigger #${trigger_id} removed.`;
+    },
+  },
+
+  // ---------------- developer ----------------
+  {
+    name: 'report',
+    roles: ['developer'],
+    description:
+      'End-of-task report to the manager (also when blocked or stopping partway): what changed, how you verified it, what is left. Then end your turn.',
+    input: { status: z.enum(['done', 'partial', 'blocked']), summary: z.string().min(1), task_id: z.number().int().optional() },
+    run: ({ status, summary, task_id }, c) => {
+      c.rt.report(task_id ?? null, status, summary);
+      return 'Report delivered to the manager. End your turn now; the next step will arrive as a message.';
+    },
+  },
+  {
+    name: 'ask_manager',
+    roles: ['developer'],
+    description: 'Ask the manager for a decision. End your turn after asking; the answer arrives as your next message.',
+    input: { question: z.string().min(1), task_id: z.number().int().optional() },
+    run: ({ question, task_id }, c) => {
+      c.rt.sendMessage('developer', 'manager', 'question', question, task_id ?? null);
+      return 'Question sent to the manager. End your turn now and wait for the answer.';
+    },
+  },
+];
+
+export function toolsFor(role: Role): ToolInfo[] {
+  return TOOLS.filter((t) => t.roles.includes(role)).map((t) => ({
+    name: t.name,
+    description: typeof t.description === 'function' ? t.description(role) : t.description,
+  }));
+}
+
+export const MCP_INSTRUCTIONS = (role: Role) =>
+  `SelfDrive coordinates you (${ROLE_NAME[role]}) with the ${ROLE_NAME[other(role)]} on one project and a shared kanban board. ` +
+  'Messages from your teammate arrive as user turns starting with "[SelfDrive". Use these tools to read and change the board, ' +
+  'message your teammate and follow subagents. Call selfdrive_guide for the full manual.';
+
+/** The MCP server one agent talks to. Built per request (stateless HTTP); the token picked project and role. */
+export function buildMcpServer(projectId: string, role: Role): McpServer {
+  const server = new McpServer({ name: 'selfdrive', version: '0.2.0' }, { instructions: MCP_INSTRUCTIONS(role) });
+  const ctx = (): Ctx => ({ rt: runtime(projectId), projectId, role });
+  for (const t of TOOLS) {
+    if (!t.roles.includes(role)) continue;
+    server.registerTool(
+      t.name,
+      { description: typeof t.description === 'function' ? t.description(role) : t.description, inputSchema: t.input },
+      async (args: any) => {
+        try {
+          return text(await t.run(args ?? {}, ctx()));
+        } catch (err: any) {
+          return { ...text(`Error: ${err.message}`), isError: true };
+        }
+      },
+    );
+  }
+  return server;
+}
