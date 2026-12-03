@@ -175,19 +175,19 @@ export function ProjectView({ project }: { project: Project }) {
         </Group>
         <nav className="right-bar">
           <Tip label="Doğrulama" hint="SelfDrive'ın gözlemleri, bitti kontrolleri ve kararlar — görev görev" side="left">
-            <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')}>
+            <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')} aria-label="Doğrulama">
               <ShieldCheck />
               {(st.verifying?.length ?? 0) > 0 && <span className="rb-badge live">{st.verifying!.length}</span>}
             </button>
           </Tip>
           <Tip label="Skill'ler" hint={`${project.settings.skills.length} skill açık — proje bazında aç/kapa, oku, düzenle`} side="left">
-            <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')}>
+            <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')} aria-label="Skill'ler">
               <Library />
               {project.settings.skills.length > 0 && <span className="rb-badge">{project.settings.skills.length}</span>}
             </button>
           </Tip>
           <Tip label="Denetçi" hint={project.settings.auditor ? STATE_LABEL[st.agents.auditor.state] : 'Kapalı — bağımsız doğrulama ajanı ekle'} side="left">
-            <button className={right === 'auditor' ? 'active' : ''} onClick={() => toggleRight('auditor')}>
+            <button className={right === 'auditor' ? 'active' : ''} onClick={() => toggleRight('auditor')} aria-label="Denetçi">
               <ScanSearch />
               {project.settings.auditor && <span className={`rb-dot s-${st.agents.auditor.state}`} />}
             </button>
