@@ -63,12 +63,15 @@ export class CodexAppServerAgent extends AgentRuntime {
           this.host.onEvent('agent', `${this.host.role}: could not resume thread (${err.message}), starting a new one`);
         }
       }
+      let fresh = false;
       if (!res) {
         res = await rpc.request('thread/start', common, 30000);
         this.needsSkill = true;
+        fresh = true;
       }
       this.threadId = res.thread.id;
-      this.host.saveSession(this.threadId!, true);
+      // A new thread is written to disk only with its first turn; until then there is nothing to resume.
+      this.host.saveSession(this.threadId!, !fresh);
       this.setState('idle', null);
     } catch (err: any) {
       this.setState('error', err.message);
@@ -134,6 +137,7 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'turn/completed': {
         this.turnId = null;
+        if (this.threadId) this.host.saveSession(this.threadId, true);
         const status = p.turn?.status;
         if (status === 'failed') this.host.onChat(chatItem(this.host.role, 'error', p.turn?.error?.message ?? 'turn failed'));
         this.setState('idle', null);
