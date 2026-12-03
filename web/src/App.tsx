@@ -6,9 +6,10 @@ import { NewProjectDialog } from './components/NewProjectDialog.tsx';
 import { ProjectView } from './components/ProjectView.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
 import { SystemMonitor } from './components/SystemMonitor.tsx';
+import logo from './assets/selfdrive-vertical-logo.png';
 import { AgentsView, ProjectsView, SettingsView } from './components/Sidebar.tsx';
 import { StateDot } from './components/bits.tsx';
-import { Bot, FolderKanban, Gauge, Plus, Settings, Zap, type LucideIcon } from 'lucide-react';
+import { Bot, FolderKanban, Plus, Settings, Zap, type LucideIcon } from 'lucide-react';
 
 const ACTIVE_KEY = 'selfdrive.active';
 type SideView = 'projects' | 'agents' | 'settings';
@@ -57,15 +58,13 @@ export function App() {
     <div className="shell">
       <div className="workbench">
         <nav className="activity-bar">
+          <img className="brand-logo" src={logo} alt="SelfDrive" title="SelfDrive" draggable={false} />
           {ACTIVITIES.map((a) => (
             <button key={a.id} className={side === a.id ? 'active' : ''} title={a.label} onClick={() => pickActivity(a.id)}>
               <a.icon />
             </button>
           ))}
           <div className="spacer" />
-          <div className="brand-mark" title="SelfDrive">
-            <Gauge />
-          </div>
         </nav>
         <Group orientation="horizontal" className="workbench-split" defaultLayout={layout.defaultLayout} onLayoutChanged={layout.onLayoutChanged}>
           <Panel id="sidebar" panelRef={sidePanel} defaultSize={260} minSize={190} maxSize="45%" collapsible collapsedSize={0}>

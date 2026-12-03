@@ -155,8 +155,8 @@ textarea:focus {
 .activity-bar {
   width: 48px;
   flex-shrink: 0;
-  background: var(--activity);
-  border-right: 1px solid var(--line);
+  background: #000;
+  border-right: 1px solid #000;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3321,4 +3321,12 @@ textarea.mono {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.brand-logo {
+  width: 40px;
+  height: auto;
+  margin: 6px 0 10px;
+  user-select: none;
+  flex-shrink: 0;
 }
