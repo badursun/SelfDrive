@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SKILL_PATH } from './config.ts';
 import { toolsFor } from './mcp.ts';
+import * as db from './db.ts';
 import { docsPromptSection } from './projectDocs.ts';
 import { skillsPromptSection } from './skills.ts';
 import type { Project, ProjectSettings, Role } from './types.ts';
@@ -29,8 +30,19 @@ some of them; if any is not in your context, read it before you start working, a
 `;
 }
 
+/** Every role writes for the user in one language, whether or not the user has written to it yet (the auditor never is). */
+function languageRule() {
+  const lang = db.globalSettings.get().language || 'Turkish';
+  return `
+## Language
+Everything a person reads from you is in ${lang}: your chat replies and status lines, request_user, verify_task summaries and
+criteria notes, kanban comments, reports and task text you write. Keep code, identifiers, commands, file paths and commit messages
+as they are (English). Messages only another agent reads may be in English.
+`;
+}
+
 function common(project: Project, s: ProjectSettings, role: Role) {
-  return `${projectRules(project)}${docsPromptSection(project.path)}
+  return `${languageRule()}${projectRules(project)}${docsPromptSection(project.path)}
 ## Being aware of your teammate
 - Everything addressed to you (from your teammate, the user via SelfDrive, wake-ups, heartbeats, triggers, subagent events)
   arrives as a user turn made of blocks headed "[SelfDrive · from <who> · <kind> ...]". Read every block. Nothing is dropped.

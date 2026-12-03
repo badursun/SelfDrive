@@ -115,7 +115,7 @@ export const TOOLS: ToolDef[] = [
     },
     run: ({ task_id, status, ...rest }, c) => {
       const t = ownTask(c, task_id);
-      if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest);
+      if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest, c.role);
       let next = status as TaskStatus | undefined;
       if (c.role === 'developer' && next === 'done') next = 'review';
       if (next === 'done' && t.status !== 'done') {
@@ -317,7 +317,7 @@ export const TOOLS: ToolDef[] = [
     input: { task_id: z.number().int() },
     run: ({ task_id }, c) => {
       const t = ownTask(c, task_id);
-      db.tasks.remove(t.id);
+      db.tasks.remove(t.id, 'manager');
       c.rt.taskEvent(`manager deleted #${t.id} ${t.title}`);
       return `Deleted #${t.id}.`;
     },

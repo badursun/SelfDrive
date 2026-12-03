@@ -28,6 +28,40 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
     }
   };
 
+  if (attention.action?.type === 'fuse')
+    return (
+      <div className="modal-bg attention-bg" role="alertdialog" aria-modal="true" aria-labelledby={`att-${attention.id}`}>
+        <div className="modal wide attention">
+          <div className="attention-head">
+            <BellRing />
+            <div>
+              <h3 id={`att-${attention.id}`}>Yönetici durdu: otomatik uyandırma sigortası attı</h3>
+              <div className="muted small">
+                {projectName} · {timeOf(attention.createdAt)}
+              </div>
+            </div>
+          </div>
+          <div className="attention-section">
+            <Markdown text={attention.reason} />
+          </div>
+          <div className="attention-options">
+            <button className="primary" disabled={busy} onClick={() => answer('continue')} title="Sayaç sıfırlanır, otopilot açılır, bekleyen mesajlar yöneticiye teslim edilir">
+              Devam et (sayacı sıfırla)
+            </button>
+            <button disabled={busy} onClick={() => answer('unlimited')} title="Sigorta kapanır (sınırsız otomatik uyandırma); gece çalışması için">
+              Sınırı kaldır ve devam et
+            </button>
+            <button className="ghost" disabled={busy} onClick={() => answer(null)} title="Otopilot kapalı kalır; yönetici sen yazınca ya da Uyandır'a basınca devam eder">
+              Durmaya devam etsin
+            </button>
+          </div>
+          {error && <div className="error">{error}</div>}
+          <div className="row end">
+            <button onClick={onLater}>Sonra</button>
+          </div>
+        </div>
+      </div>
+    );
   if (attention.action?.type === 'skills') return <SkillApproval projectId={projectId} projectName={projectName} attention={attention} onLater={onLater} />;
 
   return (
@@ -96,7 +130,7 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
 
 /** The manager proposes skills for the project: approve or reject in one click. */
 function SkillApproval({ projectId, projectName, attention, onLater }: { projectId: string; projectName: string; attention: Attention; onLater: () => void }) {
-  const act = attention.action!;
+  const act = attention.action as Extract<NonNullable<Attention['action']>, { type: 'skills' }>;
   const [titles, setTitles] = useState<Record<string, { title: string; summary: string }>>({});
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);

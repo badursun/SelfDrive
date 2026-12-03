@@ -265,6 +265,13 @@ api.get(
 // ---- adding your own skills ----
 api.post('/skills/import/preview', wrap((req) => previewImport(String(req.body?.url ?? ''))));
 // Files chosen on the user's computer arrive base64-encoded; this route alone accepts a larger body.
+// Pause/resume without stopping the agents (see ProjectRuntime.hold), and the kanban timeline.
+api.post('/projects/:id/hold', wrap((req) => runtime(pid(req)).hold(!!req.body?.force)));
+api.post('/projects/:id/unhold', wrap((req) => runtime(pid(req)).unhold()));
+api.get(
+  '/projects/:id/history',
+  wrap((req) => db.history.since(pid(req), Number(req.query.since) || 0, 1500, req.query.task != null ? Number(req.query.task) : undefined)),
+);
 // Machine load for the sidebar gauge: last 30 minutes, 5 s apart; `since` returns only newer samples.
 api.get('/metrics', wrap((req) => metrics(Number(req.query.since) || 0)));
 // Project documents for agents (docs/agents + a block in CLAUDE.md / AGENTS.md); see server/projectDocs.ts.
@@ -516,7 +523,7 @@ api.patch(
     if (!t || t.projectId !== rt.project.id) throw new Error('task not found');
     const { status, ...rest } = req.body ?? {};
     if (status && !TASK_STATUSES.includes(status)) throw new Error('bad status');
-    db.tasks.update(t.id, rest);
+    db.tasks.update(t.id, rest, 'user');
     if (status === 'done' && t.status !== 'done') rt.userOverrideDone(t.id);
     if (status && status !== t.status) rt.setTaskStatus(db.tasks.get(t.id)!, status, 'user');
     else rt.broadcastTasks();
@@ -530,7 +537,7 @@ api.delete(
     const rt = runtime(pid(req));
     const t = db.tasks.get(Number(req.params.taskId));
     if (!t || t.projectId !== rt.project.id) throw new Error('task not found');
-    db.tasks.remove(t.id);
+    db.tasks.remove(t.id, 'user');
     rt.taskEvent(`user deleted #${t.id} ${t.title}`);
   }),
 );

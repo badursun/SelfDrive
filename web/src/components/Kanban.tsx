@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Evidence, Task, TaskComment, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
+import type { Evidence, Task, TaskComment, TaskHistoryItem, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Markdown, Modal, timeOf } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
-import { ListChecks, Loader2, MessageSquare, Plus, ShieldCheck, ShieldX } from 'lucide-react';
+import { History, ListChecks, Loader2, MessageSquare, Pencil, Plus, ShieldCheck, ShieldX } from 'lucide-react';
 
 const COLUMNS: { id: TaskStatus; label: string }[] = [
   { id: 'backlog', label: 'Backlog' },
@@ -128,122 +128,285 @@ export function Kanban({
           </div>
         );
       })}
-      {editing && <TaskDialog projectId={projectId} task={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <TaskDialog projectId={projectId} task={editing === 'new' ? null : editing} evidence={evidence} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function TaskDialog({ projectId, task, onClose }: { projectId: string; task: Task | null; onClose: () => void }) {
+const ROLE_TR: Record<string, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi', user: 'Sen', system: 'SelfDrive' };
+export const STATUS_LABEL: Record<string, string> = Object.fromEntries(COLUMNS.map((c) => [c.id, c.label]));
+const CHECK = /^(\s*[-*]\s*\[)([ xX])(\]\s+)(.*)$/;
+
+/** The task card: reading first (description rendered, progress and verification at a glance), editing on demand. */
+export function TaskDialog({ projectId, task, evidence = [], onClose }: { projectId: string; task: Task | null; evidence?: Evidence[]; onClose: () => void }) {
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'normal');
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'todo');
+  const [editing, setEditing] = useState(!task);
   const [error, setError] = useState<string | null>(null);
   const [comments, setComments] = useState<TaskComment[]>([]);
+  const [history, setHistory] = useState<TaskHistoryItem[]>([]);
   const confirm = useConfirm();
   const [comment, setComment] = useState('');
   const loadComments = () =>
     task ? api<TaskComment[]>('GET', `/projects/${projectId}/tasks/${task.id}/comments`).then(setComments).catch(() => {}) : undefined;
   useEffect(() => {
     void loadComments();
-  }, [task?.id, task?.comments]);
+    if (task) api<TaskHistoryItem[]>('GET', `/projects/${projectId}/history?task=${task.id}`).then(setHistory).catch(() => {});
+  }, [task?.id, task?.comments, task?.status]);
 
   const run = (fn: () => Promise<unknown>) => fn().then(onClose).catch((e) => setError(e.message));
   const body = { title, description, priority, status };
+  const dirty = !task || title !== task.title || description !== task.description || priority !== task.priority || status !== task.status;
+
+  // "- [ ] item" lines are the acceptance criteria / progress checks.
+  const lines = description.split('\n');
+  const checks = lines.map((l, i) => ({ i, m: l.match(CHECK) })).filter((x) => x.m) as { i: number; m: RegExpMatchArray }[];
+  const done = checks.filter((c) => c.m[2] !== ' ').length;
+  const toggle = (i: number) => {
+    const next = [...lines];
+    next[i] = next[i].replace(CHECK, (_a, p1, x, p3, rest) => `${p1}${x === ' ' ? 'x' : ' '}${p3}${rest}`);
+    setDescription(next.join('\n'));
+  };
+  const verdicts = evidence.filter((e) => e.taskId === task?.id && e.kind === 'verdict');
+  const last = verdicts.at(-1)?.data as Verdict | undefined;
 
   return (
     <Modal title={task ? `Görev #${task.id}` : 'Yeni görev'} onClose={onClose} wide>
-      <div className="form">
-        <label>
-          Başlık
-          <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-        </label>
-        <label>
-          Açıklama / kabul kriterleri
-          <textarea rows={8} value={description} onChange={(e) => setDescription(e.target.value)} />
-        </label>
-        <div className="row">
-          <label>
-            Öncelik
-            <select value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)}>
-              {(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((p) => (
-                <option key={p} value={p}>
-                  {PRIORITY_LABEL[p]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Durum
-            <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
-              {COLUMNS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {task && (
-          <div className="comments">
-            <div className="muted small">Yorumlar — iki ajan da okur ve yazar (kanban_comment)</div>
-            {comments.map((c) => (
-              <div key={c.id} className={`comment by-${c.author}`}>
-                <div className="muted small">
-                  <b>{c.author === 'manager' ? 'Yönetici' : c.author === 'developer' ? 'Yazılımcı' : 'Sen'}</b> · {timeOf(c.ts)}
-                </div>
-                <Markdown text={c.text} />
-              </div>
-            ))}
-            <div className="row">
-              <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Yorum ekle (yöneticiye de not düşülür)" style={{ flex: 1 }} />
-              <button
-                disabled={!comment.trim()}
-                onClick={async () => {
-                  await api('POST', `/projects/${projectId}/tasks/${task.id}/comments`, { text: comment });
-                  setComment('');
-                  void loadComments();
-                }}
-              >
-                Ekle
-              </button>
+      <div className="task-card">
+        <div className="tc-main">
+          {editing ? (
+            <div className="form">
+              <label>
+                Başlık
+                <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+              </label>
+              <label>
+                Açıklama / kabul kriterleri <span className="muted small">— "- [ ] madde" satırları ilerleme kontrolü olur</span>
+                <textarea rows={18} value={description} onChange={(e) => setDescription(e.target.value)} />
+              </label>
             </div>
-          </div>
-        )}
-        {error && <div className="error">{error}</div>}
-        <div className="row end">
-          {task && (
+          ) : (
             <>
-              <button
-                className="danger"
-                onClick={async () =>
-                  (await confirm({ title: `#${task.id} silinsin mi?`, description: task.title, confirmLabel: 'Görevi sil', destructive: true })) &&
-                  run(() => api('DELETE', `/projects/${projectId}/tasks/${task.id}`))
-                }
-              >
-                Sil
-              </button>
-              <button
-                title="Görevi açıklamasıyla birlikte doğrudan yazılımcıya gönder"
-                onClick={() => run(() => api('POST', `/projects/${projectId}/tasks/${task.id}/dispatch`))}
-              >
-                Yazılımcıya gönder
-              </button>
+              <h2 className="tc-title">{title}</h2>
+              <div className="tc-desc">{description.trim() ? <Markdown text={description} /> : <span className="muted">Açıklama yok.</span>}</div>
             </>
           )}
-          <span className="spacer" />
-          <button onClick={onClose}>Vazgeç</button>
-          <button
-            className="primary"
-            disabled={!title.trim()}
-            onClick={() =>
-              run(() => (task ? api('PATCH', `/projects/${projectId}/tasks/${task.id}`, body) : api('POST', `/projects/${projectId}/tasks`, body)))
-            }
-          >
-            Kaydet
-          </button>
+          {task && (
+            <div className="comments">
+              <div className="muted small">Yorumlar — ajanlar da okur ve yazar</div>
+              {comments.map((c) => (
+                <div key={c.id} className={`comment by-${c.author}`}>
+                  <div className="muted small">
+                    <b>{ROLE_TR[c.author] ?? c.author}</b> · {timeOf(c.ts)}
+                  </div>
+                  <Markdown text={c.text} />
+                </div>
+              ))}
+              <div className="row">
+                <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Yorum ekle (yöneticiye de not düşülür)" style={{ flex: 1 }} />
+                <button
+                  disabled={!comment.trim()}
+                  onClick={async () => {
+                    await api('POST', `/projects/${projectId}/tasks/${task.id}/comments`, { text: comment });
+                    setComment('');
+                    void loadComments();
+                  }}
+                >
+                  Ekle
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+
+        <aside className="tc-side">
+          <div className="tc-fields">
+            <label>
+              Durum
+              <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
+                {COLUMNS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Öncelik
+              <select value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)}>
+                {(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PRIORITY_LABEL[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <section className="tc-box">
+            <div className="tc-box-head">
+              <ListChecks /> <b>İlerleme</b>
+              <span className="spacer" />
+              {checks.length > 0 && (
+                <span className={done === checks.length ? 'ok-text' : 'muted'}>
+                  {done}/{checks.length}
+                </span>
+              )}
+            </div>
+            {checks.length ? (
+              <>
+                <div className="tc-progress">
+                  <div style={{ width: `${(done / checks.length) * 100}%` }} className={done === checks.length ? 'full' : ''} />
+                </div>
+                <ul className="tc-checks">
+                  {checks.map(({ i, m }) => (
+                    <li key={i} className={m[2] !== ' ' ? 'on' : ''} onClick={() => toggle(i)} title="İşaretle / kaldır (Kaydet ile saklanır)">
+                      <input type="checkbox" readOnly checked={m[2] !== ' '} />
+                      <span>{m[4]}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <div className="muted small">Kontrol maddesi yok. Açıklamaya "- [ ] madde" satırları eklenince burada görünür.</div>
+            )}
+          </section>
+
+          {last && (
+            <section className={`tc-box verdict-${last.verdict}`}>
+              <div className="tc-box-head">
+                {last.verdict === 'pass' ? <ShieldCheck /> : <ShieldX />}
+                <b>{last.verdict === 'pass' ? 'Doğrulandı' : last.verdict === 'fail' ? 'Düzeltme istendi' : 'Kanıt eksik'}</b>
+                <span className="spacer" />
+                <span className="muted small">{timeOf(verdicts.at(-1)!.ts)}</span>
+              </div>
+              {last.summary && <div className="small tc-verdict-sum">{last.summary}</div>}
+              {last.criteria?.length > 0 && (
+                <ul className="tc-checks verdict">
+                  {last.criteria.map((c, i) => (
+                    <li key={i} className={c.ok ? 'on' : 'bad'} title={c.note ?? ''}>
+                      {c.ok ? <ShieldCheck /> : <ShieldX />}
+                      <span>
+                        {c.item}
+                        {c.note && <span className="muted"> — {c.note}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {task && history.length > 0 && (
+            <section className="tc-box">
+              <div className="tc-box-head">
+                <History /> <b>Geçmiş</b>
+              </div>
+              <ul className="tc-history">
+                {history.slice(0, 30).map((h, i) => (
+                  <li key={i}>
+                    <span className="muted">{timeOf(h.ts)}</span> <HistoryLine h={h} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {task && (
+            <div className="muted small">
+              {ROLE_TR[task.createdBy] ?? task.createdBy} oluşturdu · {timeOf(task.createdAt)}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {error && <div className="error">{error}</div>}
+      <div className="row end" style={{ marginTop: 12 }}>
+        {task && (
+          <>
+            <button
+              className="danger"
+              onClick={async () =>
+                (await confirm({ title: `#${task.id} silinsin mi?`, description: task.title, confirmLabel: 'Görevi sil', destructive: true })) &&
+                run(() => api('DELETE', `/projects/${projectId}/tasks/${task.id}`))
+              }
+            >
+              Sil
+            </button>
+            <button title="Görevi açıklamasıyla birlikte doğrudan yazılımcıya gönder" onClick={() => run(() => api('POST', `/projects/${projectId}/tasks/${task.id}/dispatch`))}>
+              Yazılımcıya gönder
+            </button>
+            {!editing && (
+              <button className="with-icon" onClick={() => setEditing(true)}>
+                <Pencil /> Düzenle
+              </button>
+            )}
+          </>
+        )}
+        <span className="spacer" />
+        {task && dirty && <span className="warn-text small">kaydedilmedi</span>}
+        <button onClick={onClose}>{dirty ? 'Vazgeç' : 'Kapat'}</button>
+        <button
+          className="primary"
+          disabled={!title.trim() || !dirty}
+          onClick={() => run(() => (task ? api('PATCH', `/projects/${projectId}/tasks/${task.id}`, body) : api('POST', `/projects/${projectId}/tasks`, body)))}
+        >
+          Kaydet
+        </button>
       </div>
     </Modal>
   );
+}
+
+/** One history entry as a sentence: "#12 Yapılıyor → İncelemede · Yazılımcı". */
+export function HistoryLine({ h, withTask }: { h: TaskHistoryItem; withTask?: boolean }) {
+  const who = ROLE_TR[h.by] ?? h.by;
+  const t = withTask ? (
+    <b>
+      #{h.taskId} {h.title}
+    </b>
+  ) : null;
+  switch (h.kind) {
+    case 'status':
+      return (
+        <span>
+          {t} <span className={`st-chip c-${h.from}`}>{STATUS_LABEL[h.from ?? ''] ?? h.from}</span> → <span className={`st-chip c-${h.to}`}>{STATUS_LABEL[h.to ?? ''] ?? h.to}</span>{' '}
+          <span className="muted">· {who}</span>
+        </span>
+      );
+    case 'created':
+      return (
+        <span>
+          {t} oluşturuldu <span className={`st-chip c-${h.to}`}>{STATUS_LABEL[h.to ?? ''] ?? h.to}</span> <span className="muted">· {who}</span>
+        </span>
+      );
+    case 'comment':
+      return (
+        <span>
+          {t} <span className="muted">{who} yorum:</span> {(h.text ?? '').replace(/\s+/g, ' ').slice(0, 140)}
+        </span>
+      );
+    case 'verdict':
+      return (
+        <span>
+          {t}{' '}
+          <span className={`vchip ${h.to}`}>{h.to === 'pass' ? 'kabul' : h.to === 'fail' ? 'düzeltme' : h.to === 'needs_evidence' ? 'kanıt eksik' : 'elle bitti'}</span>{' '}
+          <span className="muted">· {who}</span>
+          {h.text ? <span className="muted"> — {h.text.replace(/\s+/g, ' ').slice(0, 120)}</span> : null}
+        </span>
+      );
+    case 'edited':
+      return (
+        <span>
+          {t} <span className="muted">düzenlendi ({h.text}) · {who}</span>
+        </span>
+      );
+    case 'deleted':
+      return (
+        <span>
+          {t} <span className="bad-text">silindi</span> <span className="muted">· {who}</span>
+        </span>
+      );
+  }
 }

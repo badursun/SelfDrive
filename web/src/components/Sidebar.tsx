@@ -3,7 +3,7 @@ import type { AgentBrief, GlobalSettings, Project, Role } from '../../../server/
 import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
 import { StateDot, STATE_LABEL } from './bits.tsx';
-import { Coffee, Pause, Play, Plus } from 'lucide-react';
+import { Coffee, Pause, Play, Plus, Power } from 'lucide-react';
 
 export function ProjectsView({ active, onSelect, onNew }: { active: string | null; onSelect: (id: string) => void; onNew: () => void }) {
   const projects = useStore((s) => s.projects);
@@ -27,17 +27,22 @@ export function ProjectsView({ active, onSelect, onNew }: { active: string | nul
                 <StateDot state={st?.agents.manager.state ?? 'stopped'} title="Yönetici" />
                 <StateDot state={st?.agents.developer.state ?? 'stopped'} title="Yazılımcı" />
                 <span className="tree-name">{p.name}</span>
+                {p.hold && (
+                  <span className="hold-tag" title={p.hold.state === 'pausing' ? 'Duraklatılıyor' : 'Duraklatıldı'}>
+                    <Pause />
+                  </span>
+                )}
                 {open > 0 && <span className="muted small">{open}</span>}
                 {live ? (
                   <button
                     className="ghost mini"
-                    title="Durdur (oturumlar saklanır)"
+                    title="Kapat (oturumlar saklanır)"
                     onClick={(e) => {
                       e.stopPropagation();
                       void api('POST', `/projects/${p.id}/pause`);
                     }}
                   >
-                    <Pause />
+                    <Power />
                   </button>
                 ) : (
                   <button
@@ -211,6 +216,14 @@ export function SettingsView() {
         <span>GENEL AYARLAR</span>
       </div>
       <div className="pad form">
+        <label className="field">
+          Ajanların dili
+          <select value={s.language ?? 'Turkish'} onChange={(e) => save({ language: e.target.value })}>
+            <option value="Turkish">Türkçe</option>
+            <option value="English">English</option>
+          </select>
+          <small className="muted">Sohbet, denetçi kararları, yorumlar ve raporlar bu dilde yazılır (kod İngilizce kalır). Ajanlar bir sonraki başlangıçta okur.</small>
+        </label>
         <label className="field">
           Uykuyu engelle (macOS caffeinate)
           <select value={s.caffeinate} onChange={(e) => save({ caffeinate: e.target.value as GlobalSettings['caffeinate'] })}>

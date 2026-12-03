@@ -12,6 +12,7 @@ import {
   HeartPulse,
   Navigation2,
   Pause,
+  Power,
   Play,
   ShieldAlert,
   Trash2,
@@ -81,13 +82,28 @@ export function ProjectToolbar({
   return (
     <div className="pbar">
       <Tip
-        label={live ? 'Durdur' : project.running || hasWork ? 'Devam et' : 'Başlat'}
-        hint={live ? 'İki ajanı da kapatır; oturumlar ve bekleyen mesajlar saklanır' : 'İki ajanı kayıtlı oturumlarıyla açar; kendiliğinden tur başlatmaz'}
+        label={live ? 'Kapat' : project.running || hasWork ? 'Aç' : 'Başlat'}
+        hint={live ? 'Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)' : 'İki ajanı kayıtlı oturumlarıyla açar; kendiliğinden tur başlatmaz'}
       >
         <button className={`pbar-btn run ${live ? 'live' : ''}`} onClick={() => call('POST', `/projects/${project.id}/${live ? 'pause' : 'run'}`)}>
-          {live ? <Pause /> : <Play />}
+          {live ? <Power /> : <Play />}
         </button>
       </Tip>
+
+      {live && (
+        <Tip
+          label={project.hold ? 'Devam et' : 'Duraklat'}
+          hint={
+            project.hold
+              ? 'Ajanlar kaldıkları yerden sürdürür'
+              : 'Ajanlar elindeki işi güvenli bir noktada bitirip durur; kapatılmaz. Devam et ile kaldıkları yerden sürer.'
+          }
+        >
+          <button className={`pbar-btn hold ${project.hold ? 'on' : ''}`} onClick={() => call('POST', `/projects/${project.id}/${project.hold ? 'unhold' : 'hold'}`)}>
+            {project.hold ? <Play /> : <Pause />}
+          </button>
+        </Tip>
+      )}
 
       <Tip label={project.path} hint={copied ? 'Kopyalandı' : 'Tıkla: yolu kopyala'}>
         <button

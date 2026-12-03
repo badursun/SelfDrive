@@ -47,6 +47,15 @@ const other = (r: Role): Role => (r === 'manager' ? 'developer' : 'manager');
 const ZERO = <T,>(v: T): Record<Role, T> => ({ manager: v, developer: v, auditor: v });
 
 /** How a message looks inside the recipient's context. */
+const PAUSE_MARK = '[SelfDrive pause]';
+const PAUSE_TEXT =
+  `${PAUSE_MARK} The user paused the project. Bring what you are doing to a safe, consistent stopping point: finish or cleanly undo ` +
+  'the small step you are in (no half-edited files, no migration or long command left half-done), stop servers or background ' +
+  'processes you started unless they must keep running, and start nothing new (no new task, dispatch, subagent or long command). ' +
+  'Then end your turn with 2-3 lines: where you stopped and the exact next step. Messages and wake-ups are held until the user resumes.';
+const RESUME_TEXT = '[SelfDrive resume] The user resumed the project. Continue exactly where you stopped (see your last note), then carry on as usual.';
+const isPauseNotice = (m: AgentMessage) => m.sender === 'system' && m.text.startsWith(PAUSE_MARK);
+
 function render(m: AgentMessage): string {
   const meta = [`from ${NAME[m.sender]}`, m.kind, m.taskId ? `task #${m.taskId}` : null, `msg #${m.id}`].filter(Boolean).join(' · ');
   return `[SelfDrive · ${meta}]\n${m.text}`;
@@ -93,6 +102,11 @@ export class ProjectRuntime {
       const token = randomBytes(18).toString('hex');
       this.tokens[role] = token;
       agentTokens.set(token, { projectId: project.id, role });
+    }
+    // After a daemon restart no agent is mid-turn any more: a pause that was still settling is complete.
+    if (project.hold?.state === 'pausing') {
+      this.project = { ...project, hold: { ...project.hold, state: 'paused' } };
+      db.projects.setHold(project.id, this.project.hold);
     }
     this.scheduleHeartbeat();
   }
@@ -291,6 +305,70 @@ export class ProjectRuntime {
   // ======================= mailbox =======================
 
   /** Persist a message for an agent and try to deliver it. */
+  // ======================= pause (hold) =======================
+
+  private setHold(hold: Project['hold']) {
+    this.project = { ...this.project, hold };
+    db.projects.setHold(this.project.id, hold);
+    bus.send({ type: 'projects', projects: db.projects.list() });
+    for (const r of ROLES) this.broadcastStatus(r);
+    this.broadcastRuntime();
+  }
+
+  private busyRoles(): Role[] {
+    return ROLES.filter((r) => {
+      const st = this.agents[r]?.state;
+      return st === 'working' || st === 'starting';
+    });
+  }
+
+  /**
+   * The user's pause: agents mid-turn are asked to reach a safe point and stop; nothing else is delivered
+   * (mail between agents, wake-ups, heartbeats, full-auto, stall alerts) until resume. The user's own messages still go through.
+   */
+  async hold(force = false) {
+    if (this.project.hold && !force) return;
+    if (this.driveTimer) clearTimeout(this.driveTimer);
+    this.driveTimer = null;
+    const busy = this.busyRoles();
+    if (!this.project.hold) {
+      this.setHold({ state: busy.length ? 'pausing' : 'paused', since: Date.now(), interrupted: busy });
+      for (const r of busy) {
+        if (this.agents[r]?.canSteer) this.post({ sender: 'system', recipient: r, kind: 'system', wake: false, steer: true, text: PAUSE_TEXT });
+      }
+      this.event('project', `paused by the user${busy.length ? `; ${busy.join(', ')} bringing work to a safe point` : ''}`);
+    }
+    if (force) {
+      // "Stop now": cut the running turns instead of waiting for a safe point.
+      for (const r of busy) await this.agents[r]?.interrupt().catch(() => {});
+      this.event('project', `pause forced: ${busy.join(', ') || 'nothing'} interrupted`);
+    }
+    this.checkHold();
+  }
+
+  private checkHold() {
+    const h = this.project.hold;
+    if (h?.state !== 'pausing' || this.busyRoles().length) return;
+    this.setHold({ ...h, state: 'paused' });
+    this.event('project', 'paused: every agent stopped at a safe point');
+  }
+
+  async unhold() {
+    const h = this.project.hold;
+    if (!h) return;
+    // Pause notices a busy agent never got are pointless now.
+    const stale = ROLES.flatMap((r) => db.messages.pending(this.project.id, r)).filter(isPauseNotice);
+    if (stale.length) db.messages.markDelivered(stale.map((m) => m.id));
+    this.setHold(null);
+    this.autoWakes = 0;
+    this.driveStreak = 0;
+    this.event('project', `resumed by the user after ${ago(h.since)}`);
+    for (const r of h.interrupted) if (this.agents[r]) this.post({ sender: 'system', recipient: r, kind: 'system', text: RESUME_TEXT });
+    for (const r of ROLES) void this.pump(r);
+    this.scheduleHeartbeat();
+    this.scheduleDrive();
+  }
+
   post(m: { sender: Party; recipient: Role; kind: MessageKind; text: string; taskId?: number | null; wake?: boolean; steer?: boolean }): AgentMessage {
     const msg = db.messages.add(this.project.id, m);
     bus.send({ type: 'message', projectId: this.project.id, message: msg });
@@ -333,7 +411,9 @@ export class ProjectRuntime {
   }
 
   private async pumpOnce(role: Role) {
-    const pending = db.messages.pending(this.project.id, role);
+    let pending = db.messages.pending(this.project.id, role);
+    // Paused: only the user's own words and the pause notice itself get through; the rest waits for resume.
+    if (this.project.hold) pending = pending.filter((m) => m.sender === 'user' || isPauseNotice(m));
     if (!pending.length) return;
     const agent = this.agents[role];
     const fromUser = pending.some((m) => m.sender === 'user' && m.wake);
@@ -352,6 +432,19 @@ export class ProjectRuntime {
           this.event('fuse', `autopilot paused: ${this.autoWakes} automatic wake-ups without user input (fuse ${max})`);
           await this.updateSettings({ ...this.settings, autopilot: false });
           bus.send({ type: 'projects', projects: db.projects.list() });
+          // Never stop silently: say why, show what is waiting, let the user decide.
+          if (!db.attention.open(this.project.id).some((a) => a.action?.type === 'fuse')) {
+            const waiting = pending.filter((m) => m.wake).map((m) => `- ${NAME[m.sender]}: ${clip(m.text.split('\n')[0], 140)}`);
+            this.requestUser(
+              'manager',
+              `Otomatik uyandırma sigortası attı: yönetici sen bir şey yazmadan art arda ${this.autoWakes} kez uyandırıldı (sınır ${max}). ` +
+                `Masrafı ve kontrolsüz döngüyü önlemek için otopilot kapatıldı; yönetici bu yüzden duruyor.\n\nYöneticiyi bekleyenler:\n${waiting.join('\n') || '- (yok)'}`,
+              'Yönetici devam etsin mi?',
+              [],
+              true,
+              { type: 'fuse', wakes: this.autoWakes, max },
+            );
+          }
           return;
         }
         this.autoWakes++;
@@ -450,6 +543,7 @@ export class ProjectRuntime {
     }
     void this.pump(role);
     this.scheduleDrive();
+    this.checkHold();
   }
 
   // ======================= heartbeat & full-auto drive =======================
@@ -470,6 +564,7 @@ export class ProjectRuntime {
   }
 
   private heartbeat() {
+    if (this.project.hold) return;
     if (!this.settings.autopilot || !this.project.running) return;
     const m = this.agents.manager;
     // Only a manager the user started gets heartbeats; a heartbeat never launches an agent by itself.
@@ -487,7 +582,7 @@ export class ProjectRuntime {
   scheduleDrive(delay = 45_000) {
     if (this.driveTimer) clearTimeout(this.driveTimer);
     this.driveTimer = null;
-    if (!this.settings.fullAuto || !this.settings.autopilot || !this.project.running) return;
+    if (!this.settings.fullAuto || !this.settings.autopilot || !this.project.running || this.project.hold) return;
     this.driveTimer = setTimeout(() => this.drive(), delay);
   }
 
@@ -751,7 +846,7 @@ export class ProjectRuntime {
   }
 
   setTaskStatus(t: Task, status: TaskStatus, by: Party) {
-    db.tasks.update(t.id, { status });
+    db.tasks.update(t.id, { status }, by);
     this.driveStreak = 0;
     this.event('task', `#${t.id} ${t.title}: ${t.status} → ${status} (${by})`);
     this.fire('task_status', `#${t.id} ${t.title}: ${t.status} -> ${status}`);
@@ -788,6 +883,7 @@ export class ProjectRuntime {
     const a = db.attention.get(id);
     if (!a || a.projectId !== this.project.id || a.status !== 'open') throw new Error('alert not found');
     if (a.action?.type === 'skills' && approve !== undefined) return this.decideSkills(a, approve, answer);
+    if (a.action?.type === 'fuse') return this.decideFuse(a, answer);
     const r = db.attention.resolve(id, answer ? 'answered' : 'dismissed', answer);
     bus.send({ type: 'attention', projectId: this.project.id, attention: r! });
     this.broadcastStatus(a.role);
@@ -796,6 +892,22 @@ export class ProjectRuntime {
       this.driveStreak = 0;
       this.post({ sender: 'user', recipient: a.role, kind: 'user', text: `Re your question "${clip(a.need, 200)}": ${answer}`, steer: true });
     }
+  }
+
+  /** The user's answer to a tripped fuse: "continue" (reset), "unlimited" (fuse off), or anything else (stay off). */
+  private async decideFuse(a: Attention, answer: string | null) {
+    const r = db.attention.resolve(a.id, answer ? 'answered' : 'dismissed', answer);
+    bus.send({ type: 'attention', projectId: this.project.id, attention: r! });
+    if (answer === 'continue' || answer === 'unlimited') {
+      this.autoWakes = 0;
+      this.driveStreak = 0;
+      await this.updateSettings({ ...this.settings, autopilot: true, ...(answer === 'unlimited' ? { maxAutoWakes: 0 } : {}) });
+      bus.send({ type: 'projects', projects: db.projects.list() });
+      this.event('fuse', answer === 'unlimited' ? 'user removed the fuse; autopilot back on' : 'user reset the fuse; autopilot back on');
+      void this.pump('manager');
+      this.scheduleDrive(5_000);
+    } else this.event('fuse', 'user kept autopilot off');
+    this.broadcastStatus('manager');
   }
 
   /** The manager asks the user to switch skills on/off; nothing changes until the user approves. */
@@ -819,7 +931,8 @@ export class ProjectRuntime {
   }
 
   private async decideSkills(a: Attention, approve: boolean, note: string | null) {
-    const act = a.action!;
+    if (a.action?.type !== 'skills') return;
+    const act = a.action;
     const r = db.attention.resolve(a.id, 'answered', approve ? `approved${note ? `: ${note}` : ''}` : `rejected${note ? `: ${note}` : ''}`);
     bus.send({ type: 'attention', projectId: this.project.id, attention: r! });
     this.broadcastStatus(a.role);
@@ -847,6 +960,7 @@ export class ProjectRuntime {
    * If it ends a turn without dispatching or asking the user, SelfDrive raises the alert for it.
    */
   private checkManagerStall(lastMessage: string | null) {
+    if (this.project.hold) return;
     if (this.managerMoved || this.managerTurnByUser || !this.settings.autopilot || this.verifying.size) return;
     const dev = this.agents.developer;
     if (dev && dev.state !== 'idle') return; // developer still working: the manager is rightly waiting for its report
@@ -986,6 +1100,7 @@ export class ProjectRuntime {
 
   private onAnyStatus() {
     statusListeners.forEach((l) => l());
+    this.checkHold();
   }
 
   isActive() {
@@ -1010,6 +1125,12 @@ export class ProjectRuntime {
     const pending = db.messages.pending(this.project.id, role);
     const since = this.lastActivity[role] ? ` · ${ago(this.lastActivity[role])}` : '';
     // Verifications handed to the auditor (step "denetçi inceliyor"): it must always say whether it is on them.
+    const h = this.project.hold;
+    if (h && a) {
+      const busy = a.state === 'working' || a.state === 'starting';
+      if (h.state === 'pausing' && busy) return `duraklatılıyor — elindeki işi güvenli bir noktaya getiriyor${a.tool ? ` · ${a.tool.name}` : ''}`;
+      if (!busy) return `duraklatıldı${h.interrupted.includes(role) ? ' — devam edince kaldığı yerden sürdürecek' : ''}`;
+    }
     const audits = role === 'auditor' ? [...this.verifying].filter(([, step]) => /denetçi/.test(step)).map(([id]) => `#${id}`) : [];
     // A stopped agent says nothing: its dot already shows it. Only pending mail (or waiting audits) is worth a line.
     if (!a) {

@@ -15,20 +15,25 @@ import { Subagents } from './Subagents.tsx';
 import { AttentionDialog } from './AttentionDialog.tsx';
 import { Processes } from './Processes.tsx';
 import { ProjectToolbar } from './ProjectToolbar.tsx';
-import { ChevronDown, FileText, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, FileText, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { DocsPanel } from './DocsPanel.tsx';
 import { VerificationPanel } from './VerificationPanel.tsx';
 import { AuditorPanel } from './AuditorPanel.tsx';
 import { Tip } from './ui.tsx';
 import { STATE_LABEL } from './bits.tsx';
+import { KanbanHistory } from './KanbanHistory.tsx';
+import { HoldOverlay } from './HoldOverlay.tsx';
+import { useAway } from '../away.ts';
 
-type BottomTab = 'kanban' | 'messages' | 'subagents' | 'processes' | 'timeline' | 'triggers';
+type BottomTab = 'kanban' | 'history' | 'messages' | 'subagents' | 'processes' | 'timeline' | 'triggers';
 
 export function ProjectView({ project }: { project: Project }) {
   const st = useStore((s) => s.byId[project.id]);
   const [tab, setTab] = useState<BottomTab>(() => (localStorage.getItem('selfdrive.bottomTab') as BottomTab) || 'kanban');
   const bottom = usePanelRef();
+  /** Set when the user comes back after a while: the moment they left, for "sen yokken" and the history tab. */
+  const away = useAway();
   const [kanbanFull, setKanbanFull] = useState(false);
   /** Alerts the user put aside with "Sonra" (until reopened from the bell). */
   const [later, setLater] = useState<number[]>([]);
@@ -87,7 +92,22 @@ export function ProjectView({ project }: { project: Project }) {
         onShowAlerts={() => setLater([])}
       />
 
+      {away.banner && away.since && tab !== 'history' && (
+        <div className="away-banner">
+          <History />
+          <span>
+            Sen yokken ({new Date(away.since).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'den beri) olanlara bak:
+          </span>
+          <button className="primary" onClick={() => (openTab('history'), away.dismiss())}>
+            Geçmişi aç
+          </button>
+          <button className="ghost" onClick={away.dismiss}>
+            Kapat
+          </button>
+        </div>
+      )}
       <div className="project-body">
+        {project.hold && <HoldOverlay project={project} agents={st.agents} />}
         <Group orientation="horizontal" className="fill" defaultLayout={rLayout.defaultLayout} onLayoutChanged={rLayout.onLayoutChanged}>
           <Panel id="work" minSize="40%">
             <Group orientation="vertical" className="fill" defaultLayout={vLayout.defaultLayout} onLayoutChanged={vLayout.onLayoutChanged}>
@@ -116,6 +136,9 @@ export function ProjectView({ project }: { project: Project }) {
                   <div className="panel-tabs">
                     <button className={tab === 'kanban' ? 'active' : ''} onClick={() => openTab('kanban')}>
                       KANBAN <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
+                    </button>
+                    <button className={tab === 'history' ? 'active' : ''} onClick={() => openTab('history')} title="Kanban geçmişi: hangi görev ne zaman nereye gitti">
+                      GEÇMİŞ
                     </button>
                     <button className={tab === 'messages' ? 'active' : ''} onClick={() => openTab('messages')}>
                       İLETİŞİM {pendingMsgs > 0 && <span className="count warn">{pendingMsgs}</span>}
@@ -151,6 +174,7 @@ export function ProjectView({ project }: { project: Project }) {
                   </div>
                   <div className="panel-body">
                     {tab === 'kanban' && <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} />}
+                    {tab === 'history' && <KanbanHistory projectId={project.id} tasks={st.tasks} evidence={st.evidence ?? []} awayFrom={away.since} />}
                     {tab === 'messages' && <Messages messages={st.messages} />}
                     {tab === 'subagents' && <Subagents projectId={project.id} subagents={st.subagents} />}
                     {tab === 'processes' && <Processes projectId={project.id} data={st.processes ?? []} agents={st.agents} />}

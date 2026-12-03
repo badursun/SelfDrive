@@ -106,6 +106,27 @@ export interface Project {
   /** The user wants this project running (survives daemon restarts; "resume" starts it again). */
   running: boolean;
   lastActiveAt: number | null;
+  /** Paused by the user: "pausing" while agents bring their work to a safe point, then "paused". */
+  hold: ProjectHold | null;
+}
+
+export interface ProjectHold {
+  state: 'pausing' | 'paused';
+  since: number;
+  /** Roles that were mid-turn when the pause was asked; they are told to continue on resume. */
+  interrupted: Role[];
+}
+
+/** One entry of a task's history (kanban timeline). */
+export interface TaskHistoryItem {
+  ts: number;
+  taskId: number;
+  title: string;
+  kind: 'created' | 'status' | 'comment' | 'edited' | 'deleted' | 'verdict';
+  by: string;
+  from?: string | null;
+  to?: string | null;
+  text?: string | null;
 }
 
 export type TaskStatus = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done' | 'blocked';
@@ -195,11 +216,14 @@ export interface Attention {
   resolvedAt: number | null;
 }
 
-export type AttentionAction = {
-  type: 'skills';
-  enable: { id: string; reason: string }[];
-  disable: { id: string; reason: string }[];
-};
+export type AttentionAction =
+  | {
+      type: 'skills';
+      enable: { id: string; reason: string }[];
+      disable: { id: string; reason: string }[];
+    }
+  /** The auto-wake fuse tripped and switched autopilot off: the user decides whether the manager goes on. */
+  | { type: 'fuse'; wakes: number; max: number };
 
 export type ChatKind = 'user' | 'agent' | 'reasoning' | 'tool' | 'command' | 'file' | 'system' | 'error';
 
@@ -354,6 +378,8 @@ export interface GlobalSettings {
   caffeinateDisplay: boolean;
   /** Start projects that were running when the daemon stopped. */
   autoResume: boolean;
+  /** Language of everything a person reads from the agents (chat, verdicts, comments, reports). */
+  language: string;
 }
 
 export interface ToolInfo {

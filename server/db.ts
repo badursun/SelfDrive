@@ -13,6 +13,7 @@ import type {
   Party,
   Subagent,
   TaskComment,
+  TaskHistoryItem,
   ChatItem,
   Project,
   ProjectSettings,
@@ -146,6 +147,21 @@ const cols = (table: string) => (db.prepare(`PRAGMA table_info(${table})`).all()
 if (!cols('projects').includes('running')) db.exec('ALTER TABLE projects ADD COLUMN running INTEGER NOT NULL DEFAULT 0');
 if (cols('attention').length && !cols('attention').includes('action')) db.exec('ALTER TABLE attention ADD COLUMN action TEXT');
 if (!cols('projects').includes('last_active_at')) db.exec('ALTER TABLE projects ADD COLUMN last_active_at INTEGER');
+if (!cols('projects').includes('hold')) db.exec('ALTER TABLE projects ADD COLUMN hold TEXT');
+// Structured task history for the kanban timeline (status moves, edits, deletions; creation and comments come from their own tables).
+db.exec(`CREATE TABLE IF NOT EXISTS task_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  task_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  by TEXT NOT NULL,
+  from_v TEXT,
+  to_v TEXT,
+  text TEXT,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS task_history_project_ts ON task_history(project_id, ts);`);
 
 type Row = Record<string, any>;
 
@@ -172,6 +188,7 @@ const toProject = (r: Row): Project => ({
   settings: normalizeSettings(JSON.parse(r.settings)),
   running: !!r.running,
   lastActiveAt: r.last_active_at ?? null,
+  hold: r.hold ? JSON.parse(r.hold) : null,
 });
 const toTask = (r: Row): Task => ({
   id: r.id,
@@ -224,6 +241,9 @@ export const projects = {
   },
   remove(id: string) {
     db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  },
+  setHold(id: string, hold: Project['hold']) {
+    db.prepare('UPDATE projects SET hold = ? WHERE id = ?').run(hold ? JSON.stringify(hold) : null, id);
   },
   setRunning(id: string, running: boolean) {
     db.prepare('UPDATE projects SET running = ?, last_active_at = ? WHERE id = ?').run(running ? 1 : 0, Date.now(), id);
@@ -284,6 +304,7 @@ export const tasks = {
   update(
     id: number,
     patch: Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'sort'>>,
+    by = 'unknown',
   ): Task | null {
     const cur = this.get(id);
     if (!cur) return null;
@@ -291,10 +312,15 @@ export const tasks = {
     db.prepare(
       'UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, sort = ?, updated_at = ? WHERE id = ?',
     ).run(next.title, next.description, next.status, next.priority, next.sort, Date.now(), id);
+    if (next.status !== cur.status) history.add(cur.projectId, id, next.title, 'status', by, cur.status, next.status);
+    const edited = (['title', 'description', 'priority'] as const).filter((k) => next[k] !== cur[k]);
+    if (edited.length) history.add(cur.projectId, id, next.title, 'edited', by, null, null, edited.join(', '));
     return this.get(id);
   },
-  remove(id: number) {
+  remove(id: number, by = 'unknown') {
+    const cur = this.get(id);
     db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+    if (cur) history.add(cur.projectId, id, cur.title, 'deleted', by, cur.status, null);
   },
   comment(taskId: number, author: string, text: string): TaskComment {
     const ts = Date.now();
@@ -448,7 +474,7 @@ export const evidence = {
   },
 };
 
-const GLOBAL_DEFAULTS: GlobalSettings = { caffeinate: 'running', caffeinateDisplay: false, autoResume: false };
+const GLOBAL_DEFAULTS: GlobalSettings = { caffeinate: 'running', caffeinateDisplay: false, autoResume: false, language: 'Turkish' };
 
 export const globalSettings = {
   get(): GlobalSettings {
@@ -472,6 +498,45 @@ export const chat = {
       `INSERT INTO chat (id, project_id, role, item, ts) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET item = excluded.item`,
     ).run(item.id, projectId, item.role, JSON.stringify(item), item.ts);
+  },
+};
+
+export const history = {
+  add(projectId: string, taskId: number, title: string, kind: TaskHistoryItem['kind'], by: string, from: string | null = null, to: string | null = null, text: string | null = null) {
+    db.prepare('INSERT INTO task_history (project_id, task_id, title, kind, by, from_v, to_v, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      projectId,
+      taskId,
+      title,
+      kind,
+      by,
+      from,
+      to,
+      text,
+      Date.now(),
+    );
+  },
+  /** Everything that happened to the board after `since` (newest first): moves, edits, deletions, new tasks, comments, verdicts. */
+  since(projectId: string, since: number, limit = 1500, taskId?: number): TaskHistoryItem[] {
+    const out: TaskHistoryItem[] = [];
+    // Optional single-task filter, appended to each query as "AND <col> = ?".
+    const f = (col: string) => (taskId != null ? ` AND ${col} = ${Number(taskId)}` : '');
+    for (const r of db.prepare(`SELECT * FROM task_history WHERE project_id = ? AND ts > ?${f('task_id')} ORDER BY ts DESC LIMIT ?`).all(projectId, since, limit) as Row[])
+      out.push({ ts: r.ts, taskId: r.task_id, title: r.title, kind: r.kind, by: r.by, from: r.from_v, to: r.to_v, text: r.text });
+    for (const r of db.prepare(`SELECT id, title, COALESCE((SELECT h.from_v FROM task_history h WHERE h.task_id = tasks.id AND h.kind = 'status' ORDER BY h.ts LIMIT 1), status) AS status, created_by, created_at FROM tasks WHERE project_id = ? AND created_at > ?${f('id')} ORDER BY created_at DESC LIMIT ?`).all(projectId, since, limit) as Row[])
+      out.push({ ts: r.created_at, taskId: r.id, title: r.title, kind: 'created', by: r.created_by, to: r.status });
+    for (const r of db
+      .prepare(`SELECT c.task_id, c.author, c.text, c.ts, t.title FROM task_comments c JOIN tasks t ON t.id = c.task_id WHERE t.project_id = ? AND c.ts > ?${f('c.task_id')} ORDER BY c.ts DESC LIMIT ?`)
+      .all(projectId, since, limit) as Row[])
+      out.push({ ts: r.ts, taskId: r.task_id, title: r.title, kind: 'comment', by: r.author, text: r.text });
+    for (const r of db
+      .prepare(
+        `SELECT e.task_id, e.by, e.data, e.ts, t.title FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE e.project_id = ? AND e.kind IN ('verdict', 'override') AND e.ts > ?${f('e.task_id')} ORDER BY e.ts DESC LIMIT ?`,
+      )
+      .all(projectId, since, limit) as Row[]) {
+      const d = JSON.parse(r.data ?? '{}');
+      out.push({ ts: r.ts, taskId: r.task_id, title: r.title, kind: 'verdict', by: r.by, to: d.verdict ?? 'override', text: d.summary ?? d.reason ?? null });
+    }
+    return out.sort((a, b) => b.ts - a.ts).slice(0, limit);
   },
 };
 
