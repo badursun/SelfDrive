@@ -39,6 +39,19 @@ export interface ProjectSettings {
   auditor: boolean;
   /** "Definition of done": shell commands SelfDrive itself runs after a done report (one per line in the UI). */
   doneChecks: string[];
+  /** Ids of bundled skills (skills/catalog.json) enabled for this project. */
+  skills: string[];
+}
+
+export interface SkillView {
+  id: string;
+  title: string;
+  summary: string;
+  source: string;
+  license: string;
+  enabled: boolean;
+  files: string[];
+  use: Partial<Record<Role, string>>;
 }
 
 /** One entry in a task's verification history. */

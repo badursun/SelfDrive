@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { readSkill } from './config.ts';
+import { catalog, readSkillFile, skillInfo } from './skills.ts';
 import * as db from './db.ts';
 import { runtime, type ProjectRuntime } from './orchestrator.ts';
 import { TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
@@ -247,6 +248,34 @@ export const TOOLS: ToolDef[] = [
       if (c.role === 'manager' && c.rt.settings.auditor)
         throw new Error('This project has an auditor: it verifies done reports. Wait for its verdict (or ask the user to switch the auditor off).');
       return c.rt.verifyTask(c.role, task_id, verdict, summary, criteria ?? []);
+    },
+  },
+
+  {
+    name: 'skills_list',
+    roles: ALL,
+    description: 'Skills the user enabled for this project: id, what it is for, and when your role must use it.',
+    run: (_a, c) => {
+      const on = catalog().filter((s) => c.rt.settings.skills.includes(s.id));
+      if (!on.length) return 'No skills are enabled for this project.';
+      return on
+        .map((s) => {
+          const info = skillInfo(s);
+          return `${s.id} — ${info.descriptions.map((d) => d.description).join(' / ') || s.title}${s.use[c.role] ? `\n  when (${c.role}): ${s.use[c.role]}` : ''}\n  files: ${info.files.join(', ')}`;
+        })
+        .join('\n\n');
+    },
+  },
+  {
+    name: 'skill_read',
+    roles: ALL,
+    description: 'Read an enabled skill: its SKILL.md by default, or one of its files (path as listed by skills_list).',
+    input: { id: z.string(), path: z.string().optional() },
+    run: ({ id, path }, c) => {
+      if (!c.rt.settings.skills.includes(id)) throw new Error(`skill "${id}" is not enabled for this project`);
+      const entry = catalog().find((s) => s.id === id)!;
+      const rel = path ?? `${entry.dirs[0]}/SKILL.md`;
+      return readSkillFile(id, rel);
     },
   },
 

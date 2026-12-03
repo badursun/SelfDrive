@@ -255,7 +255,9 @@ export class ProjectRuntime {
       const changed =
         JSON.stringify(prev.agents[role]) !== JSON.stringify(next.agents[role]) ||
         prev.instructions[role] !== next.instructions[role] ||
-        prev.fullAuto !== next.fullAuto;
+        prev.fullAuto !== next.fullAuto ||
+        JSON.stringify(prev.skills) !== JSON.stringify(next.skills) ||
+        prev.auditor !== next.auditor;
       if (!changed || !this.agents[role]) continue;
       // The system prompt is fixed at launch; restart (same session) so the change reaches the agent.
       if (this.agents[role]!.state !== 'working') {

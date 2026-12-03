@@ -2839,3 +2839,126 @@ a.chip.port svg.lucide {
   color: #e5933d;
   background: rgba(229, 147, 61, 0.12);
 }
+
+/* skills panel */
+.sp-note {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.45;
+}
+.skill {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: #1f1f1f;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.skill.on {
+  border-color: rgba(77, 170, 252, 0.45);
+}
+.skill-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.skill-title {
+  flex: 1;
+  text-align: left;
+  background: transparent !important;
+  border: none;
+  padding: 0;
+  font-weight: 600;
+  color: var(--bright);
+}
+.skill-title:hover {
+  color: var(--accent2);
+  text-decoration: underline;
+}
+.skill-summary {
+  font-size: 12px;
+  color: #b4b4b4;
+  line-height: 1.45;
+}
+.skill-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.skill-meta .chip {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.skill-meta .chip.use.must {
+  color: var(--warn);
+  border-color: #6b5800;
+}
+.sp-switch.mini .sp-switch-ui {
+  margin-top: 0;
+}
+.skill-viewer {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 10px;
+  height: 70vh;
+}
+.skill-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  font-size: 12px;
+}
+.skill-files li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.skill-files li:hover {
+  background: var(--hover);
+}
+.skill-files li.sel {
+  background: var(--sel);
+  color: var(--bright);
+}
+.skill-files svg.lucide {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.skill-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 6px;
+}
+.skill-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.skill-editor-bar code {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-editor textarea {
+  flex: 1;
+  resize: none;
+  font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  background: #161616;
+}
+.modal.wide:has(.skill-viewer) {
+  width: min(1100px, 95vw);
+}

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './config.ts';
+import { defaultSkills } from './skills.ts';
 import type {
   Evidence,
   Attention,
@@ -157,6 +158,7 @@ function normalizeSettings(s: any): ProjectSettings {
     instructions: { manager: '', developer: '', auditor: '', ...(s.instructions ?? {}) },
     auditor: s.auditor ?? false,
     doneChecks: Array.isArray(s.doneChecks) ? s.doneChecks : [],
+    skills: Array.isArray(s.skills) ? s.skills : defaultSkills(),
   };
 }
 

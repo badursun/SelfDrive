@@ -5,6 +5,7 @@ import { HOOK_DIR } from '../config.ts';
 import type { AgentHost, AgentRuntime } from '../agents/base.ts';
 import type { AgentConfig, ApprovalOption, PermissionOption } from '../types.ts';
 import { CLAUDE_PLUGIN_DIR } from '../config.ts';
+import { projectPluginDir } from '../skills.ts';
 
 export const CLAUDE_PERMISSIONS: PermissionOption[] = [
   { id: 'manual', label: 'Ask every time' },
@@ -33,6 +34,8 @@ export function claudeCommonArgs(host: AgentHost, config: AgentConfig): string[]
     'AskUserQuestion',
     '--plugin-dir',
     CLAUDE_PLUGIN_DIR,
+    // The skills the user enabled for this project, as a second plugin.
+    ...((dir) => (dir ? ['--plugin-dir', dir] : []))(projectPluginDir(host.project.id, host.project.settings.skills)),
     '--append-system-prompt',
     host.systemPrompt,
   );

@@ -10,13 +10,14 @@ import { bus } from './bus.ts';
 import { BASE_URL, HOST, IS_PROD, PORT, ROOT, SKILL_PATH, WEB_DEV_PORT, readSkill } from './config.ts';
 import * as auth from './auth.ts';
 import { claudeSessions, codexSessions } from './sessionList.ts';
+import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from './skills.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
 import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime } from './orchestrator.ts';
 import { adapterInfo, getAdapter } from './adapters/registry.ts';
-import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
+import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -141,6 +142,7 @@ function defaultSettings(): ProjectSettings {
     },
     auditor: false,
     doneChecks: [],
+    skills: defaultSkills(),
   };
 }
 
@@ -229,6 +231,26 @@ api.post(
     await new Promise<void>((resolve, reject) =>
       execFile('/usr/bin/open', [rt.project.path], (err) => (err ? reject(err) : resolve())),
     );
+  }),
+);
+
+api.get(
+  '/projects/:id/skills',
+  wrap((req): SkillView[] => {
+    const rt = runtime(pid(req));
+    return catalog().map((s) => {
+      const info = skillInfo(s);
+      return { id: s.id, title: s.title, summary: s.summary, source: s.source, license: s.license, enabled: rt.settings.skills.includes(s.id), files: info.files, use: s.use };
+    });
+  }),
+);
+
+api.get('/skills/:sid/file', wrap((req) => ({ content: readSkillFile(String(req.params.sid), String(req.query.path ?? '')) })));
+
+api.put(
+  '/skills/:sid/file',
+  wrap((req) => {
+    writeSkillFile(String(req.params.sid), String(req.body?.path ?? ''), String(req.body?.content ?? ''));
   }),
 );
 

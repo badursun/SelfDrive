@@ -1,0 +1,123 @@
+{
+  "skills": [
+    {
+      "id": "verification-before-completion",
+      "title": "Verification Before Completion",
+      "summary": "Ajan işi doğrulamadan 'bitti / düzeldi / testler geçti' demesin: önce doğrulama komutlarını çalıştırıp çıktıyı görsün.",
+      "source": "obra/superpowers",
+      "license": "MIT",
+      "dirs": ["verification-before-completion"],
+      "default": true,
+      "use": {
+        "developer": "MANDATORY before every report with status done, and before claiming anything is fixed or passing.",
+        "auditor": "Apply its standard to the developer's claims: no claim without verification output."
+      }
+    },
+    {
+      "id": "test-driven-development",
+      "title": "Test Driven Development",
+      "summary": "Önce testi yaz, kırmızıyı gör, sonra kodu yaz. Test edilmemiş kodu, eksik senaryoları ve regresyonları önler.",
+      "source": "obra/superpowers",
+      "license": "MIT",
+      "dirs": ["test-driven-development"],
+      "default": true,
+      "use": {
+        "developer": "MANDATORY when implementing any feature or bug fix, before writing implementation code."
+      }
+    },
+    {
+      "id": "differential-review",
+      "title": "Differential Review",
+      "summary": "Kod değişikliklerinin güvenlik ve regresyon açısından incelenmesi: etki alanı, çağıranlar, değişen kodun test kapsamı.",
+      "source": "trailofbits/skills",
+      "license": "CC-BY-SA-4.0",
+      "dirs": ["differential-review"],
+      "use": {
+        "auditor": "MANDATORY when reviewing the diff of a done report.",
+        "manager": "Use it to review a done report's diff when the project has no auditor."
+      }
+    },
+    {
+      "id": "security-best-practices",
+      "title": "Security Best Practices",
+      "summary": "Dil ve framework'e özel güvenlik incelemesi: OWASP, XSS, SSRF, CSRF, injection, CORS, oturum ve Express güvenliği.",
+      "source": "openai/skills",
+      "license": "Apache-2.0",
+      "dirs": ["security-best-practices"],
+      "use": {
+        "developer": "Use when the task touches authentication, sessions, user input, HTTP endpoints, file handling or outbound requests.",
+        "auditor": "Use when a reviewed change touches any of the above."
+      }
+    },
+    {
+      "id": "security-threat-model",
+      "title": "Security Threat Model",
+      "summary": "Mimari düzeyde tehdit modeli: güven sınırları, varlıklar, saldırgan yetenekleri, kötüye kullanım yolları ve önlemler.",
+      "source": "openai/skills",
+      "license": "Apache-2.0",
+      "dirs": ["security-threat-model"],
+      "use": {
+        "manager": "Use when planning a feature that adds a new trust boundary, external integration, auth flow or sensitive data path; put the resulting risks into the task's acceptance criteria."
+      }
+    },
+    {
+      "id": "nodejs-backend-patterns",
+      "title": "Node.js Backend Patterns",
+      "summary": "Express/Fastify için üretim kalıpları: middleware, bağlantı havuzu, hata yönetimi, düzgün kapanma (graceful shutdown).",
+      "source": "wshobson/agents",
+      "license": "MIT",
+      "dirs": ["nodejs-backend-patterns"],
+      "use": {
+        "developer": "Use when building or changing Node.js backend code (servers, middleware, database access, error handling)."
+      }
+    },
+    {
+      "id": "variant-analysis",
+      "title": "Variant Analysis",
+      "summary": "Bulunan bir hata ya da açığın kod tabanındaki diğer örneklerini (aynı kök nedenin varyantlarını) avlar.",
+      "source": "trailofbits/skills",
+      "license": "CC-BY-SA-4.0",
+      "dirs": ["variant-analysis"],
+      "use": {
+        "auditor": "Use right after a review finds a bug or vulnerability: list where else it occurs.",
+        "developer": "Use after fixing a bug or vulnerability, to fix or report its variants."
+      }
+    },
+    {
+      "id": "supply-chain-risk-auditor",
+      "title": "Supply Chain Risk Auditor",
+      "summary": "Bağımlılık riski: sürüm bazlı açıklar, terk edilmiş paketler, yayıncı yoğunluğu, kurulumda çalışan betikler. Paket adlarını açık güvenlik veritabanlarına sorgular.",
+      "source": "trailofbits/skills",
+      "license": "CC-BY-SA-4.0",
+      "dirs": ["supply-chain-risk-auditor"],
+      "use": {
+        "auditor": "Use when a reviewed change adds or upgrades dependencies (package.json / lockfile changed).",
+        "manager": "Use before accepting a task that introduces a new dependency, when there is no auditor."
+      }
+    },
+    {
+      "id": "sharp-edges",
+      "title": "Sharp Edges",
+      "summary": "Yanlış kullanılmaya müsait API'ler, tehlikeli varsayılanlar ve 'güvenli varsayılan' ilkesine aykırı tasarımlar.",
+      "source": "trailofbits/skills",
+      "license": "CC-BY-SA-4.0",
+      "dirs": ["sharp-edges"],
+      "use": {
+        "auditor": "Use when a reviewed change designs an API, a configuration schema or security-relevant defaults.",
+        "manager": "Use when planning such a design."
+      }
+    },
+    {
+      "id": "static-analysis",
+      "title": "Static Analysis",
+      "summary": "Semgrep ve CodeQL ile statik güvenlik analizi; SARIF sonuçlarını okuma. Araçların makinede kurulu olması gerekir.",
+      "source": "trailofbits/skills",
+      "license": "CC-BY-SA-4.0",
+      "dirs": ["semgrep", "codeql", "sarif-parsing"],
+      "use": {
+        "auditor": "Use for security reviews when semgrep or codeql is installed; report findings with file and line.",
+        "developer": "Use before reporting security-relevant work when semgrep is installed."
+      }
+    }
+  ]
+}

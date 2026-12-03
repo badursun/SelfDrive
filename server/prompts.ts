@@ -1,5 +1,6 @@
 import { SKILL_PATH } from './config.ts';
 import { toolsFor } from './mcp.ts';
+import { skillsPromptSection } from './skills.ts';
 import type { Project, ProjectSettings, Role } from './types.ts';
 
 const describe = (s: ProjectSettings, r: Role) => {
@@ -26,6 +27,7 @@ function common(project: Project, s: ProjectSettings, role: Role) {
 ## SelfDrive tools (MCP server "selfdrive"); your own tools and MCP servers remain available too
 ${toolBlock(role)}
 
+${skillsPromptSection(role, s.skills, s.agents[role].adapter)}
 ## Skill
 The full manual is the SelfDrive skill (${SKILL_PATH}). Load it at the start of every session (Claude: the
 "selfdrive:selfdrive" skill; others: read that file or call selfdrive_guide).

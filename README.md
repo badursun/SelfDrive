@@ -67,6 +67,19 @@ Geceye bırakırken: ⚙ Genel ayarlar → uyku engeli, Mac prizde ve kapak aç�
 **Devam et / Durdur** — tek tuşla iki ajan kayıtlı oturumlarıyla (`--resume`, `thread/resume`, `session/load`) açılır,
 bekleyen mesajlar teslim edilir, yönetici kaldığı yerden devam etmesi için bilgilendirilir. İsteğe bağlı: daemon açılınca otomatik devam.
 
+## Skill kütüphanesi
+
+`skills/` klasöründe SelfDrive ile birlikte gelen, kaynakları ve lisansları doğrulanmış skill'ler var (kaynaklar ve commit'ler:
+`skills/NOTICE.md`): OpenAI (security-best-practices, security-threat-model), Trail of Bits (differential-review,
+variant-analysis, supply-chain-risk-auditor, sharp-edges, static-analysis), Superpowers (verification-before-completion,
+test-driven-development), wshobson (nodejs-backend-patterns).
+
+- Proje başına sağ çubuktaki **Skill'ler** panelinden aç/kapa; tıklayınca oku/düzenle.
+- Claude ajanları ve alt ajanları açık skill'leri yerel skill olarak görür (`selfdrive-skills:<ad>`, projeye özel plugin);
+  diğer ajanlar `skills_list` / `skill_read` MCP araçlarıyla okur.
+- `skills/catalog.json` her skill için hangi rolün ne zaman kullanacağını tanımlar; bu kural ajanın sistem promptuna yazılır
+  ("MANDATORY" olanlar zorunludur). Yeni projelerde verification-before-completion ve test-driven-development varsayılan açık.
+
 ## Yeni bir ajan uygulaması eklemek
 
 Kod yazmadan, `~/.selfdrive/adapters.json`:
