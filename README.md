@@ -118,3 +118,17 @@ Daha sıkı entegrasyon (hook'lar, model listesi) için `server/adapters/registr
   Cloudflare Access gibi ikinci bir kapı koy.
 - Hook ve MCP uçları her ajan için daemon başına üretilen gizli anahtarla korunur.
 - ACP ajanlarının dosya okuma/yazma istekleri proje klasörüyle sınırlıdır.
+
+## Menü çubuğu uygulaması (macOS)
+
+`menubar/build.sh --install` → `~/Applications/SelfDrive Menu.app` (Dock'ta görünmez, saatin yanında simge).
+
+- Simge: uyarı varsa ⚠︎ ve sayısı, ajan çalışıyorsa dolu direksiyon, duraklatılmışsa ⏸, SelfDrive kapalıysa soluk.
+- Menü: sistem özeti, her proje için durum / açık iş / uyarılar; alt menüde ajanların ne yaptığı, görev sayıları,
+  Tarayıcıda aç, Duraklat / Devam et, Ajanları kapat / Aç. Altta SelfDrive'ı durdur (15 sn'de kapanmazsa zorla kapatma
+  önerir) ya da kapalıysa Başlat; Bildirimler ve Girişte başlat anahtarları.
+- Bildirimler: bir ajan seni beklediğinde, proje duraklatıldığında, SelfDrive beklenmedik kapandığında. Tıklayınca o
+  proje tarayıcıda açılır (`/?project=<id>`).
+- Yalnızca `/api/local` ile konuşur: sadece bu Mac'ten (loopback, proxy başlığı yok, Origin yok) ve her başlangıçta
+  değişen `~/.selfdrive/local-token` (0600) ile. Parolalı API'ye erişimi yoktur. Yeniden başlatmak için gereken komut
+  `~/.selfdrive/daemon.json` içinde durur (sunucu her açılışta yazar).

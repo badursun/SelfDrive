@@ -1,0 +1,109 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import * as auth from './auth.ts';
+import { caffeinated } from './caffeinate.ts';
+import { DATA_DIR, ROOT } from './config.ts';
+import * as db from './db.ts';
+import { metrics } from './sysmetrics.ts';
+import { ROLES, type Role } from './types.ts';
+import type { ProjectRuntime } from './orchestrator.ts';
+
+/**
+ * A narrow API for the macOS menu bar app (menubar/): a summary, pause/resume, open/close a project, stop SelfDrive.
+ * Only from this Mac (no proxy headers, loopback address) and only with the token in ~/.selfdrive/local-token (0600),
+ * which changes on every daemon start. The full API stays behind the password.
+ */
+const TOKEN = randomBytes(24).toString('hex');
+const TOKEN_FILE = join(DATA_DIR, 'local-token');
+const INFO_FILE = join(DATA_DIR, 'daemon.json');
+
+export function writeLocalFiles(port: number) {
+  writeFileSync(TOKEN_FILE, TOKEN, { mode: 0o600 });
+  chmodSync(TOKEN_FILE, 0o600);
+  // What the menu bar app needs to start SelfDrive again after it was stopped.
+  writeFileSync(
+    INFO_FILE,
+    JSON.stringify(
+      {
+        pid: process.pid,
+        port,
+        node: process.execPath,
+        args: [...process.execArgv, process.argv[1]],
+        cwd: process.cwd(),
+        root: ROOT,
+        // Finder-launched apps get a bare PATH; agents need the user's (nvm, ~/.local/bin…) to find claude/codex.
+        env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SELFDRIVE_HOME: process.env.SELFDRIVE_HOME ?? '', NODE_ENV: process.env.NODE_ENV ?? 'production' },
+        log: join(DATA_DIR, 'daemon.log'),
+        startedAt: Date.now(),
+      },
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  );
+}
+
+/** On shutdown the token goes; daemon.json stays so the menu bar app can start SelfDrive again. */
+export function removeLocalFiles() {
+  rmSync(TOKEN_FILE, { force: true });
+}
+
+function gate(req: Request, res: Response, next: NextFunction) {
+  const got = Buffer.from(String(req.headers['x-selfdrive-local'] ?? ''));
+  const want = Buffer.from(TOKEN);
+  if (!auth.isLocal(req) || req.headers.origin || got.length !== want.length || !timingSafeEqual(got, want)) return res.status(401).json({ error: 'unauthorized' });
+  next();
+}
+
+const STATE_TR: Record<string, string> = { stopped: 'kapalı', starting: 'açılıyor', idle: 'boşta', working: 'çalışıyor', waiting: 'onay bekliyor', error: 'hata' };
+
+export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () => void) {
+  const r = express.Router();
+  r.use(gate);
+  r.get('/summary', (_req, res) => {
+    const projects = db.projects.list().map((p) => {
+      const rt = runtime(p.id);
+      const tasks = db.tasks.list(p.id);
+      const count = (s: string) => tasks.filter((t) => t.status === s).length;
+      const agents = (ROLES as readonly Role[])
+        .filter((role) => role !== 'auditor' || p.settings.auditor)
+        .map((role) => {
+          const st = rt.status(role);
+          return { role, state: st.state, stateTr: STATE_TR[st.state] ?? st.state, activity: st.activity ?? '' };
+        });
+      return {
+        id: p.id,
+        name: p.name,
+        running: p.running,
+        hold: p.hold?.state ?? null,
+        autopilot: p.settings.autopilot,
+        agents,
+        tasks: { open: tasks.length - count('done'), doing: count('in_progress'), review: count('review'), blocked: count('blocked'), done: count('done') },
+        alerts: db.attention.open(p.id).map((a) => ({ id: a.id, role: a.role, need: a.need, reason: a.reason.slice(0, 400), createdAt: a.createdAt })),
+      };
+    });
+    const last = metrics().samples.at(-1) ?? null;
+    res.json({ pid: process.pid, caffeinated: caffeinated(), projects, system: last });
+  });
+  const act = (fn: (rt: ProjectRuntime) => Promise<unknown>) => async (req: Request, res: Response) => {
+    try {
+      if (!db.projects.get(String(req.params.id))) return res.status(404).json({ error: 'no such project' });
+      await fn(runtime(String(req.params.id)));
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(400).json({ error: e.message });
+    }
+  };
+  r.post('/projects/:id/hold', act((rt) => rt.hold()));
+  r.post('/projects/:id/unhold', act((rt) => rt.unhold()));
+  r.post('/projects/:id/run', act((rt) => rt.run()));
+  r.post('/projects/:id/pause', act((rt) => rt.pause()));
+  // Graceful stop of the whole daemon: agents are stopped, sessions kept (same as Ctrl+C).
+  r.post('/shutdown', (_req, res) => {
+    res.json({ ok: true });
+    setTimeout(shutdown, 100);
+  });
+  return r;
+}

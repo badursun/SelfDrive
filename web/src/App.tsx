@@ -24,7 +24,12 @@ export function App() {
   useServerSync();
   const projects = useStore((s) => s.projects);
   const byId = useStore((s) => s.byId);
-  const [active, setActive] = useState<string | null>(() => localStorage.getItem(ACTIVE_KEY));
+  // "?project=<id>" (from the menu bar app or a notification) picks the project, then leaves the address bar clean.
+  const [active, setActive] = useState<string | null>(() => {
+    const q = new URLSearchParams(location.search).get('project');
+    if (q) history.replaceState(null, '', location.pathname);
+    return q || localStorage.getItem(ACTIVE_KEY);
+  });
   const [creating, setCreating] = useState(false);
   const [online, setOnline] = useState(false);
   const [side, setSide] = useState<SideView>('projects');

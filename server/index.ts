@@ -12,6 +12,7 @@ import * as auth from './auth.ts';
 import { claudeSessions, codexSessions } from './sessionList.ts';
 import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from './skills.ts';
 import * as docs from './projectDocs.ts';
+import { localApi, removeLocalFiles, writeLocalFiles } from './localApi.ts';
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { metrics, startMetrics } from './sysmetrics.ts';
@@ -100,6 +101,8 @@ authApi.post('/logout', (req, res) => {
   res.set('Set-Cookie', auth.endSession(req)).json({ ok: true });
 });
 app.use('/api/auth', authApi);
+// The macOS menu bar app: local-only, token-gated, a handful of actions (server/localApi.ts). Parsed before the password gate.
+app.use('/api/local', express.json(), localApi(runtime, () => process.kill(process.pid, 'SIGTERM')));
 
 const api = express.Router();
 api.use((req: Request, res: Response, next: NextFunction) => {
@@ -655,6 +658,7 @@ server.listen(PORT, HOST, () => {
   console.log(`\n  SelfDrive daemon on ${BASE_URL}`);
   console.log(`  Open: http://127.0.0.1:${uiPort}/${auth.isConfigured() ? '' : '  (first visit: set the password)'}\n`);
   updateCaffeinate();
+  writeLocalFiles(PORT);
   if (db.globalSettings.get().autoResume)
     for (const p of db.projects.list().filter((x) => x.running)) {
       console.log(`  resuming ${p.name}`);
@@ -668,6 +672,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
     if (shuttingDown) process.exit(1);
     shuttingDown = true;
     console.log('\n[selfdrive] stopping agents…');
+    removeLocalFiles();
     await disposeAll();
     process.exit(0);
   });
