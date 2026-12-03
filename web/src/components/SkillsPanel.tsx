@@ -43,6 +43,7 @@ export function SkillsPanel({ project }: { project: Project }) {
               <button className="skill-title" onClick={() => setOpen(s)} title="Oku / düzenle">
                 {s.title}
               </button>
+              {s.priority && s.priority !== 'normal' && <span className={`prio prio-${s.priority === 'kritik' ? 'k' : 'y'}`}>{s.priority}</span>}
               <label className="sp-switch mini">
                 <input type="checkbox" checked={s.enabled} onChange={(e) => toggle(s.id, e.target.checked)} />
                 <span className="sp-switch-ui" />

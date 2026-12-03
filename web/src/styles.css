@@ -3033,3 +3033,20 @@ a.chip.port svg.lucide {
   font-size: 12.5px;
   color: var(--bright);
 }
+
+.prio {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  padding: 0 6px;
+  border-radius: 8px;
+  line-height: 16px;
+}
+.prio-k {
+  color: #ff8a8a;
+  background: rgba(241, 76, 76, 0.14);
+}
+.prio-y {
+  color: var(--warn);
+  background: rgba(204, 167, 0, 0.14);
+}

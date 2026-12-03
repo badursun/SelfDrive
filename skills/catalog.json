@@ -6,12 +6,15 @@
       "summary": "Ajan işi doğrulamadan 'bitti / düzeldi / testler geçti' demesin: önce doğrulama komutlarını çalıştırıp çıktıyı görsün.",
       "source": "obra/superpowers",
       "license": "MIT",
-      "dirs": ["verification-before-completion"],
+      "dirs": [
+        "verification-before-completion"
+      ],
       "default": true,
       "use": {
         "developer": "MANDATORY before every report with status done, and before claiming anything is fixed or passing.",
         "auditor": "Apply its standard to the developer's claims: no claim without verification output."
-      }
+      },
+      "priority": "kritik"
     },
     {
       "id": "test-driven-development",
@@ -19,11 +22,14 @@
       "summary": "Önce testi yaz, kırmızıyı gör, sonra kodu yaz. Test edilmemiş kodu, eksik senaryoları ve regresyonları önler.",
       "source": "obra/superpowers",
       "license": "MIT",
-      "dirs": ["test-driven-development"],
+      "dirs": [
+        "test-driven-development"
+      ],
       "default": true,
       "use": {
         "developer": "MANDATORY when implementing any feature or bug fix, before writing implementation code."
-      }
+      },
+      "priority": "yüksek"
     },
     {
       "id": "differential-review",
@@ -31,11 +37,14 @@
       "summary": "Kod değişikliklerinin güvenlik ve regresyon açısından incelenmesi: etki alanı, çağıranlar, değişen kodun test kapsamı.",
       "source": "trailofbits/skills",
       "license": "CC-BY-SA-4.0",
-      "dirs": ["differential-review"],
+      "dirs": [
+        "differential-review"
+      ],
       "use": {
         "auditor": "MANDATORY when reviewing the diff of a done report.",
         "manager": "Use it to review a done report's diff when the project has no auditor."
-      }
+      },
+      "priority": "kritik"
     },
     {
       "id": "security-best-practices",
@@ -43,7 +52,9 @@
       "summary": "Dil ve framework'e özel güvenlik incelemesi: OWASP, XSS, SSRF, CSRF, injection, CORS, oturum ve Express güvenliği.",
       "source": "openai/skills",
       "license": "Apache-2.0",
-      "dirs": ["security-best-practices"],
+      "dirs": [
+        "security-best-practices"
+      ],
       "use": {
         "developer": "Use when the task touches authentication, sessions, user input, HTTP endpoints, file handling or outbound requests.",
         "auditor": "Use when a reviewed change touches any of the above."
@@ -55,10 +66,13 @@
       "summary": "Mimari düzeyde tehdit modeli: güven sınırları, varlıklar, saldırgan yetenekleri, kötüye kullanım yolları ve önlemler.",
       "source": "openai/skills",
       "license": "Apache-2.0",
-      "dirs": ["security-threat-model"],
+      "dirs": [
+        "security-threat-model"
+      ],
       "use": {
         "manager": "Use when planning a feature that adds a new trust boundary, external integration, auth flow or sensitive data path; put the resulting risks into the task's acceptance criteria."
-      }
+      },
+      "priority": "kritik"
     },
     {
       "id": "nodejs-backend-patterns",
@@ -66,7 +80,9 @@
       "summary": "Express/Fastify için üretim kalıpları: middleware, bağlantı havuzu, hata yönetimi, düzgün kapanma (graceful shutdown).",
       "source": "wshobson/agents",
       "license": "MIT",
-      "dirs": ["nodejs-backend-patterns"],
+      "dirs": [
+        "nodejs-backend-patterns"
+      ],
       "use": {
         "developer": "Use when building or changing Node.js backend code (servers, middleware, database access, error handling)."
       }
@@ -77,11 +93,14 @@
       "summary": "Bulunan bir hata ya da açığın kod tabanındaki diğer örneklerini (aynı kök nedenin varyantlarını) avlar.",
       "source": "trailofbits/skills",
       "license": "CC-BY-SA-4.0",
-      "dirs": ["variant-analysis"],
+      "dirs": [
+        "variant-analysis"
+      ],
       "use": {
         "auditor": "Use right after a review finds a bug or vulnerability: list where else it occurs.",
         "developer": "Use after fixing a bug or vulnerability, to fix or report its variants."
-      }
+      },
+      "priority": "kritik"
     },
     {
       "id": "supply-chain-risk-auditor",
@@ -89,11 +108,14 @@
       "summary": "Bağımlılık riski: sürüm bazlı açıklar, terk edilmiş paketler, yayıncı yoğunluğu, kurulumda çalışan betikler. Paket adlarını açık güvenlik veritabanlarına sorgular.",
       "source": "trailofbits/skills",
       "license": "CC-BY-SA-4.0",
-      "dirs": ["supply-chain-risk-auditor"],
+      "dirs": [
+        "supply-chain-risk-auditor"
+      ],
       "use": {
         "auditor": "Use when a reviewed change adds or upgrades dependencies (package.json / lockfile changed).",
         "manager": "Use before accepting a task that introduces a new dependency, when there is no auditor."
-      }
+      },
+      "priority": "yüksek"
     },
     {
       "id": "sharp-edges",
@@ -101,11 +123,14 @@
       "summary": "Yanlış kullanılmaya müsait API'ler, tehlikeli varsayılanlar ve 'güvenli varsayılan' ilkesine aykırı tasarımlar.",
       "source": "trailofbits/skills",
       "license": "CC-BY-SA-4.0",
-      "dirs": ["sharp-edges"],
+      "dirs": [
+        "sharp-edges"
+      ],
       "use": {
         "auditor": "Use when a reviewed change designs an API, a configuration schema or security-relevant defaults.",
         "manager": "Use when planning such a design."
-      }
+      },
+      "priority": "yüksek"
     },
     {
       "id": "static-analysis",
@@ -113,11 +138,60 @@
       "summary": "Semgrep ve CodeQL ile statik güvenlik analizi; SARIF sonuçlarını okuma. Araçların makinede kurulu olması gerekir.",
       "source": "trailofbits/skills",
       "license": "CC-BY-SA-4.0",
-      "dirs": ["semgrep", "codeql", "sarif-parsing"],
+      "dirs": [
+        "semgrep",
+        "codeql",
+        "sarif-parsing"
+      ],
       "use": {
         "auditor": "Use for security reviews when semgrep or codeql is installed; report findings with file and line.",
         "developer": "Use before reporting security-relevant work when semgrep is installed."
-      }
+      },
+      "priority": "yüksek"
+    },
+    {
+      "id": "property-based-testing",
+      "title": "Property Based Testing",
+      "summary": "Elle seçilmiş birkaç örnek yerine tüm girdi uzayını kapsayan testler: encode/decode, parser, doğrulama ve değişmezler (fast-check, Hypothesis, rapid, proptest…).",
+      "source": "trailofbits/skills",
+      "license": "CC-BY-SA-4.0",
+      "dirs": [
+        "property-based-testing"
+      ],
+      "use": {
+        "developer": "Use when the code has round-trips (encode/decode, serialize/parse), validators, normalisers or invariants worth checking over the whole input domain.",
+        "auditor": "Use when a reviewed change touches parsing, validation or data transformations: ask whether properties are tested, not just examples."
+      },
+      "priority": "kritik"
+    },
+    {
+      "id": "go-concurrency-patterns",
+      "title": "Go Concurrency Patterns",
+      "summary": "Go'da goroutine, kanal, sync ve context ile eşzamanlılık: worker pool'lar, iptal, race condition'ların bulunması ve önlenmesi.",
+      "source": "wshobson/agents",
+      "license": "MIT",
+      "dirs": [
+        "go-concurrency-patterns"
+      ],
+      "use": {
+        "developer": "MANDATORY when writing or changing Go code that uses goroutines, channels, mutexes or context; run tests with -race.",
+        "auditor": "Use when a reviewed Go change touches concurrency: look for leaks, races, missing cancellation."
+      },
+      "priority": "kritik"
+    },
+    {
+      "id": "systematic-debugging",
+      "title": "Systematic Debugging",
+      "summary": "Hata, kırık test ya da beklenmeyen davranışta tahminle düzeltme yerine kök nedeni sistemli bulma: kanıt topla, hipotez kur, doğrula.",
+      "source": "obra/superpowers",
+      "license": "MIT",
+      "dirs": [
+        "systematic-debugging"
+      ],
+      "use": {
+        "developer": "MANDATORY when hitting any bug, failing test or unexpected behaviour, before proposing a fix."
+      },
+      "priority": "yüksek"
     }
   ]
 }

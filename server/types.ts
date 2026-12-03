@@ -49,6 +49,7 @@ export interface SkillView {
   summary: string;
   source: string;
   license: string;
+  priority?: string;
   enabled: boolean;
   files: string[];
   use: Partial<Record<Role, string>>;

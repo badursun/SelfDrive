@@ -240,7 +240,7 @@ api.get(
     const rt = runtime(pid(req));
     return catalog().map((s) => {
       const info = skillInfo(s);
-      return { id: s.id, title: s.title, summary: s.summary, source: s.source, license: s.license, enabled: rt.settings.skills.includes(s.id), files: info.files, use: s.use };
+      return { id: s.id, title: s.title, summary: s.summary, source: s.source, license: s.license, priority: s.priority, enabled: rt.settings.skills.includes(s.id), files: info.files, use: s.use };
     });
   }),
 );
