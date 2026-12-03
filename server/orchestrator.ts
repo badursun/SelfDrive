@@ -252,7 +252,9 @@ export class ProjectRuntime {
     }
     if (!prev.fullAuto && next.fullAuto) for (const r of ROLES) this.agents[r]?.autoResolveAll();
     if (prev.auditor && !next.auditor) await this.stopAgent('auditor');
-    if (!prev.auditor && next.auditor && this.project.running)
+    // Switching the auditor on starts it only alongside agents that are actually running;
+    // otherwise it starts with the others on the next Start/Resume.
+    if (!prev.auditor && next.auditor && (this.agents.manager || this.agents.developer))
       await this.startAgent('auditor').catch((e) => this.event('error', `auditor: ${e.message}`));
     for (const role of ROLES) {
       const changed =
