@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './config.ts';
 import { defaultSkills } from './skills.ts';
 import type {
+  AttentionAction,
   Evidence,
   Attention,
   AgentMessage,
@@ -143,6 +144,7 @@ CREATE TABLE IF NOT EXISTS kv (
 // Columns added after the first release.
 const cols = (table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
 if (!cols('projects').includes('running')) db.exec('ALTER TABLE projects ADD COLUMN running INTEGER NOT NULL DEFAULT 0');
+if (cols('attention').length && !cols('attention').includes('action')) db.exec('ALTER TABLE attention ADD COLUMN action TEXT');
 if (!cols('projects').includes('last_active_at')) db.exec('ALTER TABLE projects ADD COLUMN last_active_at INTEGER');
 
 type Row = Record<string, any>;
@@ -390,6 +392,7 @@ const toAttention = (r: Row): Attention => ({
   need: r.need,
   options: JSON.parse(r.options),
   auto: !!r.auto,
+  action: r.action ? JSON.parse(r.action) : null,
   status: r.status,
   answer: r.answer ?? null,
   createdAt: r.created_at,
@@ -397,10 +400,10 @@ const toAttention = (r: Row): Attention => ({
 });
 
 export const attention = {
-  add(projectId: string, a: { role: Role; reason: string; need: string; options?: string[]; auto?: boolean }): Attention {
+  add(projectId: string, a: { role: Role; reason: string; need: string; options?: string[]; auto?: boolean; action?: AttentionAction | null }): Attention {
     const res = db
-      .prepare('INSERT INTO attention (project_id, role, reason, need, options, auto, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(projectId, a.role, a.reason, a.need, JSON.stringify(a.options ?? []), a.auto ? 1 : 0, Date.now());
+      .prepare('INSERT INTO attention (project_id, role, reason, need, options, auto, action, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(projectId, a.role, a.reason, a.need, JSON.stringify(a.options ?? []), a.auto ? 1 : 0, a.action ? JSON.stringify(a.action) : null, Date.now());
     return this.get(Number(res.lastInsertRowid))!;
   },
   get(id: number): Attention | null {

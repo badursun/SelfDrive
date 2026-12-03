@@ -271,9 +271,10 @@ api.post(
 
 api.post(
   '/projects/:id/attention/:aid',
-  wrap((req) => {
+  wrap(async (req) => {
     const answer = typeof req.body?.answer === 'string' && req.body.answer.trim() ? req.body.answer.trim() : null;
-    runtime(pid(req)).answerAttention(Number(req.params.aid), answer);
+    const approve = typeof req.body?.approve === 'boolean' ? req.body.approve : undefined;
+    await runtime(pid(req)).answerAttention(Number(req.params.aid), answer, approve);
   }),
 );
 

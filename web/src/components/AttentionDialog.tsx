@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { BellRing, Send } from 'lucide-react';
-import type { Attention } from '../../../server/types.ts';
+import { BellRing, Library, Send } from 'lucide-react';
+import type { Attention, SkillView } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Markdown, timeOf } from './bits.tsx';
 
@@ -27,6 +27,8 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
       setBusy(false);
     }
   };
+
+  if (attention.action?.type === 'skills') return <SkillApproval projectId={projectId} projectName={projectName} attention={attention} onLater={onLater} />;
 
   return (
     <div className="modal-bg attention-bg" role="alertdialog" aria-modal="true" aria-labelledby={`att-${attention.id}`}>
@@ -85,6 +87,72 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
           </button>
           <button onClick={onLater} title="Şimdilik gizle; araç çubuğundaki zil ile tekrar açılır">
             Sonra
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The manager proposes skills for the project: approve or reject in one click. */
+function SkillApproval({ projectId, projectName, attention, onLater }: { projectId: string; projectName: string; attention: Attention; onLater: () => void }) {
+  const act = attention.action!;
+  const [titles, setTitles] = useState<Record<string, { title: string; summary: string }>>({});
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<SkillView[]>('GET', `/projects/${projectId}/skills`)
+      .then((list) => setTitles(Object.fromEntries(list.map((s) => [s.id, { title: s.title, summary: s.summary }]))))
+      .catch(() => {});
+  }, [projectId]);
+  const decide = async (approve: boolean) => {
+    setBusy(true);
+    try {
+      await api('POST', `/projects/${projectId}/attention/${attention.id}`, { approve, answer: note.trim() || null });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const Row = ({ x, on }: { x: { id: string; reason: string }; on: boolean }) => (
+    <li className={on ? 'on' : 'off'}>
+      <span className="sa-mark">{on ? '+' : '−'}</span>
+      <div>
+        <b>{titles[x.id]?.title ?? x.id}</b>
+        {titles[x.id] && <div className="muted small">{titles[x.id].summary}</div>}
+        <div className="sa-reason">{x.reason}</div>
+      </div>
+    </li>
+  );
+  return (
+    <div className="modal-bg attention-bg" role="alertdialog" aria-modal="true" aria-labelledby={`att-${attention.id}`}>
+      <div className="modal wide attention">
+        <div className="attention-head">
+          <Library />
+          <div>
+            <h3 id={`att-${attention.id}`}>Yönetici skill önerisi</h3>
+            <div className="muted small">
+              {projectName} · {timeOf(attention.createdAt)} · onaylarsan ajanlar mevcut turlarını bitirince kullanmaya başlar
+            </div>
+          </div>
+        </div>
+        <ul className="sa-list">
+          {act.enable.map((x) => (
+            <Row key={`e-${x.id}`} x={x} on />
+          ))}
+          {act.disable.map((x) => (
+            <Row key={`d-${x.id}`} x={x} on={false} />
+          ))}
+        </ul>
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Not (isteğe bağlı) — yöneticiye iletilir" />
+        <div className="row end">
+          <button className="ghost" onClick={onLater} disabled={busy}>
+            Sonra
+          </button>
+          <button className="danger" onClick={() => decide(false)} disabled={busy}>
+            Reddet
+          </button>
+          <button className="primary" onClick={() => decide(true)} disabled={busy}>
+            Onayla
           </button>
         </div>
       </div>

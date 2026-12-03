@@ -9,11 +9,14 @@ import { chatItem, type AgentHost, type AgentRuntime, type SubagentEvent, type T
 import { getAdapter, resolveBin } from './adapters/registry.ts';
 import { auditorPrompt, developerPrompt, managerPrompt } from './prompts.ts';
 import { parseCodexRollout } from './adapters/codexRollout.ts';
+import { catalog as skillCatalog } from './skills.ts';
 import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolEntry } from './verify.ts';
 import {
   ROLE_VIEW,
   ROLES,
   type AgentMessage,
+  type Attention,
+  type AttentionAction,
   type AgentStatus,
   type ChatItem,
   type MessageKind,
@@ -764,23 +767,25 @@ export class ProjectRuntime {
   // ======================= asking the user =======================
 
   /** An agent needs the user: open an alert in the UI. Its answer comes back to that agent as a message. */
-  requestUser(role: Role, reason: string, need: string, options: string[], auto = false) {
+  requestUser(role: Role, reason: string, need: string, options: string[], auto = false, action: AttentionAction | null = null) {
     // One open alert per agent at a time: a newer one replaces the older.
-    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role)) {
+    // (approval requests with an action stay until the user decides)
+    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role && !a.action && !action)) {
       const r = db.attention.resolve(old.id, 'dismissed', null);
       if (r) bus.send({ type: 'attention', projectId: this.project.id, attention: r });
     }
     if (role === 'manager') this.managerMoved = true;
-    const a = db.attention.add(this.project.id, { role, reason, need, options, auto });
+    const a = db.attention.add(this.project.id, { role, reason, need, options, auto, action });
     this.event('attention', `${role} needs you: ${clip(need, 140)}`);
     bus.send({ type: 'attention', projectId: this.project.id, attention: a });
     this.broadcastStatus(role);
     return a;
   }
 
-  answerAttention(id: number, answer: string | null) {
+  async answerAttention(id: number, answer: string | null, approve?: boolean) {
     const a = db.attention.get(id);
     if (!a || a.projectId !== this.project.id || a.status !== 'open') throw new Error('alert not found');
+    if (a.action?.type === 'skills' && approve !== undefined) return this.decideSkills(a, approve, answer);
     const r = db.attention.resolve(id, answer ? 'answered' : 'dismissed', answer);
     bus.send({ type: 'attention', projectId: this.project.id, attention: r! });
     this.broadcastStatus(a.role);
@@ -789,6 +794,50 @@ export class ProjectRuntime {
       this.driveStreak = 0;
       this.post({ sender: 'user', recipient: a.role, kind: 'user', text: `Re your question "${clip(a.need, 200)}": ${answer}`, steer: true });
     }
+  }
+
+  /** The manager asks the user to switch skills on/off; nothing changes until the user approves. */
+  proposeSkills(enable: { id: string; reason: string }[], disable: { id: string; reason: string }[]) {
+    const known = new Map(skillCatalog().map((s) => [s.id, s]));
+    for (const x of [...enable, ...disable]) if (!known.has(x.id)) throw new Error(`unknown skill "${x.id}" (see skills_list with all=true)`);
+    const on = new Set(this.settings.skills);
+    enable = enable.filter((x) => !on.has(x.id));
+    disable = disable.filter((x) => on.has(x.id));
+    if (!enable.length && !disable.length) return 'Nothing to change: those skills are already in that state.';
+    const line = (x: { id: string; reason: string }) => `- ${known.get(x.id)!.title}: ${x.reason}`;
+    const a = this.requestUser(
+      'manager',
+      [enable.length ? `Açılsın:\n${enable.map(line).join('\n')}` : '', disable.length ? `Kapatılsın:\n${disable.map(line).join('\n')}` : ''].filter(Boolean).join('\n\n'),
+      'Yönetici bu skill değişikliği için onayını istiyor.',
+      [],
+      false,
+      { type: 'skills', enable, disable },
+    );
+    return `Proposal #${a.id} is on the user's screen. Nothing changes until they approve; you will get a message with the decision. Carry on meanwhile.`;
+  }
+
+  private async decideSkills(a: Attention, approve: boolean, note: string | null) {
+    const act = a.action!;
+    const r = db.attention.resolve(a.id, 'answered', approve ? `approved${note ? `: ${note}` : ''}` : `rejected${note ? `: ${note}` : ''}`);
+    bus.send({ type: 'attention', projectId: this.project.id, attention: r! });
+    this.broadcastStatus(a.role);
+    const names = (xs: { id: string }[]) => xs.map((x) => x.id).join(', ');
+    if (approve) {
+      const next = [...new Set([...this.settings.skills.filter((s) => !act.disable.some((d) => d.id === s)), ...act.enable.map((e) => e.id)])];
+      this.event('skills', `user approved skills: ${act.enable.length ? `+${names(act.enable)}` : ''}${act.disable.length ? ` -${names(act.disable)}` : ''}`);
+      await this.updateSettings({ ...this.settings, skills: next });
+      bus.send({ type: 'projects', projects: db.projects.list() });
+    } else this.event('skills', 'user rejected the skill proposal');
+    this.post({
+      sender: 'user',
+      recipient: 'manager',
+      kind: 'answer',
+      wake: false,
+      steer: true,
+      text: approve
+        ? `I approved your skill proposal.${act.enable.length ? ` Enabled: ${names(act.enable)}.` : ''}${act.disable.length ? ` Disabled: ${names(act.disable)}.` : ''} Agents pick them up after their current turn.${note ? ` Note: ${note}` : ''}`
+        : `I rejected your skill proposal; nothing changed.${note ? ` Note: ${note}` : ''}`,
+    });
   }
 
   /**

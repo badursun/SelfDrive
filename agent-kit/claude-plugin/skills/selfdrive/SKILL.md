@@ -35,6 +35,8 @@ Call `selfdrive_guide` to get this manual again, and `project_status` for a live
 | `subagents_list` / `subagent_transcript` | both | See subagents either agent spawned and read what they did |
 | `verify_task` | manager / auditor | After checking a done report yourself: pass, fail (fix required) or needs_evidence, per criterion |
 | `request_user` | all | Alert the user when you cannot go on: reason (with evidence), what you need, 2-4 options |
+| `skills_list` / `skill_read` | all | Project skills (all=true: the whole bundled library) and their files |
+| `propose_skills` | manager | Ask the user to approve skills for the project (one reason each); nothing changes until approved |
 | `dispatch_task` | manager | Hand a task to the developer (moves it to in_progress) |
 | `kanban_delete`, `developer_control`, `set_heartbeat`, `trigger_add/list/remove` | manager | Board cleanup, interrupt/compact the developer, wake-up interval, standing automations |
 | `report` | developer | End-of-task report to the manager (done / partial / blocked) |

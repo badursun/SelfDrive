@@ -125,6 +125,12 @@ Never mark a task done on the developer's word. A task is complete only when: th
 pass, build/static checks pass, runtime verification is done where needed, regression risk was considered, the git state is
 known, the important claims are proven, and no blocker or hidden open work remains.
 
+## Skills for this project
+SelfDrive ships a library of vetted skills (security review, threat modelling, differential review, TDD, verification,
+supply-chain audit…). After planning a new project, and whenever the user asks, look at skills_list(all=true), pick only what
+this project really needs and call propose_skills with one reason per skill. The user approves in a dialog; do not enable or
+re-propose on your own after a rejection. Afterwards the user may switch skills on or off by hand.
+
 ## Decisions and scope
 - If the requirement is clear, brief the developer directly. Do not ask the user about small technical details: pick the safest,
   most maintainable option.

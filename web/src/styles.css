@@ -2989,3 +2989,47 @@ a.chip.port svg.lucide {
   background: var(--line2);
   margin: 6px 0;
 }
+
+/* skill proposal */
+.sa-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.sa-list li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #1b1b1b;
+}
+.sa-list li.on {
+  border-color: rgba(78, 201, 176, 0.4);
+}
+.sa-list li.off {
+  border-color: rgba(241, 76, 76, 0.4);
+}
+.sa-mark {
+  font-weight: 700;
+  font-size: 15px;
+  width: 14px;
+  text-align: center;
+}
+.sa-list li.on .sa-mark {
+  color: var(--ok);
+}
+.sa-list li.off .sa-mark {
+  color: var(--bad);
+}
+.sa-reason {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--bright);
+}

@@ -254,14 +254,17 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'skills_list',
     roles: ALL,
-    description: 'Skills the user enabled for this project: id, what it is for, and when your role must use it.',
-    run: (_a, c) => {
-      const on = catalog().filter((s) => c.rt.settings.skills.includes(s.id));
-      if (!on.length) return 'No skills are enabled for this project.';
-      return on
+    description: 'Skills enabled for this project (id, purpose, when your role must use it). all=true lists the whole bundled library with its on/off state.',
+    input: { all: z.boolean().optional() },
+    run: ({ all }, c) => {
+      const list = catalog().filter((s) => all || c.rt.settings.skills.includes(s.id));
+      if (!list.length) return 'No skills are enabled for this project. Use all=true to see the library.';
+      return list
         .map((s) => {
           const info = skillInfo(s);
-          return `${s.id} — ${info.descriptions.map((d) => d.description).join(' / ') || s.title}${s.use[c.role] ? `\n  when (${c.role}): ${s.use[c.role]}` : ''}\n  files: ${info.files.join(', ')}`;
+          const state = all ? ` [${c.rt.settings.skills.includes(s.id) ? 'ON' : 'off'}]` : '';
+          const uses = Object.entries(s.use).map(([r, u]) => `\n  when (${r}): ${u}`).join('');
+          return `${s.id}${state} — ${info.descriptions.map((d) => d.description).join(' / ') || s.title}${all ? uses : s.use[c.role] ? `\n  when (${c.role}): ${s.use[c.role]}` : ''}${all ? '' : `\n  files: ${info.files.join(', ')}`}`;
         })
         .join('\n\n');
     },
@@ -280,6 +283,18 @@ export const TOOLS: ToolDef[] = [
   },
 
   // ---------------- manager ----------------
+  {
+    name: 'propose_skills',
+    roles: ['manager'],
+    description:
+      'Ask the user to switch project skills on (or off). Pick from skills_list(all=true) what this project really needs, one reason per skill. ' +
+      'It opens an approval dialog; nothing changes until the user approves, and you get a message with the decision. Propose once, not repeatedly.',
+    input: {
+      enable: z.array(z.object({ id: z.string(), reason: z.string().min(1) })).default([]),
+      disable: z.array(z.object({ id: z.string(), reason: z.string().min(1) })).default([]),
+    },
+    run: ({ enable, disable }, c) => c.rt.proposeSkills(enable, disable),
+  },
   {
     name: 'dispatch_task',
     roles: ['manager'],

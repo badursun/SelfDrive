@@ -183,11 +183,19 @@ export interface Attention {
   options: string[];
   /** true when SelfDrive raised it because the agent stopped without saying why. */
   auto: boolean;
+  /** Something the user approves or rejects in the dialog, applied by SelfDrive on approval. */
+  action: AttentionAction | null;
   status: 'open' | 'answered' | 'dismissed';
   answer: string | null;
   createdAt: number;
   resolvedAt: number | null;
 }
+
+export type AttentionAction = {
+  type: 'skills';
+  enable: { id: string; reason: string }[];
+  disable: { id: string; reason: string }[];
+};
 
 export type ChatKind = 'user' | 'agent' | 'reasoning' | 'tool' | 'command' | 'file' | 'system' | 'error';
 
