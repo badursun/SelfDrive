@@ -161,6 +161,8 @@ const codex: AdapterDef = {
       '-c',
       `mcp_servers.selfdrive.url=${toml(host.mcpUrl)}`,
       '-c',
+      `project_doc_fallback_filenames=${toml(['CLAUDE.md'])}`,
+      '-c',
       `notify=${toml(['node', join(HOOK_DIR, 'codex-notify.mjs'), `${host.hookUrl}/codex-notify`, ...userCodexNotify()])}`,
       '-c',
       `developer_instructions=${toml(host.systemPrompt)}`,

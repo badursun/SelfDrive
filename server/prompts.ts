@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { SKILL_PATH } from './config.ts';
 import { toolsFor } from './mcp.ts';
 import { skillsPromptSection } from './skills.ts';
@@ -14,8 +16,20 @@ function toolBlock(role: Role) {
     .join('\n');
 }
 
-function common(project: Project, s: ProjectSettings, role: Role) {
+/** The project's own instruction files, which every agent must follow whatever its CLI loads by itself. */
+function projectRules(project: Project) {
+  const found = ['AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md'].filter((f) => existsSync(join(project.path, f)));
+  if (!found.length) return '';
   return `
+## Project instruction files
+This project keeps its own rules in: ${found.map((f) => join(project.path, f)).join(', ')}.
+They are binding for you and override general habits (but not the user's direct words). Your CLI may already have loaded
+some of them; if any is not in your context, read it before you start working, and follow it.
+`;
+}
+
+function common(project: Project, s: ProjectSettings, role: Role) {
+  return `${projectRules(project)}
 ## Being aware of your teammate
 - Everything addressed to you (from your teammate, the user via SelfDrive, wake-ups, heartbeats, triggers, subagent events)
   arrives as a user turn made of blocks headed "[SelfDrive · from <who> · <kind> ...]". Read every block. Nothing is dropped.

@@ -52,7 +52,8 @@ export class CodexAppServerAgent extends AgentRuntime {
         approvalPolicy: perm.approval,
         sandbox: perm.sandbox,
         developerInstructions: this.host.systemPrompt,
-        config: { mcp_servers: { selfdrive: { url: this.host.mcpUrl } } },
+        // Codex reads only AGENTS.md by default; let projects that keep their rules in CLAUDE.md be read too.
+        config: { mcp_servers: { selfdrive: { url: this.host.mcpUrl } }, project_doc_fallback_filenames: ['CLAUDE.md'] },
       };
       const prev = this.host.session;
       let res: any;
