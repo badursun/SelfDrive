@@ -365,6 +365,7 @@ export class ProjectRuntime {
     this.event('project', `resumed by the user after ${ago(h.since)}`);
     for (const r of h.interrupted) if (this.agents[r]) this.post({ sender: 'system', recipient: r, kind: 'system', text: RESUME_TEXT });
     for (const r of ROLES) void this.pump(r);
+    for (const [taskId, claim] of this.deferredVerify.splice(0)) void this.verifyPipeline(taskId, claim);
     this.scheduleHeartbeat();
     this.scheduleDrive();
   }
@@ -708,9 +709,17 @@ export class ProjectRuntime {
    * A "done" report is a claim. SelfDrive records what really happened, runs the project's own checks,
    * then hands everything to the auditor (or the manager) who must verify before the task can close.
    */
+  /** Verifications reported while paused: they run commands in the project, so they wait for resume. */
+  private deferredVerify: [number, string][] = [];
+
   private async verifyPipeline(taskId: number, claim: string) {
     const t = db.tasks.get(taskId);
     if (!t) return;
+    if (this.project.hold) {
+      this.deferredVerify.push([taskId, claim]);
+      this.setVerifying(taskId, 'duraklatıldı — devam edince doğrulanacak');
+      return;
+    }
     try {
       this.setVerifying(taskId, 'gözlem çıkarılıyor');
       const cp = (db.evidence.latest(this.project.id, taskId, 'checkpoint')?.data ?? null) as Checkpoint | null;
