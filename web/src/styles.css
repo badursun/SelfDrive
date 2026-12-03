@@ -3050,3 +3050,97 @@ a.chip.port svg.lucide {
   color: var(--warn);
   background: rgba(204, 167, 0, 0.14);
 }
+
+/* add skill */
+.imp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+.imp {
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #1b1b1b;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.imp.risky {
+  border-color: rgba(241, 76, 76, 0.55);
+}
+.imp-head {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  color: var(--text) !important;
+}
+.imp-flag {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+}
+.imp-flag.ok {
+  color: var(--ok);
+}
+.imp-flag.bad {
+  color: var(--bad);
+}
+.imp-desc {
+  color: #b4b4b4;
+}
+.imp-warn {
+  margin: 2px 0;
+  padding-left: 18px;
+  color: var(--bad);
+  font-size: 12px;
+}
+.imp-md {
+  white-space: pre-wrap;
+  max-height: 260px;
+  overflow: auto;
+  background: #141414;
+  border-radius: 4px;
+  padding: 8px;
+  font-size: 11.5px;
+}
+.small-btn {
+  align-self: flex-start;
+  font-size: 11px;
+  padding: 1px 6px;
+}
+.tiny-i {
+  width: 12px !important;
+  height: 12px !important;
+}
+textarea.mono {
+  font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+}
+.seg button svg.lucide {
+  margin-right: 4px;
+}
+/* usage rules */
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.usage-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.usage-row input:not([type='checkbox']) {
+  flex: 1;
+}
+.usage-role {
+  width: 74px;
+  font-size: 12px;
+  color: var(--bright);
+}

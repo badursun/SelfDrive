@@ -15,6 +15,8 @@ export interface SkillEntry {
   dirs: string[];
   default?: boolean;
   priority?: 'kritik' | 'yüksek' | 'normal';
+  origin?: 'user';
+  url?: string;
   /** Per-role usage rule that goes into that agent's prompt. */
   use: Partial<Record<Role, string>>;
 }

@@ -50,6 +50,9 @@ export interface SkillView {
   source: string;
   license: string;
   priority?: string;
+  /** 'user' for skills added from the UI; bundled ones cannot be deleted. */
+  origin?: string;
+  url?: string;
   enabled: boolean;
   files: string[];
   use: Partial<Record<Role, string>>;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { FileText, Library, Save } from 'lucide-react';
+import { FileText, Library, Plus, Save, Trash2 } from 'lucide-react';
+import { AddSkillDialog } from './AddSkillDialog.tsx';
 import type { Project, SkillView } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Modal } from './bits.tsx';
@@ -12,11 +13,13 @@ export function SkillsPanel({ project }: { project: Project }) {
   const alert = useAlert();
   const [skills, setSkills] = useState<SkillView[] | null>(null);
   const [open, setOpen] = useState<SkillView | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [rev, setRev] = useState(0);
   const enabledKey = project.settings.skills.join(',');
 
   useEffect(() => {
     api<SkillView[]>('GET', `/projects/${project.id}/skills`).then(setSkills).catch((e) => alert('Skill listesi alınamadı', e.message));
-  }, [project.id, enabledKey]);
+  }, [project.id, enabledKey, rev]);
 
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...new Set([...project.settings.skills, id])] : project.settings.skills.filter((x) => x !== id);
@@ -30,6 +33,10 @@ export function SkillsPanel({ project }: { project: Project }) {
         <Library />
         <b>Skill'ler</b>
         <span className="muted small">{count} açık</span>
+        <span className="spacer" />
+        <button className="ghost icon" onClick={() => setAdding(true)} title="Skill ekle (GitHub'dan ya da kendin yaz)">
+          <Plus />
+        </button>
       </div>
       <div className="sp-note muted small">
         Açık skill'leri bu projedeki ajanlar ve alt ajanları kullanır. Her skill'in hangi rolde ne zaman kullanılacağı ajanların talimatına yazılır.
@@ -43,6 +50,7 @@ export function SkillsPanel({ project }: { project: Project }) {
               <button className="skill-title" onClick={() => setOpen(s)} title="Oku / düzenle">
                 {s.title}
               </button>
+              {s.origin === 'user' && <span className="chip">eklediğin</span>}
               {s.priority && s.priority !== 'normal' && <span className={`prio prio-${s.priority === 'kritik' ? 'k' : 'y'}`}>{s.priority}</span>}
               <label className="sp-switch mini">
                 <input type="checkbox" checked={s.enabled} onChange={(e) => toggle(s.id, e.target.checked)} />
@@ -70,12 +78,90 @@ export function SkillsPanel({ project }: { project: Project }) {
           </div>
         ))}
       </div>
-      {open && <SkillViewer skill={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <SkillViewer
+          skill={open}
+          onClose={() => setOpen(null)}
+          onChanged={() => {
+            setRev((r) => r + 1);
+          }}
+        />
+      )}
+      {adding && <AddSkillDialog projectId={project.id} onClose={() => setAdding(false)} onAdded={() => setRev((r) => r + 1)} />}
     </div>
   );
 }
 
-function SkillViewer({ skill, onClose }: { skill: SkillView; onClose: () => void }) {
+const ROLES = [
+  ['manager', 'Yönetici'],
+  ['developer', 'Yazılımcı'],
+  ['auditor', 'Denetçi'],
+] as const;
+
+/** Who uses the skill and when: one line per role; "zorunlu" marks it MANDATORY in the agent's prompt. */
+function UsageEditor({ skill, onChanged }: { skill: SkillView; onChanged: () => void }) {
+  const alert = useAlert();
+  const strip = (r?: string) => (r ?? '').replace(/^MANDATORY:?\s*/i, '');
+  const [rows, setRows] = useState(() =>
+    Object.fromEntries(ROLES.map(([r]) => [r, { text: strip(skill.use[r]), must: /^MANDATORY/i.test(skill.use[r] ?? '') }])),
+  );
+  const [priority, setPriority] = useState(skill.priority ?? 'normal');
+  const [saved, setSaved] = useState(false);
+  const save = async () => {
+    const use = Object.fromEntries(ROLES.map(([r]) => [r, rows[r].text.trim() ? `${rows[r].must ? 'MANDATORY: ' : ''}${rows[r].text.trim()}` : '']));
+    try {
+      await api('PUT', `/skills/${skill.id}/meta`, { use, priority });
+      setSaved(true);
+      onChanged();
+    } catch (e: any) {
+      alert('Kaydedilemedi', e.message);
+    }
+  };
+  return (
+    <div className="usage">
+      <div className="muted small">Kim, ne zaman kullansın? Boş bırakılan rol bu skill için kural almaz. Ajanlar bir sonraki başlangıçta okur.</div>
+      {ROLES.map(([r, label]) => (
+        <div key={r} className="usage-row">
+          <span className="usage-role">{label}</span>
+          <input
+            value={rows[r].text}
+            placeholder="ör. Use when changing HTTP handlers"
+            onChange={(e) => {
+              setSaved(false);
+              setRows({ ...rows, [r]: { ...rows[r], text: e.target.value } });
+            }}
+          />
+          <label className="check small">
+            <input
+              type="checkbox"
+              checked={rows[r].must}
+              onChange={(e) => {
+                setSaved(false);
+                setRows({ ...rows, [r]: { ...rows[r], must: e.target.checked } });
+              }}
+            />
+            zorunlu
+          </label>
+        </div>
+      ))}
+      <div className="row">
+        <span className="usage-role">Öncelik</span>
+        <select value={priority} onChange={(e) => (setSaved(false), setPriority(e.target.value))}>
+          <option value="kritik">kritik</option>
+          <option value="yüksek">yüksek</option>
+          <option value="normal">normal</option>
+        </select>
+        <span className="spacer" />
+        {saved && <span className="muted small">kaydedildi</span>}
+        <button className="primary" onClick={save}>
+          Kaydet
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose: () => void; onChanged: () => void }) {
   const alert = useAlert();
   const confirm = useConfirm();
   const [file, setFile] = useState(skill.files[0] ?? '');
@@ -120,9 +206,48 @@ function SkillViewer({ skill, onClose }: { skill: SkillView; onClose: () => void
     }
   };
 
+  const [tab, setTab] = useState<'files' | 'usage'>('files');
+  const remove = async () => {
+    const ok = await confirm({
+      title: `"${skill.title}" kütüphaneden silinsin mi?`,
+      description: 'Skill dosyaları silinir ve açık olduğu tüm projelerde kapatılır. Geri alınamaz.',
+      confirmLabel: 'Sil',
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api('DELETE', `/skills/${skill.id}`);
+      onChanged();
+      onClose();
+    } catch (e: any) {
+      alert('Silinemedi', e.message);
+    }
+  };
   return (
     <Modal title={`${skill.title} · ${skill.source}`} onClose={onClose} wide>
-      <div className="skill-viewer">
+      <div className="row" style={{ marginBottom: 8 }}>
+        <div className="seg" style={{ padding: 0, flex: 1, maxWidth: 360 }}>
+          <button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}>
+            Dosyalar
+          </button>
+          <button className={tab === 'usage' ? 'active' : ''} onClick={() => setTab('usage')}>
+            Kullanım kuralları
+          </button>
+        </div>
+        <span className="spacer" />
+        {skill.url && (
+          <a className="muted small" href={skill.url} target="_blank" rel="noreferrer">
+            kaynak
+          </a>
+        )}
+        {skill.origin === 'user' && (
+          <button className="ghost danger with-icon" onClick={remove}>
+            <Trash2 /> Sil
+          </button>
+        )}
+      </div>
+      {tab === 'usage' && <UsageEditor skill={skill} onChanged={onChanged} />}
+      <div className="skill-viewer" style={{ display: tab === 'files' ? undefined : 'none' }}>
         <ul className="skill-files">
           {skill.files.map((f) => (
             <li key={f} className={f === file ? 'sel' : ''} onClick={() => void pick(f)} title={f}>

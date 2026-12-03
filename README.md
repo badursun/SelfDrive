@@ -77,6 +77,11 @@ test-driven-development), wshobson (nodejs-backend-patterns).
 - Proje başına sağ çubuktaki **Skill'ler** panelinden aç/kapa; tıklayınca oku/düzenle.
 - Claude ajanları ve alt ajanları açık skill'leri yerel skill olarak görür (`selfdrive-skills:<ad>`, projeye özel plugin);
   diğer ajanlar `skills_list` / `skill_read` MCP araçlarıyla okur.
+- **Kendi skill'lerin:** paneldeki ＋ ile GitHub bağlantısından (tek skill ya da birkaç skill içeren klasör) ya da sıfırdan
+  eklenir. GitHub'dan eklerken SelfDrive depoyu indirir (kod çalıştırmaz), her skill'i güvenlik taramasından geçirir
+  (prompt injection, `curl | sh`, veri toplama servisleri, gizli anahtar dosyaları, gizli Unicode…) ve lisansı, betikleri,
+  bağlantıları gösterir; sen seçmeden eklenmez. Kaynak commit'e sabitlenir. Eklediklerin silinebilir, hazır gelenler silinmez.
+- Her skill'in "Kullanım kuralları" (rol başına ne zaman, zorunlu mu, öncelik) görüntüleyiciden düzenlenir.
 - `skills/catalog.json` her skill için hangi rolün ne zaman kullanacağını tanımlar; bu kural ajanın sistem promptuna yazılır
   ("MANDATORY" olanlar zorunludur). Yeni projelerde verification-before-completion ve test-driven-development varsayılan açık.
 

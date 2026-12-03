@@ -11,6 +11,7 @@ import { BASE_URL, HOST, IS_PROD, PORT, ROOT, SKILL_PATH, WEB_DEV_PORT, readSkil
 import * as auth from './auth.ts';
 import { claudeSessions, codexSessions } from './sessionList.ts';
 import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from './skills.ts';
+import { commitImport, createSkill, previewImport, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
@@ -240,8 +241,68 @@ api.get(
     const rt = runtime(pid(req));
     return catalog().map((s) => {
       const info = skillInfo(s);
-      return { id: s.id, title: s.title, summary: s.summary, source: s.source, license: s.license, priority: s.priority, enabled: rt.settings.skills.includes(s.id), files: info.files, use: s.use };
+      return {
+        id: s.id,
+        title: s.title,
+        summary: s.summary,
+        source: s.source,
+        license: s.license,
+        priority: s.priority,
+        origin: s.origin,
+        url: s.url,
+        enabled: rt.settings.skills.includes(s.id),
+        files: info.files,
+        use: s.use,
+      };
     });
+  }),
+);
+
+// ---- adding your own skills ----
+api.post('/skills/import/preview', wrap((req) => previewImport(String(req.body?.url ?? ''))));
+
+api.post(
+  '/skills/import/commit',
+  wrap(async (req) => {
+    const added = commitImport(String(req.body?.token ?? ''), Array.isArray(req.body?.dirs) ? req.body.dirs.map(String) : []);
+    const pid = req.body?.projectId ? String(req.body.projectId) : null;
+    if (pid) {
+      const rt = runtime(pid);
+      await rt.updateSettings({ ...rt.settings, skills: [...new Set([...rt.settings.skills, ...added.map((a) => a.id)])] });
+      bus.send({ type: 'projects', projects: db.projects.list() });
+    }
+    return added;
+  }),
+);
+
+api.post(
+  '/skills/create',
+  wrap(async (req) => {
+    const s = createSkill(String(req.body?.name ?? ''), String(req.body?.description ?? ''), String(req.body?.body ?? ''));
+    const pid = req.body?.projectId ? String(req.body.projectId) : null;
+    if (pid) {
+      const rt = runtime(pid);
+      await rt.updateSettings({ ...rt.settings, skills: [...new Set([...rt.settings.skills, s.id])] });
+      bus.send({ type: 'projects', projects: db.projects.list() });
+    }
+    return s;
+  }),
+);
+
+api.put('/skills/:sid/meta', wrap((req) => updateSkillMeta(String(req.params.sid), req.body ?? {})));
+
+api.delete(
+  '/skills/:sid',
+  wrap(async (req) => {
+    const id = String(req.params.sid);
+    removeSkill(id);
+    // Switch it off wherever it was on.
+    for (const p of db.projects.list())
+      if (p.settings.skills.includes(id)) {
+        const rt = runtime(p.id);
+        await rt.updateSettings({ ...rt.settings, skills: rt.settings.skills.filter((x) => x !== id) });
+      }
+    bus.send({ type: 'projects', projects: db.projects.list() });
   }),
 );
 
