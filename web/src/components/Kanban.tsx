@@ -104,7 +104,8 @@ export function Kanban({
                           </span>
                         ) : v?.current && v.verdict ? (
                           <span className={`vchip ${v.verdict.verdict}`} title={v.verdict.summary}>
-                            {v.verdict.verdict === 'pass' ? <ShieldCheck /> : <ShieldX />} {v.verdict.verdict === 'pass' ? 'doğrulandı' : 'reddedildi'}
+                            {v.verdict.verdict === 'pass' ? <ShieldCheck /> : <ShieldX />}{' '}
+                            {v.verdict.verdict === 'pass' ? 'kabul' : v.verdict.verdict === 'needs_evidence' ? 'kanıt eksik' : 'düzeltme'}
                           </span>
                         ) : null}
                       </>

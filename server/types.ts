@@ -74,7 +74,8 @@ export interface CheckResult {
 }
 
 export interface Verdict {
-  verdict: 'pass' | 'fail';
+  /** pass: proven. fail: implementation/tests wrong. needs_evidence: may be right, but not proven. */
+  verdict: 'pass' | 'fail' | 'needs_evidence';
   summary: string;
   criteria: { item: string; ok: boolean; note?: string }[];
 }

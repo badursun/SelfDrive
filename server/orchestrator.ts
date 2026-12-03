@@ -683,13 +683,14 @@ export class ProjectRuntime {
     return null;
   }
 
-  verifyTask(by: Role, taskId: number, verdict: 'pass' | 'fail', summary: string, criteria: { item: string; ok: boolean; note?: string }[]) {
+  verifyTask(by: Role, taskId: number, verdict: 'pass' | 'fail' | 'needs_evidence', summary: string, criteria: { item: string; ok: boolean; note?: string }[]) {
     const t = db.tasks.get(taskId);
     if (!t || t.projectId !== this.project.id) throw new Error(`task #${taskId} not found`);
     this.addEvidence(taskId, 'verdict', by, { verdict, summary, criteria });
     this.setVerifying(taskId, null);
-    this.event('verify', `#${taskId} ${verdict === 'pass' ? 'verified' : 'REJECTED'} by ${by}`);
-    db.tasks.comment(taskId, by, `Verification ${verdict.toUpperCase()}: ${summary}${criteria.length ? `\n${criteria.map((c) => `- [${c.ok ? 'x' : ' '}] ${c.item}${c.note ? ` — ${c.note}` : ''}`).join('\n')}` : ''}`);
+    const LABEL = { pass: 'ACCEPTED', fail: 'FIX REQUIRED', needs_evidence: 'EVIDENCE MISSING' } as const;
+    this.event('verify', `#${taskId} ${LABEL[verdict]} (${by})`);
+    db.tasks.comment(taskId, by, `Verification ${LABEL[verdict]}: ${summary}${criteria.length ? `\n${criteria.map((c) => `- [${c.ok ? 'x' : ' '}] ${c.item}${c.note ? ` — ${c.note}` : ''}`).join('\n')}` : ''}`);
     const blocker = verdict === 'pass' ? this.closeBlocker(taskId) : 'failed';
     if (verdict === 'pass' && !blocker) {
       if (t.status !== 'done') this.setTaskStatus(t, 'done', by);
@@ -703,10 +704,16 @@ export class ProjectRuntime {
         taskId,
         text:
           verdict === 'pass'
-            ? `Audit PASSED for #${taskId} "${t.title}"${blocker ? ` (but it cannot close yet: ${blocker})` : ' — task moved to done'}.\n${summary}`
-            : `Audit FAILED for #${taskId} "${t.title}". Send it back to the developer with these findings:\n${summary}${criteria.filter((c) => !c.ok).length ? `\nFailing criteria:\n${criteria.filter((c) => !c.ok).map((c) => `- ${c.item}${c.note ? `: ${c.note}` : ''}`).join('\n')}` : ''}`,
+            ? `Audit ACCEPTED #${taskId} "${t.title}"${blocker ? ` (but it cannot close yet: ${blocker})` : ' — task moved to done'}.\n${summary}`
+            : verdict === 'needs_evidence'
+              ? `Audit: EVIDENCE MISSING for #${taskId} "${t.title}". The work may be right but is not proven. Dispatch it again asking for exactly this evidence:\n${summary}`
+              : `Audit: FIX REQUIRED for #${taskId} "${t.title}". Dispatch it again with these findings:\n${summary}${criteria.filter((c) => !c.ok).length ? `\nFailing criteria:\n${criteria.filter((c) => !c.ok).map((c) => `- ${c.item}${c.note ? `: ${c.note}` : ''}`).join('\n')}` : ''}`,
       });
-    return verdict === 'pass' ? (blocker ? `Recorded, but #${taskId} cannot close yet: ${blocker}.` : `Recorded. #${taskId} is done.`) : `Recorded. #${taskId} goes back to in_progress; the manager will re-dispatch it.`;
+    return verdict === 'pass'
+      ? blocker
+        ? `Recorded, but #${taskId} cannot close yet: ${blocker}.`
+        : `Recorded. #${taskId} is done.`
+      : `Recorded (${LABEL[verdict]}). #${taskId} goes back to in_progress${by === 'manager' ? '; dispatch it again with exactly what to fix or prove.' : '; the manager will re-dispatch it.'}`;
   }
 
   /** The user dragged a task to done in the UI: allowed, but written down as unverified. */

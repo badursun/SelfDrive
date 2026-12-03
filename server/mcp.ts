@@ -235,11 +235,12 @@ export const TOOLS: ToolDef[] = [
     roles: ['manager', 'auditor'],
     description:
       'Record your verification of a task after a "done" report. Never trust the report: check every claim yourself (diff, tests, running it). ' +
-      'verdict pass closes the task (if the definition-of-done checks passed too); fail sends it back. Give one criteria entry per acceptance criterion with what you saw.',
+      'pass closes the task (if the definition-of-done checks passed too); fail = implementation or tests are wrong; needs_evidence = it may be right but is not proven. ' +
+      'fail and needs_evidence send the task back. Give one criteria entry per acceptance criterion with what you saw.',
     input: {
       task_id: z.number().int(),
-      verdict: z.enum(['pass', 'fail']),
-      summary: z.string().min(1).describe('what you checked and what you found'),
+      verdict: z.enum(['pass', 'fail', 'needs_evidence']),
+      summary: z.string().min(1).describe('what you checked and what you found; for fail/needs_evidence: exactly what to fix or prove'),
       criteria: z.array(z.object({ item: z.string(), ok: z.boolean(), note: z.string().optional() })).optional(),
     },
     run: ({ task_id, verdict, summary, criteria }, c) => {

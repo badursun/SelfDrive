@@ -13,6 +13,7 @@ import {
   TriangleAlert,
   Info,
   Flag,
+  FileQuestion,
 } from 'lucide-react';
 import type { CheckResult, Evidence, Observation, Project, Task, Verdict } from '../../../server/types.ts';
 import { api } from '../api.ts';
@@ -88,12 +89,13 @@ export function VerificationPanel({
           const verdict = [...list].reverse().find((e) => e.kind === 'verdict');
           const lastObs = [...list].reverse().find((e) => e.kind === 'observation');
           const warns = lastObs ? (lastObs.data as Observation).flags.filter((f) => f.level === 'warn').length : 0;
-          const state = step ? 'run' : verdict && (!lastObs || verdict.id > lastObs.id) ? ((verdict.data as Verdict).verdict === 'pass' ? 'pass' : 'fail') : 'wait';
+          const vd = verdict && (!lastObs || verdict.id > lastObs.id) ? (verdict.data as Verdict).verdict : null;
+          const state = step ? 'run' : vd === 'pass' ? 'pass' : vd === 'fail' ? 'fail' : vd === 'needs_evidence' ? 'evidence' : 'wait';
           return (
             <div key={taskId} className={`vg vg-${state}`}>
               <button className="vg-head" onClick={() => setOpen(open === taskId ? null : taskId)}>
                 <ChevronRight className={`chev ${open === taskId ? 'open' : ''}`} />
-                {state === 'run' ? <Loader2 className="spin" /> : state === 'pass' ? <CircleCheck /> : state === 'fail' ? <CircleX /> : <Eye />}
+                {state === 'run' ? <Loader2 className="spin" /> : state === 'pass' ? <CircleCheck /> : state === 'fail' ? <CircleX /> : state === 'evidence' ? <FileQuestion /> : <Eye />}
                 <span className="vg-title">
                   #{taskId} {t?.title ?? ''}
                 </span>
@@ -104,7 +106,7 @@ export function VerificationPanel({
                 )}
               </button>
               <div className="vg-sub">
-                {step ? step : state === 'pass' ? 'doğrulandı' : state === 'fail' ? 'reddedildi' : 'doğrulama bekliyor'}
+                {step ? step : state === 'pass' ? 'kabul' : state === 'fail' ? 'düzeltme gerekiyor' : state === 'evidence' ? 'kanıt eksik' : 'doğrulama bekliyor'}
                 {list.at(-1) && ` · ${timeOf(list.at(-1)!.ts)}`}
               </div>
               {open === taskId && (
@@ -202,7 +204,8 @@ function EvidenceRow({ e }: { e: Evidence }) {
     return (
       <div className={`ev-card verdict ${v.verdict}`}>
         <div className="ev-card-head">
-          {v.verdict === 'pass' ? <CircleCheck /> : <CircleX />} {BY[e.by] ?? e.by}: {v.verdict === 'pass' ? 'geçti' : 'kaldı'}{' '}
+          {v.verdict === 'pass' ? <CircleCheck /> : v.verdict === 'needs_evidence' ? <FileQuestion /> : <CircleX />} {BY[e.by] ?? e.by}:{' '}
+          {v.verdict === 'pass' ? 'KABUL' : v.verdict === 'needs_evidence' ? 'KANIT EKSİK' : 'DÜZELTME GEREKİYOR'}{' '}
           <span className="muted small">{timeOf(e.ts)}</span>
         </div>
         <div className="ev-text">{v.summary}</div>
