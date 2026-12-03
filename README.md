@@ -77,6 +77,10 @@ test-driven-development), wshobson (nodejs-backend-patterns).
 - Proje başına sağ çubuktaki **Skill'ler** panelinden aç/kapa; tıklayınca oku/düzenle.
 - Claude ajanları ve alt ajanları açık skill'leri yerel skill olarak görür (`selfdrive-skills:<ad>`, projeye özel plugin);
   diğer ajanlar `skills_list` / `skill_read` MCP araçlarıyla okur.
+- **Belgeler (sağ çubuk):** ajanların okuması gereken ek belgeler (skill matrisi, ek protokol, API sözleşmesi…). Projede
+  `docs/agents/` altında durur, listesi `docs/agents/index.json`. SelfDrive `CLAUDE.md` / `AGENTS.md` içine işaretli bir blok
+  yazar (yalnızca o bloğu yönetir): Claude, Codex ve opencode SelfDrive dışında da görür; commit edilince ekip de görür.
+  Yalnız `AGENTS.md` varsa ya da hiçbiri yoksa, Claude için `@AGENTS.md` içe aktaran bir `CLAUDE.md` oluşturulur.
 - **Kendi skill'lerin:** paneldeki ＋ ile GitHub bağlantısından (tek skill ya da birkaç skill içeren klasör) ya da sıfırdan
   eklenir. GitHub'dan eklerken SelfDrive depoyu indirir (kod çalıştırmaz), her skill'i güvenlik taramasından geçirir
   (prompt injection, `curl | sh`, veri toplama servisleri, gizli anahtar dosyaları, gizli Unicode…) ve lisansı, betikleri,

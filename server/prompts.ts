@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SKILL_PATH } from './config.ts';
 import { toolsFor } from './mcp.ts';
+import { docsPromptSection } from './projectDocs.ts';
 import { skillsPromptSection } from './skills.ts';
 import type { Project, ProjectSettings, Role } from './types.ts';
 
@@ -29,7 +30,7 @@ some of them; if any is not in your context, read it before you start working, a
 }
 
 function common(project: Project, s: ProjectSettings, role: Role) {
-  return `${projectRules(project)}
+  return `${projectRules(project)}${docsPromptSection(project.path)}
 ## Being aware of your teammate
 - Everything addressed to you (from your teammate, the user via SelfDrive, wake-ups, heartbeats, triggers, subagent events)
   arrives as a user turn made of blocks headed "[SelfDrive · from <who> · <kind> ...]". Read every block. Nothing is dropped.

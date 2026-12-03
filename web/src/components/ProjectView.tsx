@@ -15,8 +15,9 @@ import { Subagents } from './Subagents.tsx';
 import { AttentionDialog } from './AttentionDialog.tsx';
 import { Processes } from './Processes.tsx';
 import { ProjectToolbar } from './ProjectToolbar.tsx';
-import { ChevronDown, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, FileText, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
+import { DocsPanel } from './DocsPanel.tsx';
 import { VerificationPanel } from './VerificationPanel.tsx';
 import { AuditorPanel } from './AuditorPanel.tsx';
 import { Tip } from './ui.tsx';
@@ -43,8 +44,8 @@ export function ProjectView({ project }: { project: Project }) {
   const vLayout = useDefaultLayout({ id: 'selfdrive-vertical', storage: localStorage });
   const hLayout = useDefaultLayout({ id: 'selfdrive-agents', storage: localStorage });
   const rLayout = useDefaultLayout({ id: 'selfdrive-right', storage: localStorage });
-  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | null>(() => (localStorage.getItem('selfdrive.right') as any) || null);
-  const toggleRight = (v: 'verify' | 'auditor' | 'skills') => {
+  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | null>(() => (localStorage.getItem('selfdrive.right') as any) || null);
+  const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs') => {
     const next = right === v ? null : v;
     setRight(next);
     if (next) localStorage.setItem('selfdrive.right', next);
@@ -168,6 +169,7 @@ export function ProjectView({ project }: { project: Project }) {
                   <VerificationPanel project={project} tasks={st.tasks} evidence={st.evidence ?? []} verifying={st.verifying ?? []} />
                 )}
                 {right === 'skills' && <SkillsPanel project={project} />}
+                {right === 'docs' && <DocsPanel project={project} />}
                 {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} />}
               </Panel>
             </>
@@ -203,6 +205,11 @@ export function ProjectView({ project }: { project: Project }) {
             <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')} aria-label="Skill'ler">
               <Library />
               {project.settings.skills.length > 0 && <span className="rb-badge">{project.settings.skills.length}</span>}
+            </button>
+          </Tip>
+          <Tip label="Belgeler" hint="Ajanların okuyacağı ek belgeler — projede durur, CLAUDE.md / AGENTS.md'ye otomatik eklenir" side="left">
+            <button className={right === 'docs' ? 'active' : ''} onClick={() => toggleRight('docs')} aria-label="Belgeler">
+              <FileText />
             </button>
           </Tip>
         </nav>

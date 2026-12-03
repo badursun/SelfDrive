@@ -3164,3 +3164,14 @@ textarea.mono {
 .file-pick input {
   display: none;
 }
+
+.doc-text {
+  width: 100%;
+  min-height: 160px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  resize: vertical;
+}
+.skill.missing {
+  opacity: 0.6;
+}

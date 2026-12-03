@@ -11,6 +11,7 @@ import { BASE_URL, HOST, IS_PROD, PORT, ROOT, SKILL_PATH, WEB_DEV_PORT, readSkil
 import * as auth from './auth.ts';
 import { claudeSessions, codexSessions } from './sessionList.ts';
 import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from './skills.ts';
+import * as docs from './projectDocs.ts';
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
@@ -23,7 +24,8 @@ import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, 
 const app = express();
 app.disable('x-powered-by');
 // Larger limit only for skill uploads (files picked on the computer); everything else stays small.
-app.use((req, res, next) => (req.path === '/api/skills/upload/preview' ? next() : express.json({ limit: '4mb' })(req, res, next)));
+const BIG_BODY = /^\/api\/(skills\/upload\/preview|projects\/[^/]+\/docs\/upload)$/;
+app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : express.json({ limit: '4mb' })(req, res, next)));
 
 
 // ---------------- agent-facing endpoints (authenticated by per-agent token in the path) ----------------
@@ -262,6 +264,17 @@ api.get(
 // ---- adding your own skills ----
 api.post('/skills/import/preview', wrap((req) => previewImport(String(req.body?.url ?? ''))));
 // Files chosen on the user's computer arrive base64-encoded; this route alone accepts a larger body.
+// Project documents for agents (docs/agents + a block in CLAUDE.md / AGENTS.md); see server/projectDocs.ts.
+const proot = (req: Request) => runtime(pid(req)).project.path;
+const docOpts = (b: any) => ({ when: b?.when, mandatory: b?.mandatory });
+api.get('/projects/:id/docs', wrap((req) => docs.listDocs(proot(req))));
+api.post('/projects/:id/docs/upload', express.json({ limit: '40mb' }), wrap((req) => docs.uploadDocs(proot(req), req.body?.files ?? [], docOpts(req.body))));
+api.post('/projects/:id/docs/create', wrap((req) => docs.createDoc(proot(req), req.body?.name, String(req.body?.content ?? ''), docOpts(req.body))));
+api.post('/projects/:id/docs/link', wrap((req) => docs.linkDoc(proot(req), req.body?.path, docOpts(req.body))));
+api.put('/projects/:id/docs/meta', wrap((req) => docs.updateDoc(proot(req), String(req.body?.path), req.body ?? {})));
+api.delete('/projects/:id/docs', wrap((req) => docs.removeDoc(proot(req), String(req.query.path))));
+api.get('/projects/:id/docs/file', wrap((req) => ({ content: docs.readDoc(proot(req), String(req.query.path)) })));
+api.put('/projects/:id/docs/file', wrap((req) => docs.writeDoc(proot(req), String(req.body?.path), String(req.body?.content ?? ''))));
 api.post('/skills/upload/preview', express.json({ limit: '40mb' }), wrap((req) => previewUpload(req.body?.files ?? [])));
 
 api.post(
