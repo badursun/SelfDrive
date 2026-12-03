@@ -3175,3 +3175,150 @@ textarea.mono {
 .skill.missing {
   opacity: 0.6;
 }
+
+.sysmon {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sysmon-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sysmon-empty {
+  padding: 8px 12px;
+}
+.sysmon-pressure {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.sysmon-pressure.ok {
+  color: #89d185;
+  background: rgba(137, 209, 133, 0.12);
+}
+.sysmon-pressure.warn {
+  color: #e9c46a;
+  background: rgba(233, 196, 106, 0.15);
+}
+.sysmon-pressure.bad {
+  color: #f48771;
+  background: rgba(244, 135, 113, 0.15);
+}
+.gauge-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.gauge-label {
+  color: var(--muted);
+}
+.gauge-text {
+  font-variant-numeric: tabular-nums;
+}
+.gauge-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.gauge-bar > div {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.6s ease;
+}
+.sysmon-chart {
+  position: relative;
+  margin-top: 4px;
+}
+.sysmon-chart svg {
+  width: 100%;
+  height: 90px;
+  display: block;
+  background: rgba(255, 255, 255, 0.025);
+  border-radius: 4px;
+}
+.sysmon-chart .grid {
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.sysmon-chart .cursor {
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.sysmon-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  margin-top: 2px;
+}
+.sysmon-tip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  transform: translateY(-100%);
+  font-size: 11px;
+  background: #252526;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  padding: 3px 6px;
+  pointer-events: none;
+  z-index: 2;
+}
+.sysmon-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+.sysmon-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  background: none;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 11px;
+}
+.sysmon-legend button.off {
+  opacity: 0.35;
+}
+.sysmon-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.sysmon-top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sysmon-proc {
+  display: grid;
+  grid-template-columns: 1fr 42px 58px;
+  gap: 6px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.sysmon-proc span:not(.name) {
+  text-align: right;
+}
+.sysmon-proc .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

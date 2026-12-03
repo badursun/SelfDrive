@@ -5,6 +5,7 @@ import { loadAdapters, useServerSync, useStore } from './store.ts';
 import { NewProjectDialog } from './components/NewProjectDialog.tsx';
 import { ProjectView } from './components/ProjectView.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
+import { SystemMonitor } from './components/SystemMonitor.tsx';
 import { AgentsView, ProjectsView, SettingsView } from './components/Sidebar.tsx';
 import { StateDot } from './components/bits.tsx';
 import { Bot, FolderKanban, Gauge, Plus, Settings, Zap, type LucideIcon } from 'lucide-react';
@@ -28,6 +29,7 @@ export function App() {
   const [side, setSide] = useState<SideView>('projects');
   const sidePanel = usePanelRef();
   const layout = useDefaultLayout({ id: 'selfdrive-shell', storage: localStorage });
+  const sideLayout = useDefaultLayout({ id: 'selfdrive-side', storage: localStorage });
 
   useEffect(() => onConnection(setOnline), []);
   useEffect(() => {
@@ -68,7 +70,17 @@ export function App() {
         <Group orientation="horizontal" className="workbench-split" defaultLayout={layout.defaultLayout} onLayoutChanged={layout.onLayoutChanged}>
           <Panel id="sidebar" panelRef={sidePanel} defaultSize={260} minSize={190} maxSize="45%" collapsible collapsedSize={0}>
             <aside className="sidebar">
-              {side === 'projects' && <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} />}
+              {side === 'projects' && (
+                <Group orientation="vertical" className="fill" defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
+                  <Panel id="projects" minSize={120}>
+                    <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} />
+                  </Panel>
+                  <Separator className="sep horizontal" />
+                  <Panel id="system" defaultSize={360} minSize={32} collapsible collapsedSize={0}>
+                    <SystemMonitor />
+                  </Panel>
+                </Group>
+              )}
               {side === 'agents' && <AgentsView project={current} />}
               {side === 'settings' && <SettingsView />}
             </aside>

@@ -14,6 +14,7 @@ import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from
 import * as docs from './projectDocs.ts';
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
+import { metrics, startMetrics } from './sysmetrics.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
@@ -264,6 +265,8 @@ api.get(
 // ---- adding your own skills ----
 api.post('/skills/import/preview', wrap((req) => previewImport(String(req.body?.url ?? ''))));
 // Files chosen on the user's computer arrive base64-encoded; this route alone accepts a larger body.
+// Machine load for the sidebar gauge: last 30 minutes, 5 s apart; `since` returns only newer samples.
+api.get('/metrics', wrap((req) => metrics(Number(req.query.since) || 0)));
 // Project documents for agents (docs/agents + a block in CLAUDE.md / AGENTS.md); see server/projectDocs.ts.
 const proot = (req: Request) => runtime(pid(req)).project.path;
 const docOpts = (b: any) => ({ when: b?.when, mandatory: b?.mandatory });
@@ -637,6 +640,7 @@ bus.on('message', (msg: ServerMessage) => {
 
 db.subagents.closeStale();
 startProcessWatch();
+startMetrics();
 onAnyAgentStatus(() => updateCaffeinate());
 
 server.listen(PORT, HOST, () => {

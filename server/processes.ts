@@ -98,10 +98,18 @@ export function processOwner(pid: number) {
   return owners.get(pid) ?? null;
 }
 
+let usage = { cpu: 0, memMb: 0, procs: 0 };
+/** Everything SelfDrive's agents are running right now (agents themselves included), summed. */
+export function agentUsage() {
+  return usage;
+}
+
 export async function collectProcesses() {
   const live = allRuntimes().filter((rt) => ROLES.some((r) => rt.agents[r]?.pid()));
+  if (!live.length) usage = { cpu: 0, memMb: 0, procs: 0 };
   if (!live.length && !last.size) return;
   const rows = await psTable();
+  const sum = { cpu: 0, memMb: 0, procs: 0 };
   const nextOwners = new Map<number, string>();
   const perProject: { id: string; agents: AgentProcesses[] }[] = [];
   const allPids: number[] = [];
@@ -115,6 +123,12 @@ export async function collectProcesses() {
         allPids.push(row.pid);
       }
       if (root) nextOwners.set(root, rt.project.id);
+      for (const r of [rows.get(root ?? -1), ...list.map((x) => x.row)]) {
+        if (!r) continue;
+        sum.cpu += r.cpu;
+        sum.memMb += r.rssKb / 1024;
+        sum.procs++;
+      }
       agents.push({
         role,
         rootPid: root,
@@ -133,6 +147,7 @@ export async function collectProcesses() {
     }
     perProject.push({ id: rt.project.id, agents });
   }
+  usage = { cpu: sum.cpu, memMb: Math.round(sum.memMb), procs: sum.procs };
   const ports = await listenPorts(allPids);
   owners = nextOwners;
   for (const { id, agents } of perProject) {
