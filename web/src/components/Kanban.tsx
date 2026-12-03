@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Task, TaskComment, TaskPriority, TaskStatus } from '../../../server/types.ts';
+import type { Evidence, Task, TaskComment, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Markdown, Modal, timeOf } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
-import { MessageSquare, Plus } from 'lucide-react';
+import { ListChecks, Loader2, MessageSquare, Plus, ShieldCheck, ShieldX } from 'lucide-react';
 
 const COLUMNS: { id: TaskStatus; label: string }[] = [
   { id: 'backlog', label: 'Backlog' },
@@ -16,7 +16,27 @@ const COLUMNS: { id: TaskStatus; label: string }[] = [
 const PAGE = 100;
 const PRIORITY_LABEL: Record<TaskPriority, string> = { low: 'düşük', normal: 'normal', high: 'yüksek', urgent: 'acil' };
 
-export function Kanban({ projectId, tasks }: { projectId: string; tasks: Task[] }) {
+/** Acceptance criteria are the "- [ ] …" lines of a description. */
+const criteriaCount = (d: string) => d.split('\n').filter((l) => /^\s*[-*]\s*\[[ xX]\]\s+\S/.test(l)).length;
+
+export function Kanban({
+  projectId,
+  tasks,
+  evidence = [],
+  verifying = [],
+}: {
+  projectId: string;
+  tasks: Task[];
+  evidence?: Evidence[];
+  verifying?: { taskId: number; step: string }[];
+}) {
+  // Latest verification state per task, for the card badges.
+  const vstate = new Map<number, { verdict?: Verdict; current: boolean }>();
+  for (const e of evidence) {
+    if (e.taskId == null) continue;
+    if (e.kind === 'observation') vstate.set(e.taskId, { ...vstate.get(e.taskId), current: false });
+    if (e.kind === 'verdict') vstate.set(e.taskId, { verdict: e.data as Verdict, current: true });
+  }
   const [editing, setEditing] = useState<Task | 'new' | null>(null);
   const [over, setOver] = useState<TaskStatus | null>(null);
   // Big boards (thousands of cards) would freeze the page: draw a slice per column, more on demand.
@@ -66,6 +86,30 @@ export function Kanban({ projectId, tasks }: { projectId: string; tasks: Task[] 
                 </div>
                 <div className="card-meta">
                   {t.priority !== 'normal' && <span className={`chip p-${t.priority}`}>{PRIORITY_LABEL[t.priority]}</span>}
+                  {(() => {
+                    const total = criteriaCount(t.description);
+                    const v = vstate.get(t.id);
+                    const step = verifying.find((x) => x.taskId === t.id)?.step;
+                    const ok = v?.current && v.verdict ? v.verdict.criteria.filter((c) => c.ok).length : null;
+                    return (
+                      <>
+                        {total > 0 && (
+                          <span className={`crit ${ok === total ? 'all' : ''}`} title="Kabul kriterleri (doğrulanan / toplam)">
+                            <ListChecks /> {ok ?? 0}/{total}
+                          </span>
+                        )}
+                        {step ? (
+                          <span className="vchip run" title={step}>
+                            <Loader2 className="spin" /> kontrol
+                          </span>
+                        ) : v?.current && v.verdict ? (
+                          <span className={`vchip ${v.verdict.verdict}`} title={v.verdict.summary}>
+                            {v.verdict.verdict === 'pass' ? <ShieldCheck /> : <ShieldX />} {v.verdict.verdict === 'pass' ? 'doğrulandı' : 'reddedildi'}
+                          </span>
+                        ) : null}
+                      </>
+                    );
+                  })()}
                   {t.comments > 0 && (
                     <span className="muted with-icon">
                       <MessageSquare /> {t.comments}

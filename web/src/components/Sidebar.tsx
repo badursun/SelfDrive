@@ -99,6 +99,9 @@ export function AgentsView({ project }: { project: Project | null }) {
         <button className={role === 'developer' ? 'active' : ''} onClick={() => setRole('developer')}>
           Yazılımcı
         </button>
+        <button className={role === 'auditor' ? 'active' : ''} onClick={() => setRole('auditor')}>
+          Denetçi
+        </button>
       </div>
       <div className="pad">
         <label className="field">

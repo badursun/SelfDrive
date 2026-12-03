@@ -9,6 +9,12 @@ SelfDrive runs two agents on one project folder and lets them drive the work tog
 
 - **Manager**: plans with the user, keeps the kanban board, writes task briefs, reviews results.
 - **Developer**: implements one task at a time in its own terminal session and reports back.
+- **Auditor** (optional): independently verifies every "done" report before the task may close.
+
+A "done" report is a claim, never proof. SelfDrive records what really happens during a task (commands and exit codes,
+changed files, commits), flags contradictions, and can run the project's definition-of-done commands itself. A task cannot
+be marked done without a passing verification (`verify_task`) by the auditor, or by the manager when there is no auditor.
+Acceptance criteria are the `- [ ] …` checklist lines of a task's description.
 
 The user watches both, the board and all messages in a browser, and may type to either agent at any time.
 The user's own words always win over anything an agent says.
@@ -27,7 +33,8 @@ Call `selfdrive_guide` to get this manual again, and `project_status` for a live
 | `send_message` | both | Message the other agent (`kind`: note, question, answer, request) |
 | `messages` | both | Read the message history between the agents, including what is still pending |
 | `subagents_list` / `subagent_transcript` | both | See subagents either agent spawned and read what they did |
-| `request_user` | both | Alert the user when you cannot go on: reason (with evidence), what you need, 2-4 options |
+| `verify_task` | manager / auditor | Record a pass/fail verdict per criterion after checking a done report yourself |
+| `request_user` | all | Alert the user when you cannot go on: reason (with evidence), what you need, 2-4 options |
 | `dispatch_task` | manager | Hand a task to the developer (moves it to in_progress) |
 | `kanban_delete`, `developer_control`, `set_heartbeat`, `trigger_add/list/remove` | manager | Board cleanup, interrupt/compact the developer, wake-up interval, standing automations |
 | `report` | developer | End-of-task report to the manager (done / partial / blocked) |

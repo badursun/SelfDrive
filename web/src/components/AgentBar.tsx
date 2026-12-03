@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AgentConfig, AgentStatus, Project, Role } from '../../../server/types.ts';
+import { ROLE_LABEL_TR, type AgentConfig, type AgentStatus, type Project, type Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { useStore } from '../store.ts';
 import { Modal, STATE_LABEL, StateDot } from './bits.tsx';
@@ -8,7 +8,7 @@ import { History, Mail, RefreshCw, Minimize2, Play, Power, RotateCw, Square, Squ
 
 /** Shown until the adapter list (which asks each CLI for its models) has loaded. */
 const FALLBACK_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode' };
-const ROLE_LABEL: Record<Role, string> = { manager: 'Yönetici', developer: 'Yazılımcı' };
+const ROLE_LABEL: Record<Role, string> = ROLE_LABEL_TR;
 
 export function AgentBar({ project, role, status }: { project: Project; role: Role; status: AgentStatus }) {
   const [editing, setEditing] = useState(false);

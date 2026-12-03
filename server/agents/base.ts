@@ -39,6 +39,8 @@ export interface AgentHost {
   onSubagent(ev: SubagentEvent): void;
   /** Last size the browser's terminal reported, so a (re)started TUI draws at the right width. */
   readonly termSize: { cols: number; rows: number } | null;
+  /** A tool call finished (for SelfDrive's own evidence trail). */
+  onToolDone(t: { name: string; detail: string; output: string; ok: boolean | null; files: string[] }): void;
   /** Subagents this agent started that have not finished yet. */
   runningSubagents(): number;
   /** Full-auto: approvals resolve themselves with their autoOption. */

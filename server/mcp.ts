@@ -10,7 +10,8 @@ const taskLine = (t: Task) => `#${t.id} [${t.status}] (${t.priority}) ${t.title}
 const statusEnum = z.enum(TASK_STATUSES as [TaskStatus, ...TaskStatus[]]);
 const priorityEnum = z.enum(['low', 'normal', 'high', 'urgent']);
 const other = (r: Role): Role => (r === 'manager' ? 'developer' : 'manager');
-const ROLE_NAME: Record<Role, string> = { manager: 'Manager', developer: 'Developer' };
+const ROLE_NAME: Record<Role, string> = { manager: 'Manager', developer: 'Developer', auditor: 'Auditor' };
+const ALL: Role[] = ['manager', 'developer', 'auditor'];
 
 interface Ctx {
   rt: ProjectRuntime;
@@ -40,19 +41,19 @@ export const TOOLS: ToolDef[] = [
   // ---------------- shared ----------------
   {
     name: 'selfdrive_guide',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'The SelfDrive operating manual (same as the selfdrive skill): roles, protocol, tools.',
     run: () => readSkill(),
   },
   {
     name: 'project_status',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'Live snapshot: both agents, the board, messages waiting for you, running subagents.',
     run: (_a, c) => c.rt.snapshot(c.role),
   },
   {
     name: 'kanban_list',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'List kanban tasks, optionally filtered by status.',
     input: { status: statusEnum.optional() },
     run: ({ status }, c) => {
@@ -62,7 +63,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'kanban_get',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'One task with its full description and comment thread.',
     input: { task_id: z.number().int() },
     run: ({ task_id }, c) => {
@@ -116,6 +117,13 @@ export const TOOLS: ToolDef[] = [
       if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest);
       let next = status as TaskStatus | undefined;
       if (c.role === 'developer' && next === 'done') next = 'review';
+      if (next === 'done' && t.status !== 'done') {
+        const blocker = c.rt.closeBlocker(task_id);
+        if (blocker)
+          throw new Error(
+            `#${task_id} cannot be marked done: ${blocker}. ${c.rt.settings.auditor ? 'The auditor verifies done reports; wait for its verdict.' : 'Verify it yourself and call verify_task.'}`,
+          );
+      }
       if (next && next !== t.status) c.rt.setTaskStatus(db.tasks.get(task_id)!, next, c.role);
       else c.rt.broadcastTasks();
       return `Updated ${taskLine(db.tasks.get(task_id)!)}`;
@@ -123,7 +131,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'kanban_comment',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'Add a comment to a task: decisions, findings, review notes. Both agents and the user see it.',
     input: { task_id: z.number().int(), text: z.string().min(1) },
     run: ({ task_id, text }, c) => {
@@ -135,7 +143,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'send_message',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: (r) =>
       `Message the ${r === 'manager' ? 'developer' : 'manager'}. kind: note (FYI; delivered into its running turn or with its next one), question (needs an answer), answer (reply to a question), request (asks it to do something now). ` +
       (r === 'manager' ? 'To hand over a kanban task use dispatch_task instead.' : 'For your end-of-task summary use report instead.'),
@@ -143,19 +151,25 @@ export const TOOLS: ToolDef[] = [
       text: z.string().min(1),
       kind: z.enum(['note', 'question', 'answer', 'request']).default('note'),
       task_id: z.number().int().optional(),
+      to: z.enum(['manager', 'developer', 'auditor']).optional().describe('default: your usual counterpart'),
     },
-    run: ({ text, kind, task_id }, c) => c.rt.sendMessage(c.role, other(c.role), kind, text, task_id ?? null),
+    run: ({ text, kind, task_id, to }, c) => {
+      const target = (to as Role | undefined) ?? other(c.role);
+      if (target === c.role) throw new Error('you cannot message yourself');
+      if (target === 'auditor' && !c.rt.settings.auditor) throw new Error('this project has no auditor');
+      return c.rt.sendMessage(c.role, target, kind, text, task_id ?? null);
+    },
   },
   {
     name: 'btw',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'Shortcut for send_message(kind="note"): a side note that does not start new work.',
     input: { message: z.string().min(1) },
     run: ({ message }, c) => c.rt.sendMessage(c.role, other(c.role), 'note', message, null),
   },
   {
     name: 'messages',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'Message history between the agents (and from the user/SelfDrive), newest last, with delivery status.',
     input: { limit: z.number().int().min(1).max(200).default(30), only_mine: z.boolean().default(false).describe('only messages to or from you') },
     run: ({ limit, only_mine }, c) => {
@@ -174,7 +188,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'subagents_list',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'Subagents spawned by either agent: who spawned them, type, task, status, last activity.',
     run: (_a, c) => {
       const list = db.subagents.list(c.projectId, 40);
@@ -189,7 +203,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'subagent_transcript',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description: 'What a subagent did: its prompt, tool calls and messages.',
     input: { subagent_id: z.string() },
     run: async ({ subagent_id }, c) => {
@@ -200,7 +214,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'request_user',
-    roles: ['manager', 'developer'],
+    roles: ALL,
     description:
       'Ask the user for help when you cannot go on: you are blocked by the environment, need a decision only the user can make, or are waiting on something nobody else will tell you about. ' +
       'It opens an alert in the user\'s UI. Write it in the language the user writes in. Give the reason (what stops you, with evidence), the need (exactly what you want the user to do or decide) and 2-4 concrete options. ' +
@@ -213,6 +227,25 @@ export const TOOLS: ToolDef[] = [
     run: ({ reason, need, options }, c) => {
       const a = c.rt.requestUser(c.role, reason, need, options ?? []);
       return `Alert #${a.id} is on the user's screen. Their answer will arrive as a message. Continue with independent work meanwhile, or end your turn if there is none.`;
+    },
+  },
+
+  {
+    name: 'verify_task',
+    roles: ['manager', 'auditor'],
+    description:
+      'Record your verification of a task after a "done" report. Never trust the report: check every claim yourself (diff, tests, running it). ' +
+      'verdict pass closes the task (if the definition-of-done checks passed too); fail sends it back. Give one criteria entry per acceptance criterion with what you saw.',
+    input: {
+      task_id: z.number().int(),
+      verdict: z.enum(['pass', 'fail']),
+      summary: z.string().min(1).describe('what you checked and what you found'),
+      criteria: z.array(z.object({ item: z.string(), ok: z.boolean(), note: z.string().optional() })).optional(),
+    },
+    run: ({ task_id, verdict, summary, criteria }, c) => {
+      if (c.role === 'manager' && c.rt.settings.auditor)
+        throw new Error('This project has an auditor: it verifies done reports. Wait for its verdict (or ask the user to switch the auditor off).');
+      return c.rt.verifyTask(c.role, task_id, verdict, summary, criteria ?? []);
     },
   },
 
@@ -343,7 +376,7 @@ export function toolsFor(role: Role): ToolInfo[] {
 }
 
 export const MCP_INSTRUCTIONS = (role: Role) =>
-  `SelfDrive coordinates you (${ROLE_NAME[role]}) with the ${ROLE_NAME[other(role)]} on one project and a shared kanban board. ` +
+  `SelfDrive coordinates you (${ROLE_NAME[role]}) with the other agents of this project on a shared kanban board. ` +
   'Messages from your teammate arrive as user turns starting with "[SelfDrive". Use these tools to read and change the board, ' +
   'message your teammate and follow subagents. Call selfdrive_guide for the full manual.';
 

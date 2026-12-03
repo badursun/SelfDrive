@@ -28,13 +28,13 @@ export function StatusBar({ online, project }: { online: boolean; project: Proje
         <>
           <span className="sb-sep" />
           <span>{project.name}</span>
-          {(['manager', 'developer'] as const).map((r) => {
+          {(['manager', 'developer', 'auditor'] as const).filter((r) => r !== 'auditor' || project.settings.auditor).map((r) => {
             const a = st.agents[r];
             const cfg = project.settings.agents[r];
             return (
               <span key={r} className="sb-agent">
                 <span className="sb-sep" />
-                <b>{r === 'manager' ? 'Yönetici' : 'Yazılımcı'}</b>
+                <b>{r === 'manager' ? 'Yönetici' : r === 'developer' ? 'Yazılımcı' : 'Denetçi'}</b>
                 <span className="sb-model">
                   {cfg.adapter === 'claude' ? 'Claude' : cfg.adapter === 'codex' ? 'Codex' : cfg.adapter} {cfg.model ?? 'varsayılan'}
                 </span>

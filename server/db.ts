@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './config.ts';
 import type {
+  Evidence,
   Attention,
   AgentMessage,
   GlobalSettings,
@@ -122,6 +123,16 @@ CREATE TABLE IF NOT EXISTS attention (
   created_at INTEGER NOT NULL,
   resolved_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS evidence (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  task_id INTEGER,
+  kind TEXT NOT NULL,
+  by TEXT NOT NULL,
+  data TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS evidence_task ON evidence(project_id, task_id, id);
 CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -142,8 +153,10 @@ function normalizeSettings(s: any): ProjectSettings {
     autopilot: s.autopilot ?? true,
     fullAuto: s.fullAuto ?? false,
     maxAutoWakes: s.maxAutoWakes ?? 30,
-    agents: s.agents,
-    instructions: { manager: '', developer: '', ...(s.instructions ?? {}) },
+    agents: { auditor: { adapter: 'codex', model: null, effort: null, permission: 'read-only' }, ...s.agents },
+    instructions: { manager: '', developer: '', auditor: '', ...(s.instructions ?? {}) },
+    auditor: s.auditor ?? false,
+    doneChecks: Array.isArray(s.doneChecks) ? s.doneChecks : [],
   };
 }
 
@@ -398,6 +411,35 @@ export const attention = {
   resolve(id: number, status: 'answered' | 'dismissed', answer: string | null): Attention | null {
     db.prepare('UPDATE attention SET status = ?, answer = ?, resolved_at = ? WHERE id = ?').run(status, answer, Date.now(), id);
     return this.get(id);
+  },
+};
+
+const toEvidence = (r: Row): Evidence => ({
+  id: r.id,
+  projectId: r.project_id,
+  taskId: r.task_id ?? null,
+  kind: r.kind,
+  by: r.by,
+  data: JSON.parse(r.data),
+  ts: r.ts,
+});
+
+export const evidence = {
+  add(projectId: string, e: { taskId: number | null; kind: Evidence['kind']; by: string; data: unknown }): Evidence {
+    const res = db
+      .prepare('INSERT INTO evidence (project_id, task_id, kind, by, data, ts) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(projectId, e.taskId, e.kind, e.by, JSON.stringify(e.data), Date.now());
+    return toEvidence(db.prepare('SELECT * FROM evidence WHERE id = ?').get(Number(res.lastInsertRowid)) as Row);
+  },
+  forTask(projectId: string, taskId: number): Evidence[] {
+    return (db.prepare('SELECT * FROM evidence WHERE project_id = ? AND task_id = ? ORDER BY id').all(projectId, taskId) as Row[]).map(toEvidence);
+  },
+  list(projectId: string, limit = 300): Evidence[] {
+    return (db.prepare('SELECT * FROM evidence WHERE project_id = ? ORDER BY id DESC LIMIT ?').all(projectId, limit) as Row[]).map(toEvidence).reverse();
+  },
+  latest(projectId: string, taskId: number, kind: Evidence['kind']): Evidence | null {
+    const r = db.prepare('SELECT * FROM evidence WHERE project_id = ? AND task_id = ? AND kind = ? ORDER BY id DESC LIMIT 1').get(projectId, taskId, kind) as Row | undefined;
+    return r ? toEvidence(r) : null;
   },
 };
 

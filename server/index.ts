@@ -133,11 +133,14 @@ function defaultSettings(): ProjectSettings {
     autopilot: true,
     fullAuto: false,
     maxAutoWakes: 30,
-    instructions: { manager: '', developer: '' },
+    instructions: { manager: '', developer: '', auditor: '' },
     agents: {
       manager: { adapter: 'codex', model: null, effort: null, permission: 'read-only' },
       developer: { adapter: 'claude', model: null, effort: null, permission: 'acceptEdits' },
+      auditor: { adapter: 'codex', model: null, effort: null, permission: 'read-only' },
     },
+    auditor: false,
+    doneChecks: [],
   };
 }
 
@@ -210,6 +213,8 @@ api.get(
       triggers: db.triggers.list(rt.project.id),
       messages: db.messages.list(rt.project.id),
       subagents: db.subagents.list(rt.project.id),
+      evidence: db.evidence.list(rt.project.id),
+      verifying: rt.verifyingList(),
       attention: db.attention.open(rt.project.id),
       runtime: rt.runtimeInfo(),
     };
@@ -409,6 +414,7 @@ api.patch(
     const { status, ...rest } = req.body ?? {};
     if (status && !TASK_STATUSES.includes(status)) throw new Error('bad status');
     db.tasks.update(t.id, rest);
+    if (status === 'done' && t.status !== 'done') rt.userOverrideDone(t.id);
     if (status && status !== t.status) rt.setTaskStatus(db.tasks.get(t.id)!, status, 'user');
     else rt.broadcastTasks();
     return db.tasks.get(t.id);

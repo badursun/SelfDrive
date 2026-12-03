@@ -1,0 +1,45 @@
+import { ScanSearch } from 'lucide-react';
+import type { AgentStatus, ChatItem, Project } from '../../../server/types.ts';
+import { api } from '../api.ts';
+import { AgentBar } from './AgentBar.tsx';
+import { Approvals } from './Approvals.tsx';
+import { ChatPanel } from './ManagerChat.tsx';
+import { useAlert } from './ui.tsx';
+
+/** The independent auditor: off by default; one switch turns it on. */
+export function AuditorPanel({ project, status, items }: { project: Project; status: AgentStatus; items: ChatItem[] }) {
+  const alert = useAlert();
+  if (!project.settings.auditor)
+    return (
+      <div className="side-panel">
+        <div className="sp-head">
+          <ScanSearch />
+          <b>Denetçi</b>
+        </div>
+        <div className="sp-intro">
+          <p>
+            Denetçi, yazılımcının "bitti" dediği her işi <b>bağımsız olarak</b> kontrol eden üçüncü bir ajandır. Raporu körü körüne kabul etmez: diff'i
+            okur, testleri kendisi çalıştırır, her kabul kriterini tek tek işaretler. O onaylamadan görev kapanmaz; reddederse bulgularıyla yöneticiye döner.
+          </p>
+          <p className="muted small">Kod değiştirmez, yalnızca okur ve kontrol eder. Farklı bir model seçmek kör noktaları azaltır.</p>
+          <button
+            className="primary"
+            onClick={() =>
+              api('PATCH', `/projects/${project.id}`, { settings: { ...project.settings, auditor: true } }).catch((e) => alert('Açılamadı', e.message))
+            }
+          >
+            Denetçiyi ekle
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="side-panel">
+      <section className="pane">
+        <AgentBar project={project} role="auditor" status={status} />
+        <Approvals projectId={project.id} status={status} />
+        <ChatPanel project={project} role="auditor" items={items} status={status} />
+      </section>
+    </div>
+  );
+}

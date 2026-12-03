@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { SubagentEvent } from '../agents/base.ts';
 import type { ChatItem, Role } from '../types.ts';
 import { chatItem } from '../agents/base.ts';
+import { exitFromOutput } from '../verify.ts';
 
 const SESSIONS = join(homedir(), '.codex', 'sessions');
 
@@ -25,6 +26,7 @@ export class CodexRolloutWatcher {
   private seen = new Set<string>();
   private tracked = new Map<string, Tracked>();
   private subIds = new Set<string>();
+  private calls = new Map<string, { name: string; detail: string }>();
   private mainId: string | null;
   private timer: NodeJS.Timeout | null = null;
 
@@ -36,6 +38,7 @@ export class CodexRolloutWatcher {
       onMain: (id: string) => void;
       onContext: (used: number, window: number | null) => void;
       onSubagent: (ev: SubagentEvent) => void;
+      onToolDone?: (t: { name: string; detail: string; output: string; ok: boolean | null; files: string[] }) => void;
     },
   ) {
     this.mainId = opts.knownId;
@@ -148,6 +151,19 @@ export class CodexRolloutWatcher {
   private onEntry(t: Tracked, e: any) {
     const p = e.payload ?? {};
     if (t.kind === 'main') {
+      if (e.type === 'response_item' && (p.type === 'function_call' || p.type === 'custom_tool_call')) {
+        let detail = String(p.arguments ?? p.input ?? '');
+        try {
+          const a = JSON.parse(detail);
+          detail = Array.isArray(a.command) ? a.command.join(' ') : (a.cmd ?? a.command ?? detail);
+        } catch {}
+        this.calls.set(p.call_id, { name: /shell|exec/.test(p.name ?? '') ? 'shell' : (p.name ?? 'tool'), detail: String(detail).slice(0, 500) });
+      } else if (e.type === 'response_item' && (p.type === 'function_call_output' || p.type === 'custom_tool_call_output')) {
+        const c = this.calls.get(p.call_id);
+        this.calls.delete(p.call_id);
+        const out = typeof p.output === 'string' ? p.output : JSON.stringify(p.output ?? '');
+        if (c) this.opts.onToolDone?.({ name: c.name, detail: c.detail, output: out.slice(-3000), ok: exitFromOutput(out), files: [] });
+      }
       if (e.type === 'event_msg' && p.type === 'token_count' && p.info) {
         const used = p.info.last_token_usage?.input_tokens ?? 0;
         this.opts.onContext(used, p.info.model_context_window ?? null);

@@ -12,8 +12,9 @@ export default defineConfig({
     port: 5317,
     strictPort: true,
     proxy: {
-      '/api': daemon,
-      '/ws': { target: daemon.replace('http', 'ws'), ws: true },
+      // Keep the browser's Host header: the daemon's same-origin check compares it with Origin.
+      '/api': { target: daemon, changeOrigin: false },
+      '/ws': { target: daemon.replace('http', 'ws'), ws: true, changeOrigin: false },
     },
   },
   build: { outDir: 'dist', emptyOutDir: true },

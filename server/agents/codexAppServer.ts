@@ -178,6 +178,14 @@ export class CodexAppServerAgent extends AgentRuntime {
       }
       case 'commandExecution':
         this.setTool(done ? null : { name: 'shell', detail: String(item.command ?? '').slice(0, 200), since: Date.now() });
+        if (done)
+          this.host.onToolDone({
+            name: 'shell',
+            detail: String(item.command ?? ''),
+            output: String(item.aggregatedOutput ?? '').slice(-3000),
+            ok: typeof item.exitCode === 'number' ? item.exitCode === 0 : null,
+            files: [],
+          });
         this.host.onChat(
           chatItem(role, 'command', done ? (item.aggregatedOutput ?? '').slice(-4000) : '', {
             id: item.id,
@@ -187,6 +195,7 @@ export class CodexAppServerAgent extends AgentRuntime {
         );
         break;
       case 'fileChange':
+        if (done) this.host.onToolDone({ name: 'edit', detail: 'file changes', output: '', ok: true, files: (item.changes ?? []).map((c: any) => c.path) });
         this.host.onChat(
           chatItem(role, 'file', (item.changes ?? []).map((c: any) => `${c.kind?.type ?? c.kind ?? 'edit'} ${c.path}`).join('\n'), {
             id: item.id,

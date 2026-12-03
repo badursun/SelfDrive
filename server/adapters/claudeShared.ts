@@ -98,6 +98,24 @@ const short = (v: unknown, n = 1500) => {
   return s.length > n ? s.slice(0, n) + ' …' : s;
 };
 
+/** A Claude tool call as an evidence entry: command/file, output tail, success when we can tell. */
+function claudeToolEntry(p: any) {
+  const name: string = p?.tool_name ?? 'tool';
+  const input = p?.tool_input ?? {};
+  const r = p?.tool_response;
+  let output = '';
+  let ok: boolean | null = null;
+  if (r && typeof r === 'object') {
+    output = [r.stdout, r.stderr].filter(Boolean).join('\n') || (typeof r.content === 'string' ? r.content : '');
+    if (r.interrupted) ok = false;
+    if (typeof r.exitCode === 'number') ok = r.exitCode === 0;
+    else if (typeof r.returnCode === 'number') ok = r.returnCode === 0;
+    else if (/^(Error|error:)|command not found|exit code [1-9]|Exit code [1-9]/m.test(output)) ok = false;
+  } else if (typeof r === 'string') output = r;
+  const files = [input.file_path, input.notebook_path].filter((x): x is string => typeof x === 'string');
+  return { name: name === 'Bash' ? 'bash' : name, detail: toolDetail(name, input), output: output.slice(-3000), ok, files };
+}
+
 /** A one-line summary of a tool call's input: the command, the file, the pattern… */
 function toolDetail(name: string | undefined, input: any): string {
   if (!input || typeof input !== 'object') return '';
@@ -152,7 +170,10 @@ export function handleClaudeSharedHook(agent: AgentRuntime, host: AgentHost, eve
       }
       return null;
     case 'PostToolUse':
-      if (!p?.agent_id && agent.tool) agent.setTool(null);
+      if (!p?.agent_id) {
+        if (agent.tool) agent.setTool(null);
+        host.onToolDone(claudeToolEntry(p));
+      }
       if (p?.agent_id) host.onSubagent({ kind: 'tool', agentId: p.agent_id, tool: p.tool_name ?? 'tool' });
       return null;
     case 'SubagentStart':

@@ -7,8 +7,9 @@ import { BASE_URL } from './config.ts';
 import * as db from './db.ts';
 import { chatItem, type AgentHost, type AgentRuntime, type SubagentEvent, type TurnEnd } from './agents/base.ts';
 import { getAdapter, resolveBin } from './adapters/registry.ts';
-import { developerPrompt, managerPrompt } from './prompts.ts';
+import { auditorPrompt, developerPrompt, managerPrompt } from './prompts.ts';
 import { parseCodexRollout } from './adapters/codexRollout.ts';
+import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolEntry } from './verify.ts';
 import {
   ROLE_VIEW,
   ROLES,
@@ -37,8 +38,10 @@ const ago = (ts: number) => {
   const s = Math.round((Date.now() - ts) / 1000);
   return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
 };
-const NAME: Record<Party, string> = { manager: 'Manager', developer: 'Developer', user: 'User', system: 'SelfDrive' };
+const NAME: Record<Party, string> = { manager: 'Manager', developer: 'Developer', auditor: 'Auditor', user: 'User', system: 'SelfDrive' };
+/** Default counterpart: manager <-> developer; the auditor reports to the manager. */
 const other = (r: Role): Role => (r === 'manager' ? 'developer' : 'manager');
+const ZERO = <T,>(v: T): Record<Role, T> => ({ manager: v, developer: v, auditor: v });
 
 /** How a message looks inside the recipient's context. */
 function render(m: AgentMessage): string {
@@ -57,11 +60,11 @@ export class ProjectRuntime {
   /** Automatic "board has work" wake-ups in a row that changed nothing. */
   private driveStreak = 0;
   private devTurn = { source: 'selfdrive' as 'selfdrive' | 'direct', reported: false, asked: false, startedAt: 0 };
-  private lastActivity: Record<Role, number> = { manager: 0, developer: 0 };
+  private lastActivity: Record<Role, number> = ZERO(0);
   /** Who sent what we last put into the developer: the user's own messages do not wake the manager. */
   private lastDevSender: Party = 'system';
-  private pumping: Record<Role, boolean> = { manager: false, developer: false };
-  private pumpAgain: Record<Role, boolean> = { manager: false, developer: false };
+  private pumping: Record<Role, boolean> = ZERO(false);
+  private pumpAgain: Record<Role, boolean> = ZERO(false);
   /** Claude announces a spawn (PreToolUse) before the subagent id exists (SubagentStart). */
   termSize: Partial<Record<Role, { cols: number; rows: number }>> = {};
   /** The manager handed work over (or asked the user) during its current turn. */
@@ -69,14 +72,18 @@ export class ProjectRuntime {
   /** The manager's current turn was started by the user typing: they are present, no stall alert needed. */
   private managerTurnByUser = false;
   /** Last thing each agent said at the end of a turn: shows why it stopped. */
-  private lastWords: Record<Role, string | null> = { manager: null, developer: null };
+  private lastWords: Record<Role, string | null> = ZERO<string | null>(null);
   /** Task the developer was last handed. */
   private currentTask: number | null = null;
   /** Developer question the manager has not answered yet. */
   private pendingQuestion: string | null = null;
   /** Roles whose settings changed mid-turn; restarted (same session) as soon as they are idle. */
-  private pendingRestart: Record<Role, boolean> = { manager: false, developer: false };
-  private spawnQueue: Record<Role, { description: string; prompt: string; agentType: string }[]> = { manager: [], developer: [] };
+  private pendingRestart: Record<Role, boolean> = ZERO(false);
+  private spawnQueue: Record<Role, { description: string; prompt: string; agentType: string }[]> = { manager: [], developer: [], auditor: [] };
+  /** Tool calls per agent (most recent last), for the evidence trail. */
+  private toolLog: Record<Role, ToolEntry[]> = { manager: [], developer: [], auditor: [] };
+  /** Task -> verification step in progress (observing, running checks, auditing). */
+  private verifying = new Map<number, string>();
 
   constructor(public project: Project) {
     for (const role of ROLES) {
@@ -140,12 +147,23 @@ export class ProjectRuntime {
       },
       onEvent: (type, text) => this.event(type, text),
       onSubagent: (ev) => this.onSubagent(role, ev),
+      onToolDone: (t) => {
+        const log = this.toolLog[role];
+        log.push({ ...t, ts: Date.now() });
+        if (log.length > 800) log.splice(0, log.length - 800);
+      },
       runningSubagents: () => db.subagents.list(rt.project.id, 100).filter((s) => s.role === role && s.status === 'running').length,
     };
   }
 
   systemPrompt(role: Role) {
+    if (role === 'auditor') return auditorPrompt(this.project, this.settings);
     return role === 'manager' ? managerPrompt(this.project, this.settings) : developerPrompt(this.project, this.settings);
+  }
+
+  /** The agents this project uses: the auditor only when switched on. */
+  activeRoles(): Role[] {
+    return ROLES.filter((r) => r !== 'auditor' || this.settings.auditor);
   }
 
   mcpUrl(role: Role) {
@@ -197,7 +215,7 @@ export class ProjectRuntime {
     this.setRunning(true);
     this.autoWakes = 0;
     this.driveStreak = 0;
-    for (const role of ROLES) {
+    for (const role of this.activeRoles()) {
       try {
         await this.startAgent(role);
       } catch (err: any) {
@@ -230,6 +248,9 @@ export class ProjectRuntime {
       this.scheduleDrive();
     }
     if (!prev.fullAuto && next.fullAuto) for (const r of ROLES) this.agents[r]?.autoResolveAll();
+    if (prev.auditor && !next.auditor) await this.stopAgent('auditor');
+    if (!prev.auditor && next.auditor && this.project.running)
+      await this.startAgent('auditor').catch((e) => this.event('error', `auditor: ${e.message}`));
     for (const role of ROLES) {
       const changed =
         JSON.stringify(prev.agents[role]) !== JSON.stringify(next.agents[role]) ||
@@ -316,7 +337,7 @@ export class ProjectRuntime {
     }
     let batch: AgentMessage[] = [];
     if (agent.state === 'idle') {
-      const worthATurn = pending.some((m) => m.wake && (m.sender === 'user' || role === 'developer' || this.settings.autopilot));
+      const worthATurn = pending.some((m) => m.wake && (m.sender === 'user' || role !== 'manager' || this.settings.autopilot));
       if (!worthATurn) return;
       if (role === 'manager' && !fromUser) {
         const max = this.settings.maxAutoWakes;
@@ -468,7 +489,7 @@ export class ProjectRuntime {
     const m = this.agents.manager;
     const d = this.agents.developer;
     const idle = (a?: AgentRuntime) => !a || a.state === 'idle';
-    if (!idle(m) || !idle(d)) return this.scheduleDrive();
+    if (!idle(m) || !idle(d) || !idle(this.agents.auditor) || this.verifying.size) return this.scheduleDrive();
     if (db.messages.pending(this.project.id, 'manager').some((x) => x.wake) || db.messages.pending(this.project.id, 'developer').length) return;
     const open = db.tasks.list(this.project.id).filter((t) => ['todo', 'in_progress', 'review'].includes(t.status));
     if (!open.length) return;
@@ -528,7 +549,10 @@ export class ProjectRuntime {
       instructions = `Task #${t.id}: ${t.title}\n\n${instructions}\n\nWhen finished, call the selfdrive report tool with task_id=${t.id}.`;
     }
     this.driveStreak = 0;
-    if (taskId != null) this.currentTask = taskId;
+    if (taskId != null) {
+      this.currentTask = taskId;
+      void this.takeCheckpoint(taskId);
+    }
     if (by === 'manager') this.managerMoved = true;
     this.event('dispatch', `${by} → developer${taskId != null ? ` (task #${taskId})` : ''}: ${clip(instructions, 160)}`);
     const msg = this.post({ sender: by, recipient: 'developer', kind: 'task', text: instructions, taskId });
@@ -554,6 +578,141 @@ export class ProjectRuntime {
     // The developer's turn end wakes the manager, so it sees the final state; the report itself rides along.
     const devIdle = this.agents.developer?.state === 'idle';
     this.post({ sender: 'developer', recipient: 'manager', kind: 'report', taskId, wake: devIdle, steer: true, text: `Report${label}: ${status.toUpperCase()}\n${summary}` });
+    if (taskId != null && status === 'done') void this.verifyPipeline(taskId, summary);
+  }
+
+  // ======================= verification =======================
+
+  private async takeCheckpoint(taskId: number) {
+    const cp = await checkpoint(this.project.path);
+    this.toolLog.developer.length = 0; // the evidence trail starts with this task
+    this.addEvidence(taskId, 'checkpoint', 'system', cp);
+  }
+
+  private addEvidence(taskId: number | null, kind: Parameters<typeof db.evidence.add>[1]['kind'], by: string, data: unknown) {
+    const e = db.evidence.add(this.project.id, { taskId, kind, by, data });
+    bus.send({ type: 'evidence', projectId: this.project.id, evidence: e });
+    return e;
+  }
+
+  private setVerifying(taskId: number, step: string | null) {
+    if (step) this.verifying.set(taskId, step);
+    else this.verifying.delete(taskId);
+    bus.send({ type: 'verifying', projectId: this.project.id, taskId, step });
+    for (const r of ROLES) this.broadcastStatus(r);
+  }
+
+  /**
+   * A "done" report is a claim. SelfDrive records what really happened, runs the project's own checks,
+   * then hands everything to the auditor (or the manager) who must verify before the task can close.
+   */
+  private async verifyPipeline(taskId: number, claim: string) {
+    const t = db.tasks.get(taskId);
+    if (!t) return;
+    try {
+      this.setVerifying(taskId, 'gözlem çıkarılıyor');
+      const cp = (db.evidence.latest(this.project.id, taskId, 'checkpoint')?.data ?? null) as Checkpoint | null;
+      const since = cp?.ts ?? 0;
+      const obs = await observe(this.project.path, cp, this.toolLog.developer.filter((x) => x.ts >= since), claim);
+      this.addEvidence(taskId, 'observation', 'system', obs);
+      this.event('verify', `#${taskId}: SelfDrive observation — ${obs.files.length} file(s), ${obs.commands.length} command(s), ${obs.flags.filter((f) => f.level === 'warn').length} warning(s)`);
+
+      let checksText = '';
+      const cmds = this.settings.doneChecks.filter((c) => c.trim());
+      if (cmds.length) {
+        const results = await runChecks(this.project.path, cmds, (i) => this.setVerifying(taskId, `bitti kontrolü ${i + 1}/${cmds.length}: ${clip(cmds[i], 40)}`));
+        this.addEvidence(taskId, 'checks', 'system', results);
+        this.event('verify', `#${taskId}: done checks ${results.filter((r) => r.ok).length}/${results.length} passed`);
+        checksText = results.map((r) => `- ${r.ok ? 'PASS' : 'FAIL'} \`${r.cmd}\` (exit ${r.code ?? '?'}, ${Math.round(r.ms / 1000)}s)${r.ok ? '' : `\n  ${clip(r.output.slice(-800), 800).replace(/\n/g, '\n  ')}`}`).join('\n');
+      }
+
+      const criteria = criteriaOf(t.description);
+      const obsText = [
+        obs.git ? `Commits during the task: ${obs.commits.length ? obs.commits.join('; ') : 'none'}` : 'Not a git repository.',
+        obs.git ? `Changed files (${obs.files.length}): ${obs.files.slice(0, 40).map((f) => `${f.status} ${f.path}`).join(', ') || 'none'}` : '',
+        `Shell commands the developer ran (${obs.commands.length}): ${obs.commands.slice(-25).map((c) => `${c.ok === false ? '[FAILED] ' : ''}${clip(c.cmd, 120)}`).join(' | ') || 'none'}`,
+        ...obs.flags.map((f) => `${f.level === 'warn' ? 'WARNING' : 'Note'}: ${f.text}`),
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const brief =
+        `Task #${t.id}: ${t.title}\n\n` +
+        (criteria.length ? `Acceptance criteria:\n${criteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\n` : `No checklist criteria; judge against the task description:\n${clip(t.description, 2000)}\n\n`) +
+        `The developer's report (UNVERIFIED CLAIMS — check each one yourself):\n${clip(claim, 4000)}\n\n` +
+        `What SelfDrive observed (facts):\n${obsText}` +
+        (checksText ? `\n\nDefinition-of-done checks SelfDrive ran itself:\n${checksText}` : '');
+
+      this.setVerifying(taskId, this.settings.auditor ? 'denetçi inceliyor' : 'yönetici doğrulamalı');
+      if (this.settings.auditor) {
+        this.post({
+          sender: 'system',
+          recipient: 'auditor',
+          kind: 'request',
+          taskId,
+          text: `Audit request.\n\n${brief}\n\nVerify independently (read the diff, run the tests, try the feature). Then call verify_task with pass or fail, one entry per criterion, and the evidence you saw.`,
+        });
+        this.post({ sender: 'system', recipient: 'manager', kind: 'note', wake: false, steer: true, taskId, text: `#${taskId} was sent to the auditor with SelfDrive's observation. Wait for its verdict before closing the task.` });
+      } else {
+        this.post({
+          sender: 'system',
+          recipient: 'manager',
+          kind: 'system',
+          taskId,
+          text: `Verification needed before #${taskId} can close. Do not trust the report: check it yourself, then call verify_task.\n\n${brief}`,
+        });
+      }
+    } catch (err: any) {
+      this.event('error', `verification of #${taskId} failed: ${err.message}`);
+      this.setVerifying(taskId, null);
+    }
+  }
+
+  verifyingList() {
+    return [...this.verifying].map(([taskId, step]) => ({ taskId, step }));
+  }
+
+  /** Whether a task may be marked done: a passing verdict after its latest report, and passing done-checks. */
+  closeBlocker(taskId: number): string | null {
+    const verdict = db.evidence.latest(this.project.id, taskId, 'verdict');
+    const obs = db.evidence.latest(this.project.id, taskId, 'observation');
+    if (!verdict) return 'no verification yet: call verify_task first (with the evidence you checked)';
+    if (obs && verdict.id < obs.id) return 'the latest report has not been verified yet: call verify_task';
+    if ((verdict.data as any).verdict !== 'pass') return 'the latest verification failed';
+    const checks = db.evidence.latest(this.project.id, taskId, 'checks');
+    if (checks && obs && checks.id > obs.id && (checks.data as any[]).some((r) => !r.ok)) return 'definition-of-done checks failed';
+    return null;
+  }
+
+  verifyTask(by: Role, taskId: number, verdict: 'pass' | 'fail', summary: string, criteria: { item: string; ok: boolean; note?: string }[]) {
+    const t = db.tasks.get(taskId);
+    if (!t || t.projectId !== this.project.id) throw new Error(`task #${taskId} not found`);
+    this.addEvidence(taskId, 'verdict', by, { verdict, summary, criteria });
+    this.setVerifying(taskId, null);
+    this.event('verify', `#${taskId} ${verdict === 'pass' ? 'verified' : 'REJECTED'} by ${by}`);
+    db.tasks.comment(taskId, by, `Verification ${verdict.toUpperCase()}: ${summary}${criteria.length ? `\n${criteria.map((c) => `- [${c.ok ? 'x' : ' '}] ${c.item}${c.note ? ` — ${c.note}` : ''}`).join('\n')}` : ''}`);
+    const blocker = verdict === 'pass' ? this.closeBlocker(taskId) : 'failed';
+    if (verdict === 'pass' && !blocker) {
+      if (t.status !== 'done') this.setTaskStatus(t, 'done', by);
+    } else if (t.status === 'review') this.setTaskStatus(t, 'in_progress', by);
+    this.broadcastTasks();
+    if (by === 'auditor')
+      this.post({
+        sender: 'auditor',
+        recipient: 'manager',
+        kind: 'report',
+        taskId,
+        text:
+          verdict === 'pass'
+            ? `Audit PASSED for #${taskId} "${t.title}"${blocker ? ` (but it cannot close yet: ${blocker})` : ' — task moved to done'}.\n${summary}`
+            : `Audit FAILED for #${taskId} "${t.title}". Send it back to the developer with these findings:\n${summary}${criteria.filter((c) => !c.ok).length ? `\nFailing criteria:\n${criteria.filter((c) => !c.ok).map((c) => `- ${c.item}${c.note ? `: ${c.note}` : ''}`).join('\n')}` : ''}`,
+      });
+    return verdict === 'pass' ? (blocker ? `Recorded, but #${taskId} cannot close yet: ${blocker}.` : `Recorded. #${taskId} is done.`) : `Recorded. #${taskId} goes back to in_progress; the manager will re-dispatch it.`;
+  }
+
+  /** The user dragged a task to done in the UI: allowed, but written down as unverified. */
+  userOverrideDone(taskId: number) {
+    const blocker = this.closeBlocker(taskId);
+    if (blocker) this.addEvidence(taskId, 'override', 'user', { reason: blocker });
   }
 
   sendMessage(from: Role, to: Role, kind: 'note' | 'question' | 'answer' | 'request', text: string, taskId: number | null) {
@@ -628,7 +787,7 @@ export class ProjectRuntime {
    * If it ends a turn without dispatching or asking the user, SelfDrive raises the alert for it.
    */
   private checkManagerStall(lastMessage: string | null) {
-    if (this.managerMoved || this.managerTurnByUser || !this.settings.autopilot) return;
+    if (this.managerMoved || this.managerTurnByUser || !this.settings.autopilot || this.verifying.size) return;
     const dev = this.agents.developer;
     if (dev && dev.state !== 'idle') return; // developer still working: the manager is rightly waiting for its report
     if (db.messages.pending(this.project.id, 'developer').length || db.messages.pending(this.project.id, 'manager').some((m) => m.wake)) return;
@@ -795,6 +954,8 @@ export class ProjectRuntime {
     const approval = [...a.approvals.values()][0];
     if (approval) return `onayını bekliyor: ${approval.title}`;
     const ask = db.attention.open(this.project.id).find((x) => x.role === role);
+    if (role === 'manager' && this.verifying.size && a.state === 'idle')
+      return `doğrulama sürüyor: ${[...this.verifying].map(([id, step]) => `#${id} ${step}`).join(', ')}`;
     if (ask && a.state !== 'working') return `seni bekliyor: ${clip(ask.need, 140)}`;
     if (this.pendingRestart[role] && a.state !== 'idle') return 'çalışıyor; tur bitince yeni ayarlarla yeniden başlayacak';
     if (a.state === 'starting') return 'açılıyor…';

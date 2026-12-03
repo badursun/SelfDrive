@@ -1,12 +1,13 @@
 // Shared types between the daemon and the web UI. Keep this file dependency-free.
 
 /** Role an agent plays in a project. Kept as a string union so new roles can be added later. */
-export type Role = 'manager' | 'developer';
-export const ROLES: Role[] = ['manager', 'developer'];
+export type Role = 'manager' | 'developer' | 'auditor';
+export const ROLES: Role[] = ['manager', 'developer', 'auditor'];
+export const ROLE_LABEL_TR: Record<Role, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi' };
 
 /** How the UI shows an agent: a chat transcript or a live terminal. */
 export type View = 'chat' | 'terminal';
-export const ROLE_VIEW: Record<Role, View> = { manager: 'chat', developer: 'terminal' };
+export const ROLE_VIEW: Record<Role, View> = { manager: 'chat', developer: 'terminal', auditor: 'chat' };
 
 export type AgentState = 'stopped' | 'starting' | 'idle' | 'working' | 'waiting' | 'error';
 
@@ -34,6 +35,48 @@ export interface ProjectSettings {
   agents: Record<Role, AgentConfig>;
   /** Extra standing instructions per role, appended to the system prompt. */
   instructions: Record<Role, string>;
+  /** Independent auditor agent: verifies every "done" report before the task may close. */
+  auditor: boolean;
+  /** "Definition of done": shell commands SelfDrive itself runs after a done report (one per line in the UI). */
+  doneChecks: string[];
+}
+
+/** One entry in a task's verification history. */
+export interface Evidence {
+  id: number;
+  projectId: string;
+  taskId: number | null;
+  kind: 'checkpoint' | 'observation' | 'checks' | 'verdict' | 'override';
+  /** Who produced it: system (SelfDrive), manager, auditor, user. */
+  by: string;
+  data: any;
+  ts: number;
+}
+
+/** What SelfDrive saw while the developer worked on a task, set against what its report claims. */
+export interface Observation {
+  headBefore: string | null;
+  headAfter: string | null;
+  commits: string[];
+  files: { path: string; status: string }[];
+  commands: { cmd: string; ok: boolean | null; output: string }[];
+  flags: { level: 'warn' | 'info'; text: string }[];
+  claim: string;
+  git: boolean;
+}
+
+export interface CheckResult {
+  cmd: string;
+  code: number | null;
+  ok: boolean;
+  output: string;
+  ms: number;
+}
+
+export interface Verdict {
+  verdict: 'pass' | 'fail';
+  summary: string;
+  criteria: { item: string; ok: boolean; note?: string }[];
 }
 
 export interface Project {
@@ -317,7 +360,9 @@ export type ServerMessage =
   | { type: 'subagent'; projectId: string; subagent: Subagent }
   | { type: 'global'; settings: GlobalSettings; caffeinated: boolean }
   | { type: 'attention'; projectId: string; attention: Attention }
-  | { type: 'processes'; projectId: string; agents: AgentProcesses[] };
+  | { type: 'processes'; projectId: string; agents: AgentProcesses[] }
+  | { type: 'evidence'; projectId: string; evidence: Evidence }
+  | { type: 'verifying'; projectId: string; taskId: number; step: string | null };
 
 /** Browser -> server WebSocket messages. */
 export type ClientMessage =

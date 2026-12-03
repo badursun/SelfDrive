@@ -4,7 +4,7 @@ import type { AgentProcesses, AgentStatus, ProcInfo, Role } from '../../../serve
 import { api } from '../api.ts';
 import { useAlert, useConfirm } from './ui.tsx';
 
-const ROLE: Record<Role, string> = { manager: 'Yönetici', developer: 'Yazılımcı' };
+const ROLE: Record<Role, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi' };
 const KIND: Record<ProcInfo['kind'], { label: string; icon: typeof Bot }> = {
   shell: { label: 'shell', icon: SquareTerminal },
   server: { label: 'sunucu', icon: Server },
@@ -62,7 +62,7 @@ export function Processes({ projectId, data, agents }: { projectId: string; data
           <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} /> sistem süreçlerini de göster (hook, caffeinate…)
         </label>
       </div>
-      {(['manager', 'developer'] as Role[]).map((role) => {
+      {(['manager', 'developer', 'auditor'] as Role[]).filter((r) => r !== 'auditor' || list.some((x) => x.role === 'auditor' && x.rootPid)).map((role) => {
         const a = list.find((x) => x.role === role);
         const st = agents[role];
         const procs = (a?.processes ?? []).filter((p) => showSystem || p.kind !== 'system');

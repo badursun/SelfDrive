@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AgentStatus, ChatItem, Project } from '../../../server/types.ts';
+import { ROLE_LABEL_TR, type AgentStatus, type ChatItem, type Project, type Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Markdown, timeOf } from './bits.tsx';
 import { useAlert } from './ui.tsx';
@@ -201,13 +201,19 @@ export function Composer({
 }
 
 export function ManagerChat({ project, items, status }: { project: Project; items: ChatItem[]; status: AgentStatus }) {
+  return <ChatPanel project={project} role="manager" items={items} status={status} />;
+}
+
+/** Chat transcript + prompt box for any chat-view agent (manager, auditor). */
+export function ChatPanel({ project, role, items, status }: { project: Project; role: Role; items: ChatItem[]; status: AgentStatus }) {
+  const name = ROLE_LABEL_TR[role];
   return (
     <div className="chat">
       <ChatList items={items} />
       <Composer
-        placeholder="Yöneticiye yaz…"
-        hint={status.state === 'working' ? 'Yönetici çalışıyor — mesajın çalışan tura eklenir' : undefined}
-        onSend={(text) => api('POST', `/projects/${project.id}/agents/manager/message`, { text })}
+        placeholder={`${name}e yaz…`.replace('ie yaz', 'iye yaz')}
+        hint={status.state === 'working' ? `${name} çalışıyor — mesajın çalışan tura eklenir` : undefined}
+        onSend={(text) => api('POST', `/projects/${project.id}/agents/${role}/message`, { text })}
       />
     </div>
   );

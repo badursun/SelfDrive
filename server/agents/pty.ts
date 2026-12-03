@@ -115,6 +115,7 @@ export class PtyAgent extends AgentRuntime {
         onMain: (id) => this.host.saveSession(id, true),
         onContext: (used, window) => this.setContext(used, window),
         onSubagent: (ev) => this.host.onSubagent(ev),
+        onToolDone: (t) => this.host.onToolDone(t),
       });
       this.watcher.start();
     }

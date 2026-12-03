@@ -3,7 +3,7 @@ import type { AgentMessage, Party } from '../../../server/types.ts';
 import { Markdown, timeOf } from './bits.tsx';
 import { ArrowRight } from 'lucide-react';
 
-const WHO: Record<Party, string> = { manager: 'Yönetici', developer: 'Yazılımcı', user: 'Sen', system: 'SelfDrive' };
+const WHO: Record<Party, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi', user: 'Sen', system: 'SelfDrive' };
 const KIND: Record<string, string> = {
   task: 'görev',
   request: 'istek',

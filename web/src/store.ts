@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type {
+  Evidence,
   AgentProcesses,
   Attention,
   AgentMessage,
@@ -27,6 +28,8 @@ export interface ProjectState {
   subagents: Subagent[];
   attention: Attention[];
   processes?: AgentProcesses[];
+  evidence: Evidence[];
+  verifying: { taskId: number; step: string }[];
   runtime: { autoWakes: number; nextHeartbeat: number | null; pendingForManager: number };
 }
 
@@ -122,6 +125,15 @@ function reduce(msg: ServerMessage) {
         const i = p.subagents.findIndex((x) => x.id === msg.subagent.id);
         const subagents = i < 0 ? [...p.subagents, msg.subagent] : p.subagents.map((x, j) => (j === i ? msg.subagent : x));
         return { ...p, subagents };
+      });
+      break;
+    case 'evidence':
+      patchProject(msg.projectId, (p) => ({ ...p, evidence: [...(p.evidence ?? []), msg.evidence].slice(-600) }));
+      break;
+    case 'verifying':
+      patchProject(msg.projectId, (p) => {
+        const rest = (p.verifying ?? []).filter((v) => v.taskId !== msg.taskId);
+        return { ...p, verifying: msg.step ? [...rest, { taskId: msg.taskId, step: msg.step }] : rest };
       });
       break;
     case 'processes':
