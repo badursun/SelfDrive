@@ -2962,3 +2962,12 @@ a.chip.port svg.lucide {
 .modal.wide:has(.skill-viewer) {
   width: min(1100px, 95vw);
 }
+
+.skill-meta-label {
+  font-size: 10.5px;
+  color: var(--muted);
+  align-self: center;
+}
+.skill-source {
+  font-size: 10.5px;
+}

@@ -50,14 +50,21 @@ export function SkillsPanel({ project }: { project: Project }) {
             </div>
             <div className="skill-summary">{s.summary}</div>
             <div className="skill-meta">
-              <span className="chip">{s.source}</span>
-              <span className="chip">{s.license}</span>
+              <span className="skill-meta-label">Kullanan:</span>
               {Object.entries(s.use).map(([role, rule]) => (
-                <span key={role} className={`chip use ${/MANDATORY/.test(rule ?? '') ? 'must' : ''}`} title={rule}>
+                <span key={role} className={`chip use ${/MANDATORY/.test(rule ?? '') ? 'must' : ''}`} title={`Ne zaman: ${rule}`}>
                   {ROLE[role] ?? role}
                   {/MANDATORY/.test(rule ?? '') ? ' · zorunlu' : ''}
                 </span>
               ))}
+              {s.files.filter((f) => f.endsWith('/SKILL.md')).length > 1 && (
+                <span className="chip" title={s.files.filter((f) => f.endsWith('/SKILL.md')).map((f) => f.split('/')[0]).join(', ')}>
+                  {s.files.filter((f) => f.endsWith('/SKILL.md')).length} skill birlikte
+                </span>
+              )}
+            </div>
+            <div className="skill-source muted small">
+              {s.source} · {s.license}
             </div>
           </div>
         ))}
