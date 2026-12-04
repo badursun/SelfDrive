@@ -34,6 +34,7 @@ import { PlanningWizard } from './PlanningWizard.tsx';
 import { useAway } from '../away.ts';
 import { useNarrow } from '../narrow.ts';
 import { useTurnFlash } from '../flash.tsx';
+import { fmtTime, t } from '../i18n.tsx';
 
 type BottomTab = 'kanban' | 'history' | 'messages' | 'subagents' | 'processes' | 'timeline' | 'triggers';
 
@@ -74,7 +75,7 @@ export function ProjectView({ project }: { project: Project }) {
     const base = 'SelfDrive';
     document.title = asks.length ? `(!) ${project.name} — ${base}` : base;
     if (asks.length && 'Notification' in window && Notification.permission === 'granted' && document.hidden)
-      new Notification(`${project.name}: ajan seni bekliyor`, { body: asks[asks.length - 1].need });
+      new Notification(t('{project}: ajan seni bekliyor', { project: project.name }), { body: asks[asks.length - 1].need });
   }, [asks.length, asks[asks.length - 1]?.id]);
   const vLayout = useDefaultLayout({ id: 'selfdrive-vertical', storage: localStorage });
   const hLayout = useDefaultLayout({ id: 'selfdrive-agents', storage: localStorage });
@@ -108,16 +109,16 @@ export function ProjectView({ project }: { project: Project }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [kanbanFull]);
 
-  if (!st) return <div className="empty">Yükleniyor…</div>;
+  if (!st) return <div className="empty">{t('Yükleniyor…')}</div>;
   const s = project.settings;
   const live = st.agents.manager.state !== 'stopped' || st.agents.developer.state !== 'stopped';
   const runningSubs = st.subagents.filter((x) => x.status === 'running').length;
   const pendingMsgs = st.messages.filter((m) => m.status === 'pending').length;
 
-  const openTab = (t: BottomTab) => {
-    if (t === tab && bottom.current && !bottom.current.isCollapsed()) bottom.current.collapse();
+  const openTab = (next: BottomTab) => {
+    if (next === tab && bottom.current && !bottom.current.isCollapsed()) bottom.current.collapse();
     else {
-      setTab(t);
+      setTab(next);
       bottom.current?.expand();
     }
   };
@@ -140,19 +141,19 @@ export function ProjectView({ project }: { project: Project }) {
     <section className="pane bottom">
                   <div className="panel-tabs">
                     <button className={tab === 'kanban' ? 'active' : ''} onClick={() => openTab('kanban')}>
-                      KANBAN <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
+                      {t('KANBAN')} <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
                     </button>
-                    <button className={tab === 'history' ? 'active' : ''} onClick={() => openTab('history')} title="Kanban geçmişi: hangi görev ne zaman nereye gitti">
-                      GEÇMİŞ
+                    <button className={tab === 'history' ? 'active' : ''} onClick={() => openTab('history')} title={t('Kanban geçmişi: hangi görev ne zaman nereye gitti')}>
+                      {t('GEÇMİŞ')}
                     </button>
                     <button className={tab === 'messages' ? 'active' : ''} onClick={() => openTab('messages')}>
-                      İLETİŞİM {pendingMsgs > 0 && <span className="count warn">{pendingMsgs}</span>}
+                      {t('İLETİŞİM')} {pendingMsgs > 0 && <span className="count warn">{pendingMsgs}</span>}
                     </button>
                     <button className={tab === 'subagents' ? 'active' : ''} onClick={() => openTab('subagents')}>
-                      SUBAGENTLAR {runningSubs > 0 ? <span className="count live">{runningSubs}</span> : <span className="count">{st.subagents.length}</span>}
+                      {t('SUBAGENTLAR')} {runningSubs > 0 ? <span className="count live">{runningSubs}</span> : <span className="count">{st.subagents.length}</span>}
                     </button>
                     <button className={tab === 'processes' ? 'active' : ''} onClick={() => openTab('processes')}>
-                      SÜREÇLER{' '}
+                      {t('SÜREÇLER')}{' '}
                       {(() => {
                         const n = (st.processes ?? []).reduce((acc, a) => acc + a.processes.filter((p) => p.kind !== 'system').length, 0);
                         const live = st.agents.manager.tool || st.agents.developer.tool;
@@ -160,18 +161,18 @@ export function ProjectView({ project }: { project: Project }) {
                       })()}
                     </button>
                     <button className={tab === 'timeline' ? 'active' : ''} onClick={() => openTab('timeline')}>
-                      AKIŞ
+                      {t('AKIŞ')}
                     </button>
                     <button className={tab === 'triggers' ? 'active' : ''} onClick={() => openTab('triggers')}>
-                      TETİKLEYİCİLER <span className="count">{st.triggers.length}</span>
+                      {t('TETİKLEYİCİLER')} <span className="count">{st.triggers.length}</span>
                     </button>
                     <span className="spacer" />
-                    <button className="ghost" title="Kanban'ı tam ekran aç" onClick={() => setKanbanFull(true)}>
+                    <button className="ghost" title={t("Kanban'ı tam ekran aç")} onClick={() => setKanbanFull(true)}>
                       <Maximize2 />
                     </button>
                     <button
                       className="ghost"
-                      title="Paneli daralt / genişlet"
+                      title={t('Paneli daralt / genişlet')}
                       onClick={() => (bottom.current?.isCollapsed() ? bottom.current.expand() : bottom.current?.collapse())}
                     >
                       <ChevronDown />
@@ -220,13 +221,13 @@ export function ProjectView({ project }: { project: Project }) {
           <Wand2 />
           <span>
             {project.planning.stage === 'choose'
-              ? 'Projelendirme: teknoloji seçenekleri hazır, seçimini bekliyor.'
+              ? t('Projelendirme: teknoloji seçenekleri hazır, seçimini bekliyor.')
               : project.planning.stage === 'review'
-                ? 'Projelendirme: plan hazır, incelemeni bekliyor.'
-                : 'Projelendirme sürüyor: yönetici çalışıyor.'}
+                ? t('Projelendirme: plan hazır, incelemeni bekliyor.')
+                : t('Projelendirme sürüyor: yönetici çalışıyor.')}
           </span>
           <button className="primary" onClick={() => setPlanOpen(true)}>
-            Aç
+            {t('Aç')}
           </button>
         </div>
       )}
@@ -236,14 +237,14 @@ export function ProjectView({ project }: { project: Project }) {
         <div className="away-banner">
           <History />
           <span>
-            Sen yokken ({new Date(away.since).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'den beri) olanlara bak:
+            {t("Sen yokken ({time}'den beri) olanlara bak:", { time: fmtTime(away.since, { hour: '2-digit', minute: '2-digit' }) })}
           </span>
           <button className="primary" onClick={() => (setReportSrc({ since: away.since! }), away.dismiss())}>
-            Raporu aç
+            {t('Raporu aç')}
           </button>
-          <button onClick={() => (openTab('history'), away.dismiss())}>Geçmişi aç</button>
+          <button onClick={() => (openTab('history'), away.dismiss())}>{t('Geçmişi aç')}</button>
           <button className="ghost" onClick={away.dismiss}>
-            Kapat
+            {t('Kapat')}
           </button>
         </div>
       )}
@@ -254,10 +255,10 @@ export function ProjectView({ project }: { project: Project }) {
             {daily.title} — {daily.summary}
           </span>
           <button className="primary" onClick={() => (setReportSrc({ id: daily.id }), clearReportNotice())}>
-            Aç
+            {t('Aç')}
           </button>
           <button className="ghost" onClick={clearReportNotice}>
-            Kapat
+            {t('Kapat')}
           </button>
         </div>
       )}
@@ -269,18 +270,18 @@ export function ProjectView({ project }: { project: Project }) {
         <div className="m-work">
           <div className="m-tabs" role="tablist">
             <button className={`role-manager ${mtab === 'manager' ? 'on' : ''}`} onClick={() => setMtab('manager')}>
-              <StateDot state={st.agents.manager.state} /> Yönetici
+              <StateDot state={st.agents.manager.state} /> {t('Yönetici')}
             </button>
             <button className={`role-developer ${mtab === 'developer' ? 'on' : ''}`} onClick={() => setMtab('developer')}>
-              <StateDot state={st.agents.developer.state} /> Yazılımcı
+              <StateDot state={st.agents.developer.state} /> {t('Yazılımcı')}
             </button>
             {project.settings.auditor && (
               <button className={`role-auditor ${mtab === 'auditor' ? 'on' : ''}`} onClick={() => setMtab('auditor')}>
-                <StateDot state={st.agents.auditor.state} /> Denetçi
+                <StateDot state={st.agents.auditor.state} /> {t('Denetçi')}
               </button>
             )}
             <button className={mtab === 'board' ? 'on' : ''} onClick={() => setMtab('board')}>
-              Kanban <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
+              {t('Kanban')} <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
             </button>
           </div>
           <div className="m-body">
@@ -294,7 +295,7 @@ export function ProjectView({ project }: { project: Project }) {
           {showRight && !(right === 'auditor' && project.settings.auditor) && (
             <div className="m-sheet">
               <button className="m-sheet-back" onClick={() => toggleRight(right!)}>
-                ‹ Geri
+                ‹ {t('Geri')}
               </button>
               {rightContent}
             </div>
@@ -334,26 +335,26 @@ export function ProjectView({ project }: { project: Project }) {
         <nav className="right-bar">
           {/* Group 1: independent verification — the auditor, and (when it is on) its audit history right below */}
           <Tip
-            label={`Denetçi ${project.settings.auditor ? 'açık' : 'kapalı'}`}
+            label={project.settings.auditor ? t('Denetçi açık') : t('Denetçi kapalı')}
             hint={
               project.settings.auditor
                 ? `${STATE_LABEL[st.agents.auditor.state]}${st.agents.auditor.activity ? ` — ${st.agents.auditor.activity}` : ''}`
-                : 'Bağımsız doğrulama ajanı ekle'
+                : t('Bağımsız doğrulama ajanı ekle')
             }
             side="left"
           >
             <button
               className={`${right === 'auditor' ? 'active' : ''} ${project.settings.auditor ? 'rb-on' : 'rb-off'} rb-s-${project.settings.auditor ? st.agents.auditor.state : 'off'}`}
               onClick={() => toggleRight('auditor')}
-              aria-label="Denetçi" data-m="Denetçi"
+              aria-label={t('Denetçi')} data-m={t('Denetçi')}
             >
               <ScanSearch />
               {project.settings.auditor && <span className={`rb-dot s-${st.agents.auditor.state}`} />}
             </button>
           </Tip>
           {project.settings.auditor && (
-            <Tip label="Doğrulama" hint="SelfDrive'ın gözlemleri, bitti kontrolleri ve kararlar — görev görev" side="left">
-              <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')} aria-label="Doğrulama" data-m="Doğrula">
+            <Tip label={t('Doğrulama')} hint={t("SelfDrive'ın gözlemleri, bitti kontrolleri ve kararlar — görev görev")} side="left">
+              <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')} aria-label={t('Doğrulama')} data-m={t('Doğrula')}>
                 <ShieldCheck />
                 {(st.verifying?.length ?? 0) > 0 && <span className="rb-badge live">{st.verifying!.length}</span>}
               </button>
@@ -361,19 +362,19 @@ export function ProjectView({ project }: { project: Project }) {
           )}
           <span className="rb-sep" />
           {/* Group 2: what the agents know */}
-          <Tip label="Skill'ler" hint={`${project.settings.skills.length} skill açık — proje bazında aç/kapa, oku, düzenle`} side="left">
-            <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')} aria-label="Skill'ler" data-m="Skill">
+          <Tip label={t("Skill'ler")} hint={t('{n} skill açık — proje bazında aç/kapa, oku, düzenle', { n: project.settings.skills.length })} side="left">
+            <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')} aria-label={t("Skill'ler")} data-m={t('Skill')}>
               <Library />
               {project.settings.skills.length > 0 && <span className="rb-badge">{project.settings.skills.length}</span>}
             </button>
           </Tip>
-          <Tip label="Belgeler" hint="Ajanların okuyacağı ek belgeler — projede durur, CLAUDE.md / AGENTS.md'ye otomatik eklenir" side="left">
-            <button className={right === 'docs' ? 'active' : ''} onClick={() => toggleRight('docs')} aria-label="Belgeler" data-m="Belge">
+          <Tip label={t('Belgeler')} hint={t("Ajanların okuyacağı ek belgeler — projede durur, CLAUDE.md / AGENTS.md'ye otomatik eklenir")} side="left">
+            <button className={right === 'docs' ? 'active' : ''} onClick={() => toggleRight('docs')} aria-label={t('Belgeler')} data-m={t('Belge')}>
               <FileText />
             </button>
           </Tip>
-          <Tip label="Kontrol noktaları" hint="Biten görevlerin git kaydı: commit'ler, değişen satırlar, tek tıkla geri alma" side="left">
-            <button className={right === 'points' ? 'active' : ''} onClick={() => toggleRight('points')} aria-label="Kontrol noktaları" data-m="Git">
+          <Tip label={t('Kontrol noktaları')} hint={t("Biten görevlerin git kaydı: commit'ler, değişen satırlar, tek tıkla geri alma")} side="left">
+            <button className={right === 'points' ? 'active' : ''} onClick={() => toggleRight('points')} aria-label={t('Kontrol noktaları')} data-m="Git">
               <GitCommitHorizontal />
             </button>
           </Tip>
@@ -386,13 +387,13 @@ export function ProjectView({ project }: { project: Project }) {
         <div className="fullscreen-bg" onMouseDown={(e) => e.target === e.currentTarget && setKanbanFull(false)}>
           <div className="fullscreen">
             <div className="fullscreen-head">
-              <b>{project.name} · Kanban</b>
+              <b>{t('{project} · Kanban', { project: project.name })}</b>
               <span className="muted small">
-                {st.tasks.length} kart · {st.tasks.filter((t) => t.status !== 'done').length} açık
+                {t('{n} kart · {open} açık', { n: st.tasks.length, open: st.tasks.filter((x) => x.status !== 'done').length })}
               </span>
               <span className="spacer" />
-              <span className="muted small">Esc ile kapat</span>
-              <button className="ghost" onClick={() => setKanbanFull(false)} title="Kapat">
+              <span className="muted small">{t('Esc ile kapat')}</span>
+              <button className="ghost" onClick={() => setKanbanFull(false)} title={t('Kapat')}>
                 <X />
               </button>
             </div>
@@ -416,10 +417,10 @@ function Comms({ project, messages }: { project: Project; messages: Parameters<t
       <div className="comms-switch">
         <div className="seg small">
           <button className={view === 'local' ? 'active' : ''} onClick={() => pick('local')}>
-            Bu makinede
+            {t('Bu makinede')}
           </button>
           <button className={view === 'shared' ? 'active' : ''} onClick={() => pick('shared')}>
-            Makineler arası · {peer}
+            {t('Makineler arası · {peer}', { peer })}
           </button>
         </div>
       </div>

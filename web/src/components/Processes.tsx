@@ -3,18 +3,19 @@ import { Activity, Bot, Cog, ExternalLink, Plug, Server, SquareTerminal, Workflo
 import type { AgentProcesses, AgentStatus, ProcInfo, Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { useAlert, useConfirm } from './ui.tsx';
+import { t, tx } from '../i18n.tsx';
 
-const ROLE: Record<Role, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi' };
+const ROLE: Record<Role, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi') };
 const KIND: Record<ProcInfo['kind'], { label: string; icon: typeof Bot }> = {
   shell: { label: 'shell', icon: SquareTerminal },
-  server: { label: 'sunucu', icon: Server },
+  server: { label: t('sunucu'), icon: Server },
   mcp: { label: 'MCP', icon: Plug },
-  agent: { label: 'ajan', icon: Bot },
-  system: { label: 'sistem', icon: Cog },
-  process: { label: 'süreç', icon: Workflow },
+  agent: { label: t('ajan'), icon: Bot },
+  system: { label: t('sistem'), icon: Cog },
+  process: { label: t('süreç'), icon: Workflow },
 };
 
-const age = (s: number) => (s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}dk` : `${(s / 3600).toFixed(1)}sa`);
+const age = (s: number) => (s < 90 ? t('{n}s', { n: s }) : s < 5400 ? t('{n}dk', { n: Math.round(s / 60) }) : t('{h}sa', { h: (s / 3600).toFixed(1) }));
 
 /** What each agent is running right now: the tool call in flight and every OS process under it. */
 export function Processes({ projectId, data, agents }: { projectId: string; data: AgentProcesses[]; agents: Record<Role, AgentStatus> }) {
@@ -29,29 +30,29 @@ export function Processes({ projectId, data, agents }: { projectId: string; data
     let alive = true;
     const load = () => api<AgentProcesses[]>('GET', `/projects/${projectId}/processes`).then((x) => alive && setFresh(x)).catch(() => {});
     void load();
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       void load();
       setNow(Date.now());
     }, 3000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [projectId]);
 
   const list = fresh && fresh.length ? fresh : data;
   const kill = async (p: ProcInfo, force = false) => {
     const ok = await confirm({
-      title: `${force ? 'Süreç zorla durdurulsun mu (SIGKILL)?' : 'Süreç durdurulsun mu?'} · pid ${p.pid}`,
+      title: force ? t('Süreç zorla durdurulsun mu (SIGKILL)? · pid {pid}', { pid: p.pid }) : t('Süreç durdurulsun mu? · pid {pid}', { pid: p.pid }),
       description: <code className="ad-code">{p.command.slice(0, 400)}</code>,
-      confirmLabel: force ? 'Zorla durdur' : 'Durdur',
+      confirmLabel: force ? t('Zorla durdur') : t('Durdur'),
       destructive: true,
     });
     if (!ok) return;
     try {
       await api('POST', `/projects/${projectId}/processes/${p.pid}/kill`, { force });
     } catch (e: any) {
-      alert('Durdurulamadı', e.message);
+      alert(t('Durdurulamadı'), e.message);
     }
   };
 
@@ -59,7 +60,7 @@ export function Processes({ projectId, data, agents }: { projectId: string; data
     <div className="procs">
       <div className="procs-bar">
         <label className="check small">
-          <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} /> sistem süreçlerini de göster (hook, caffeinate…)
+          <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} /> {t('sistem süreçlerini de göster (hook, caffeinate…)')}
         </label>
       </div>
       {(['manager', 'developer', 'auditor'] as Role[]).filter((r) => r !== 'auditor' || list.some((x) => x.role === 'auditor' && x.rootPid)).map((role) => {
@@ -70,20 +71,20 @@ export function Processes({ projectId, data, agents }: { projectId: string; data
           <section key={role} className="procs-agent">
             <div className="procs-head">
               <b>{ROLE[role]}</b>
-              {a?.rootPid ? <span className="muted small">pid {a.rootPid}</span> : <span className="muted small">kapalı</span>}
-              <span className="muted small">{procs.length} süreç</span>
+              {a?.rootPid ? <span className="muted small">pid {a.rootPid}</span> : <span className="muted small">{t('kapalı')}</span>}
+              <span className="muted small">{t('{n} süreç', { n: procs.length })}</span>
             </div>
             {st.tool && (
               <div className="procs-tool">
                 <Activity className="spin-slow" />
                 <span>
-                  Şu an: <b>{st.tool.name}</b>
+                  {tx('Şu an: <b>{tool}</b>', { tool: st.tool.name })}
                   {st.tool.detail && <code>{st.tool.detail}</code>}
                 </span>
                 <span className="muted small">{age(Math.max(0, Math.round((now - st.tool.since) / 1000)))}</span>
               </div>
             )}
-            {procs.length === 0 && <div className="muted small procs-empty">{a?.rootPid ? 'Ajanın altında çalışan süreç yok.' : '—'}</div>}
+            {procs.length === 0 && <div className="muted small procs-empty">{a?.rootPid ? t('Ajanın altında çalışan süreç yok.') : '—'}</div>}
             <ul className="procs-list">
               {procs.map((p) => {
                 const K = KIND[p.kind];
@@ -95,21 +96,21 @@ export function Processes({ projectId, data, agents }: { projectId: string; data
                       {p.command}
                     </code>
                     {p.ports.map((port) => (
-                      <a key={port} className="chip port" href={`http://127.0.0.1:${port}`} target="_blank" rel="noreferrer" title="Aç">
+                      <a key={port} className="chip port" href={`http://127.0.0.1:${port}`} target="_blank" rel="noreferrer" title={t('Aç')}>
                         :{port} <ExternalLink />
                       </a>
                     ))}
-                    <span className="procs-num" title="Çalışma süresi">
+                    <span className="procs-num" title={t('Çalışma süresi')}>
                       {age(p.ageSec)}
                     </span>
                     <span className={`procs-num ${p.cpu > 50 ? 'hot' : ''}`} title="CPU">
                       {p.cpu.toFixed(0)}%
                     </span>
-                    <span className="procs-num" title="Bellek">
+                    <span className="procs-num" title={t('Bellek')}>
                       {p.memMb} MB
                     </span>
                     <span className="procs-num muted">{p.pid}</span>
-                    <button className="ghost icon" title="Durdur (SIGTERM); Shift ile zorla" onClick={(e) => kill(p, e.shiftKey)}>
+                    <button className="ghost icon" title={t('Durdur (SIGTERM); Shift ile zorla')} onClick={(e) => kill(p, e.shiftKey)}>
                       <X />
                     </button>
                   </li>

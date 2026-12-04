@@ -5,6 +5,7 @@ import { Folder, FolderGit2, House, Plus, SquareTerminal, X } from 'lucide-react
 import { api, onMessage, wsSend } from '../api.ts';
 import { useStore } from '../store.ts';
 import { Modal } from './bits.tsx';
+import { t } from '../i18n.tsx';
 
 interface ShellView {
   id: string;
@@ -50,17 +51,17 @@ export function TerminalsModal({ machineName, cwd, onClose }: { machineName: str
   }, []);
 
   return (
-    <Modal title={`Terminaller · ${machineName}`} onClose={onClose} wide>
+    <Modal title={t('Terminaller · {machine}', { machine: machineName })} onClose={onClose} wide>
       <div className="terms">
         <aside className="terms-side">
           <div className="terms-new">
             <button className="primary with-icon" onClick={() => void create()}>
-              <Plus /> Yeni terminal
+              <Plus /> {t('Yeni terminal')}
             </button>
             <details>
-              <summary className="small muted">başka klasörde…</summary>
+              <summary className="small muted">{t('başka klasörde…')}</summary>
               <button className="ghost with-icon small-btn" onClick={() => void create('~')}>
-                <House /> Ev klasörü
+                <House /> {t('Ev klasörü')}
               </button>
               {projects.map((p) => (
                 <button key={p.id} className="ghost with-icon small-btn" onClick={() => void create(p.path)} title={p.path}>
@@ -71,7 +72,7 @@ export function TerminalsModal({ machineName, cwd, onClose }: { machineName: str
           </div>
           {err && <div className="small warn-text">{err}</div>}
           <ul className="terms-list">
-            {list && !list.length && <li className="muted small pad">Açık terminal yok.</li>}
+            {list && !list.length && <li className="muted small pad">{t('Açık terminal yok.')}</li>}
             {list?.map((s) => (
               <li key={s.id} className={`${sel === s.id ? 'sel' : ''} ${s.running ? '' : 'done'}`} onClick={() => setSel(s.id)}>
                 <SquareTerminal />
@@ -80,11 +81,11 @@ export function TerminalsModal({ machineName, cwd, onClose }: { machineName: str
                   <span className="small muted">
                     <Folder /> {s.cwd}
                   </span>
-                  {!s.running && <span className="small muted">bitti ({s.exit})</span>}
+                  {!s.running && <span className="small muted">{t('bitti ({code})', { code: String(s.exit) })}</span>}
                 </div>
                 <button
                   className="ghost icon"
-                  title={s.running ? 'Terminali kapat (içindeki işlem sonlanır)' : 'Listeden kaldır'}
+                  title={s.running ? t('Terminali kapat (içindeki işlem sonlanır)') : t('Listeden kaldır')}
                   onClick={(e) => (e.stopPropagation(), void api('DELETE', `/shells/${s.id}`).then(load), sel === s.id && setSel(null))}
                 >
                   <X />
@@ -92,9 +93,9 @@ export function TerminalsModal({ machineName, cwd, onClose }: { machineName: str
               </li>
             ))}
           </ul>
-          <div className="small muted terms-note">Pencereyi kapatmak terminali kapatmaz; geri geldiğinde kaldığın yerdesin.</div>
+          <div className="small muted terms-note">{t('Pencereyi kapatmak terminali kapatmaz; geri geldiğinde kaldığın yerdesin.')}</div>
         </aside>
-        <section className="terms-main">{sel ? <ShellView key={sel} id={sel} /> : <div className="muted small pad">Bir terminal seç ya da yenisini aç.</div>}</section>
+        <section className="terms-main">{sel ? <ShellView key={sel} id={sel} /> : <div className="muted small pad">{t('Bir terminal seç ya da yenisini aç.')}</div>}</section>
       </div>
     </Modal>
   );
@@ -126,15 +127,15 @@ function ShellView({ id }: { id: string }) {
     const early: string[] = [];
     const off = onMessage((m) => {
       if (m.type === 'shell' && m.id === id) ready ? term.write(m.data) : early.push(m.data);
-      if (m.type === 'shell-exit' && m.id === id) setGone(`Terminal kapandı (çıkış ${m.code}).`);
+      if (m.type === 'shell-exit' && m.id === id) setGone(t('Terminal kapandı (çıkış {code}).', { code: String(m.code) }));
     });
     // scrollback first, then live output
     void api<{ buffer: string; running: boolean; exit: number | null } | null>('GET', `/shells/${id}`).then((s) => {
-      if (!s) return setGone('Bu terminal artık yok (SelfDrive yeniden başlamış olabilir).');
+      if (!s) return setGone(t('Bu terminal artık yok (SelfDrive yeniden başlamış olabilir).'));
       term.write(s.buffer);
       ready = true;
       early.splice(0).forEach((d) => term.write(d));
-      if (!s.running) setGone(`Terminal kapandı (çıkış ${s.exit}).`);
+      if (!s.running) setGone(t('Terminal kapandı (çıkış {code}).', { code: String(s.exit) }));
       doFit();
       term.focus();
     });

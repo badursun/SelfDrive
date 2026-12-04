@@ -30,6 +30,7 @@ import { useStore } from '../store.ts';
 import { SharedBadge, SharedProjectModal } from './SharedProject.tsx';
 import { TerminalsModal } from './Terminals.tsx';
 import { Tip, useAlert, useConfirm } from './ui.tsx';
+import { fmtTime, t, tx } from '../i18n.tsx';
 
 /**
  * A group of related toggles in one pill: icons only, separated, coloured by state. Hovering (or tapping) opens a
@@ -116,7 +117,7 @@ const Switch = ({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
     <span className="sp-switch-ui" />
   </span>
 );
-const hm = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const hm = (ts: number) => fmtTime(ts, { hour: '2-digit', minute: '2-digit' });
 
 const HEARTBEATS = [0, 5, 10, 15, 30, 60];
 const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~');
@@ -154,27 +155,24 @@ export function ProjectToolbar({
   const wdOn = !!g?.settings.watchdog.enabled;
   const wakes = runtime?.autoWakes ?? 0;
   const fuseTone = !s.maxAutoWakes ? 'dim' : wakes >= s.maxAutoWakes * 0.7 ? 'warn' : 'ok';
-  const activeTriggers = triggers.filter((t: any) => t.enabled !== false).length;
+  const activeTriggers = triggers.filter((x: any) => x.enabled !== false).length;
   const confirm = useConfirm();
   const alert = useAlert();
   const [copied, setCopied] = useState(false);
   const [pill, setPill] = useState<string | null>(null);
   const [sharedOpen, setSharedOpen] = useState(false);
   const [termOpen, setTermOpen] = useState(false);
-  const call = (method: string, path: string, body?: unknown) => api(method, path, body).catch((e) => alert('İşlem yapılamadı', e.message));
+  const call = (method: string, path: string, body?: unknown) => api(method, path, body).catch((e) => alert(t('İşlem yapılamadı'), e.message));
   const save = (patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${project.id}`, { settings: { ...s, ...patch } });
 
   const toggleFullAuto = async () => {
     if (!s.fullAuto) {
       const ok = await confirm({
-        title: 'Tam otomatik mod açılsın mı?',
-        description: (
-          <>
-            Ajanlar izin sormadan komut çalıştırır ve dosya değiştirir; başlangıç diyalogları otomatik onaylanır. Board'da iş varken ikisi de boşta kalırsa
-            yönetici kendiliğinden uyandırılır. Sen yokken board bitene kadar ilerlemesi için.
-          </>
+        title: t('Tam otomatik mod açılsın mı?'),
+        description: t(
+          "Ajanlar izin sormadan komut çalıştırır ve dosya değiştirir; başlangıç diyalogları otomatik onaylanır. Board'da iş varken ikisi de boşta kalırsa yönetici kendiliğinden uyandırılır. Sen yokken board bitene kadar ilerlemesi için.",
         ),
-        confirmLabel: 'Tam otomatiği aç',
+        confirmLabel: t('Tam otomatiği aç'),
         destructive: true,
       });
       if (!ok) return;
@@ -184,14 +182,12 @@ export function ProjectToolbar({
 
   const remove = async () => {
     const ok = await confirm({
-      title: `"${project.name}" SelfDrive'dan kaldırılsın mı?`,
-      description: (
-        <>
-          Ajanlar durdurulur; kanban, mesajlar ve geçmiş SelfDrive'dan silinir. Proje klasörüne (<code>{home(project.path)}</code>) ve ajanların kendi
-          oturum kayıtlarına dokunulmaz.
-        </>
+      title: t(`"{name}" SelfDrive'dan kaldırılsın mı?`, { name: project.name }),
+      description: tx(
+        "Ajanlar durdurulur; kanban, mesajlar ve geçmiş SelfDrive'dan silinir. Proje klasörüne (<code>{path}</code>) ve ajanların kendi oturum kayıtlarına dokunulmaz.",
+        { path: home(project.path) },
       ),
-      confirmLabel: 'Projeyi kaldır',
+      confirmLabel: t('Projeyi kaldır'),
       destructive: true,
     });
     if (ok) void call('DELETE', `/projects/${project.id}`);
@@ -200,8 +196,8 @@ export function ProjectToolbar({
   return (
     <div className="pbar">
       <Tip
-        label={live ? 'Kapat' : project.running || hasWork ? 'Aç' : 'Başlat'}
-        hint={live ? 'Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)' : 'İki ajanı kayıtlı oturumlarıyla açar; kendiliğinden tur başlatmaz'}
+        label={live ? t('Kapat') : project.running || hasWork ? t('Aç') : t('Başlat')}
+        hint={live ? t('Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)') : t('İki ajanı kayıtlı oturumlarıyla açar; kendiliğinden tur başlatmaz')}
       >
         <button className={`pbar-btn run ${live ? 'live' : ''}`} onClick={() => call('POST', `/projects/${project.id}/${live ? 'pause' : 'run'}`)}>
           {live ? <Power /> : <Play />}
@@ -210,11 +206,11 @@ export function ProjectToolbar({
 
       {live && (
         <Tip
-          label={project.hold ? 'Devam et' : 'Duraklat'}
+          label={project.hold ? t('Devam et') : t('Duraklat')}
           hint={
             project.hold
-              ? 'Ajanlar kaldıkları yerden sürdürür'
-              : 'Ajanlar elindeki işi güvenli bir noktada bitirip durur; kapatılmaz. Devam et ile kaldıkları yerden sürer.'
+              ? t('Ajanlar kaldıkları yerden sürdürür')
+              : t('Ajanlar elindeki işi güvenli bir noktada bitirip durur; kapatılmaz. Devam et ile kaldıkları yerden sürer.')
           }
         >
           <button className={`pbar-btn hold ${project.hold ? 'on' : ''}`} onClick={() => call('POST', `/projects/${project.id}/${project.hold ? 'unhold' : 'hold'}`)}>
@@ -224,7 +220,7 @@ export function ProjectToolbar({
       )}
 
       <div className={`pbar-addr-wrap ${project.hold ? 'held' : ''}`}>
-      <Tip label={project.path} hint={copied ? 'Kopyalandı' : 'Tıkla: yolu kopyala'}>
+      <Tip label={project.path} hint={copied ? t('Kopyalandı') : t('Tıkla: yolu kopyala')}>
         <button
           className="pbar-address"
           onClick={() => {
@@ -244,22 +240,22 @@ export function ProjectToolbar({
           {project.hold.state === 'pausing' ? <Loader2 className="spin" /> : <Pause />}
           <span className="pbar-hold-text">
             {project.hold.reason === 'limit'
-              ? 'Limit doldu'
+              ? t('Limit doldu')
               : project.hold.reason === 'memory'
-                ? 'Bellek baskısı'
+                ? t('Bellek baskısı')
                 : project.hold.state === 'pausing'
-                  ? 'Duraklatılıyor…'
-                  : 'Duraklatıldı'}
+                  ? t('Duraklatılıyor…')
+                  : t('Duraklatıldı')}
             {project.hold.resumeAt
-              ? ` · ${new Date(project.hold.resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de devam`
-              : ` · ${Math.max(1, Math.round((Date.now() - project.hold.since) / 60000))} dk`}
+              ? ` · ${t("{time}'de devam", { time: fmtTime(project.hold.resumeAt, { hour: '2-digit', minute: '2-digit' }) })}`
+              : ` · ${t('{n} dk', { n: Math.max(1, Math.round((Date.now() - project.hold.since) / 60000)) })}`}
           </span>
           <button className="pbar-hold-go" onClick={() => call('POST', `/projects/${project.id}/unhold`)}>
-            <Play /> Devam et
+            <Play /> {t('Devam et')}
           </button>
           {peek && onExpandHold && (
-            <button className="pbar-hold-more" onClick={onExpandHold} title="Duraklatma ekranını büyüt">
-              Büyüt
+            <button className="pbar-hold-more" onClick={onExpandHold} title={t('Duraklatma ekranını büyüt')}>
+              {t('Büyüt')}
             </button>
           )}
         </div>
@@ -271,8 +267,8 @@ export function ProjectToolbar({
       {termOpen && <TerminalsModal machineName={project.name} cwd={project.path} onClose={() => setTermOpen(false)} />}
       <div className="pbar-group">
         {onPlan && (
-          <Tip label="Projelendir" hint="Sihirbaz: ne yapılacak, teknoloji, belgeler ve kanban; sen onaylayınca iş başlar">
-            <button data-m="Planla" className={`pbar-btn toggle-btn ${project.planning && project.planning.stage !== 'accepted' ? 'on' : ''}`} onClick={onPlan}>
+          <Tip label={t('Projelendir')} hint={t('Sihirbaz: ne yapılacak, teknoloji, belgeler ve kanban; sen onaylayınca iş başlar')}>
+            <button data-m={t('Planla')} className={`pbar-btn toggle-btn ${project.planning && project.planning.stage !== 'accepted' ? 'on' : ''}`} onClick={onPlan}>
               <Wand2 />
             </button>
           </Tip>
@@ -280,24 +276,24 @@ export function ProjectToolbar({
         <Pill
           current={pill}
           setCurrent={setPill}
-          name="Sürüş"
-          m="Sürüş"
+          name={t('Sürüş')}
+          m={t('Sürüş')}
           panel={
             <>
-              <Row icon={<Navigation2 />} title="Otopilot" hint="Ajanlar birbirini kendiliğinden uyandırır; kapalıyken yalnızca sen yönetirsin.">
-                <Switch on={s.autopilot} onChange={(v) => void save({ autopilot: v })} label="Otopilot" />
+              <Row icon={<Navigation2 />} title={t('Otopilot')} hint={t('Ajanlar birbirini kendiliğinden uyandırır; kapalıyken yalnızca sen yönetirsin.')}>
+                <Switch on={s.autopilot} onChange={(v) => void save({ autopilot: v })} label={t('Otopilot')} />
               </Row>
-              <Row icon={<Zap />} title="Tam otomatik" hint="Onaylar kendiliğinden geçilir; board bitene kadar kendi ilerler (gece çalışması).">
-                <Switch on={s.fullAuto} onChange={() => void toggleFullAuto()} label="Tam otomatik" />
+              <Row icon={<Zap />} title={t('Tam otomatik')} hint={t('Onaylar kendiliğinden geçilir; board bitene kadar kendi ilerler (gece çalışması).')}>
+                <Switch on={s.fullAuto} onChange={() => void toggleFullAuto()} label={t('Tam otomatik')} />
               </Row>
             </>
           }
         >
-          <Seg on={s.autopilot} title={`Otopilot ${s.autopilot ? 'açık' : 'kapalı'}`}>
+          <Seg on={s.autopilot} title={s.autopilot ? t('Otopilot açık') : t('Otopilot kapalı')}>
             <Navigation2 />
           </Seg>
           <i className="pill-sep" />
-          <Seg on={s.fullAuto} tone="hot" title={`Tam otomatik ${s.fullAuto ? 'açık' : 'kapalı'}`}>
+          <Seg on={s.fullAuto} tone="hot" title={s.fullAuto ? t('Tam otomatik açık') : t('Tam otomatik kapalı')}>
             <Zap />
           </Seg>
         </Pill>
@@ -305,17 +301,19 @@ export function ProjectToolbar({
         <Pill
           current={pill}
           setCurrent={setPill}
-          name="Ritim"
-          m="Ritim"
+          name={t('Ritim')}
+          m={t('Ritim')}
           panel={
             <>
               <Row
                 icon={<HeartPulse />}
-                title="Heartbeat"
+                title={t('Heartbeat')}
                 hint={
                   s.heartbeatMin
-                    ? `Yönetici ${s.heartbeatMin} dk'da bir uyanıp durumu kontrol eder${runtime?.nextHeartbeat ? ` · sıradaki ${hm(runtime.nextHeartbeat)}` : ''}.`
-                    : 'Kapalı: yönetici yalnızca biri ona yazınca uyanır.'
+                    ? runtime?.nextHeartbeat
+                      ? t("Yönetici {n} dk'da bir uyanıp durumu kontrol eder · sıradaki {time}.", { n: s.heartbeatMin, time: hm(runtime.nextHeartbeat) })
+                      : t("Yönetici {n} dk'da bir uyanıp durumu kontrol eder.", { n: s.heartbeatMin })
+                    : t('Kapalı: yönetici yalnızca biri ona yazınca uyanır.')
                 }
               />
               <div className="seg-row pill-indent">
@@ -323,31 +321,31 @@ export function ProjectToolbar({
                   .sort((a, b) => a - b)
                   .map((m) => (
                     <button key={m} className={s.heartbeatMin === m ? 'active' : ''} onClick={() => void save({ heartbeatMin: m })}>
-                      {m ? `${m}dk` : 'kapalı'}
+                      {m ? t('{n}dk', { n: m }) : t('kapalı')}
                     </button>
                   ))}
               </div>
-              <Row icon={<CalendarClock />} title="Tetikleyiciler" hint={activeTriggers ? `${activeTriggers} tetikleyici kurulu (zamana ya da olaya bağlı mesajlar).` : 'Kurulu tetikleyici yok.'}>
+              <Row icon={<CalendarClock />} title={t('Tetikleyiciler')} hint={activeTriggers ? t('{n} tetikleyici kurulu (zamana ya da olaya bağlı mesajlar).', { n: activeTriggers }) : t('Kurulu tetikleyici yok.')}>
                 {onOpenTriggers && (
                   <button className="ghost small-btn" onClick={onOpenTriggers}>
-                    Aç
+                    {t('Aç')}
                   </button>
                 )}
               </Row>
-              <Row icon={<AlarmClock />} title="Şimdi uyandır" hint="Yönetici bir tur atıp durumu kontrol eder ve işi ilerletir.">
+              <Row icon={<AlarmClock />} title={t('Şimdi uyandır')} hint={t('Yönetici bir tur atıp durumu kontrol eder ve işi ilerletir.')}>
                 <button className="small-btn" onClick={() => void call('POST', `/projects/${project.id}/agents/manager/wake`)}>
-                  Uyandır
+                  {t('Uyandır')}
                 </button>
               </Row>
             </>
           }
         >
-          <Seg on={!!s.heartbeatMin} title={s.heartbeatMin ? `Heartbeat ${s.heartbeatMin} dk` : 'Heartbeat kapalı'}>
+          <Seg on={!!s.heartbeatMin} title={s.heartbeatMin ? t('Heartbeat {n} dk', { n: s.heartbeatMin }) : t('Heartbeat kapalı')}>
             <HeartPulse />
             {!!s.heartbeatMin && <sub>{s.heartbeatMin}</sub>}
           </Seg>
           <i className="pill-sep" />
-          <Seg on={activeTriggers > 0} title={`${activeTriggers} tetikleyici`}>
+          <Seg on={activeTriggers > 0} title={t('{n} tetikleyici', { n: activeTriggers })}>
             <CalendarClock />
             {activeTriggers > 0 && <sub>{activeTriggers}</sub>}
           </Seg>
@@ -356,17 +354,17 @@ export function ProjectToolbar({
         <Pill
           current={pill}
           setCurrent={setPill}
-          name="Koruma"
-          m="Koruma"
+          name={t('Koruma')}
+          m={t('Koruma')}
           panel={
             <>
               <Row
                 icon={<ShieldAlert />}
-                title="Sigorta"
+                title={t('Sigorta')}
                 hint={
                   s.maxAutoWakes
-                    ? `Sen yazmadan art arda en fazla ${s.maxAutoWakes} otomatik uyandırma; aşılırsa otopilot durur. Şu an ${wakes}.`
-                    : 'Sınırsız: otomatik uyandırmalar hiç durdurulmaz.'
+                    ? t('Sen yazmadan art arda en fazla {n} otomatik uyandırma; aşılırsa otopilot durur. Şu an {wakes}.', { n: s.maxAutoWakes, wakes })
+                    : t('Sınırsız: otomatik uyandırmalar hiç durdurulmaz.')
                 }
               >
                 <input
@@ -375,7 +373,7 @@ export function ProjectToolbar({
                   min={0}
                   max={1000}
                   defaultValue={s.maxAutoWakes}
-                  title="0 = sınırsız"
+                  title={t('0 = sınırsız')}
                   onBlur={(e) => void save({ maxAutoWakes: Math.max(0, Number(e.target.value) || 0) })}
                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                 />
@@ -387,31 +385,37 @@ export function ProjectToolbar({
               )}
               <Row
                 icon={<Eye />}
-                title="Bekçi"
-                hint={wdOn ? `Uzun komutları, belleği ve limitleri izliyor (${wd?.mood === 'alert' ? 'dikkat istiyor' : wd?.mood === 'watch' ? 'bir şeyi izliyor' : 'her şey yolunda'}). Tüm projeler için.` : 'Kapalı. Tüm projeler için geçerli.'}
+                title={t('Bekçi')}
+                hint={
+                  wdOn
+                    ? t('Uzun komutları, belleği ve limitleri izliyor ({mood}). Tüm projeler için.', {
+                        mood: wd?.mood === 'alert' ? t('dikkat istiyor') : wd?.mood === 'watch' ? t('bir şeyi izliyor') : t('her şey yolunda'),
+                      })
+                    : t('Kapalı. Tüm projeler için geçerli.')
+                }
               >
-                <Switch on={wdOn} onChange={(v) => g && void api('PUT', '/global', { watchdog: { ...g.settings.watchdog, enabled: v } })} label="Bekçi" />
+                <Switch on={wdOn} onChange={(v) => g && void api('PUT', '/global', { watchdog: { ...g.settings.watchdog, enabled: v } })} label={t('Bekçi')} />
               </Row>
               {onOpenWatchdog && (
                 <button className="ghost small-btn pill-indent" onClick={onOpenWatchdog}>
-                  Bekçi'nin ayrıntıları…
+                  {t("Bekçi'nin ayrıntıları…")}
                 </button>
               )}
             </>
           }
         >
-          <Seg on={!!s.maxAutoWakes} tone={`fuse-${fuseTone}`} title={s.maxAutoWakes ? `Sigorta ${wakes}/${s.maxAutoWakes}` : 'Sigorta sınırsız'}>
+          <Seg on={!!s.maxAutoWakes} tone={`fuse-${fuseTone}`} title={s.maxAutoWakes ? t('Sigorta {wakes}/{n}', { wakes, n: s.maxAutoWakes }) : t('Sigorta sınırsız')}>
             <ShieldAlert />
           </Seg>
           <i className="pill-sep" />
-          <Seg on={wdOn} tone={`mood-${wdOn ? (wd?.mood ?? 'ok') : 'sleep'}`} title={`Bekçi ${wdOn ? 'açık' : 'kapalı'}`}>
+          <Seg on={wdOn} tone={`mood-${wdOn ? (wd?.mood ?? 'ok') : 'sleep'}`} title={wdOn ? t('Bekçi açık') : t('Bekçi kapalı')}>
             <Eye />
           </Seg>
         </Pill>
 
         {alerts > 0 && (
-          <Tip label={`${alerts} ajan seni bekliyor`} hint="Tıkla: uyarıları göster">
-            <button data-m="Uyarı" className="pbar-btn bell" onClick={onShowAlerts}>
+          <Tip label={t('{n} ajan seni bekliyor', { n: alerts })} hint={t('Tıkla: uyarıları göster')}>
+            <button data-m={t('Uyarı')} className="pbar-btn bell" onClick={onShowAlerts}>
               <BellRing />
               <span className="pbar-badge">{alerts}</span>
             </button>
@@ -419,9 +423,9 @@ export function ProjectToolbar({
         )}
 
         <DropdownMenu.Root>
-          <Tip label="Diğer">
+          <Tip label={t('Diğer')}>
             <DropdownMenu.Trigger asChild>
-              <button data-m="Diğer" className="pbar-btn">
+              <button data-m={t('Diğer')} className="pbar-btn">
                 <Ellipsis />
               </button>
             </DropdownMenu.Trigger>
@@ -429,21 +433,21 @@ export function ProjectToolbar({
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="menu" align="end" sideOffset={6}>
               <DropdownMenu.Item className="menu-item" onSelect={() => call('POST', `/projects/${project.id}/reveal`)}>
-                <FolderOpen /> Klasörü Finder'da aç
+                <FolderOpen /> {t("Klasörü Finder'da aç")}
               </DropdownMenu.Item>
               <DropdownMenu.Item className="menu-item" onSelect={() => void navigator.clipboard?.writeText(project.path)}>
-                <Copy /> Yolu kopyala
+                <Copy /> {t('Yolu kopyala')}
               </DropdownMenu.Item>
               <DropdownMenu.Item className="menu-item" onSelect={() => setTermOpen(true)}>
-                <SquareTerminal /> Bu projede terminal…
+                <SquareTerminal /> {t('Bu projede terminal…')}
               </DropdownMenu.Item>
               <DropdownMenu.Item className="menu-item" onSelect={() => setSharedOpen(true)}>
-                <GitMerge /> Ortak proje (başka makineyle)…
+                <GitMerge /> {t('Ortak proje (başka makineyle)…')}
               </DropdownMenu.Item>
 
               <DropdownMenu.Separator className="menu-sep" />
               <DropdownMenu.Item className="menu-item danger" onSelect={() => void remove()}>
-                <Trash2 /> Projeyi kaldır…
+                <Trash2 /> {t('Projeyi kaldır…')}
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>

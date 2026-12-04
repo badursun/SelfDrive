@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from
 import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { t } from './i18n.ts';
 
 /** A conversation an agent CLI already has on disk for a folder (including ones made outside SelfDrive). */
 export interface SessionInfo {
@@ -100,8 +101,6 @@ export function claudeSessions(cwd: string): SessionInfo[] {
 }
 
 const ORIGIN: Record<string, string> = {
-  codex_work_desktop: 'Codex uygulaması',
-  codex_desktop: 'Codex uygulaması',
   'codex-tui': 'Codex CLI',
   codex_exec: 'codex exec',
   codex_vscode: 'VS Code',
@@ -155,7 +154,7 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
         lastPrompt: r.preview ? oneLine(r.preview) : null,
         updatedAt: r.updated_at_ms ?? r.updated_at * 1000,
         size,
-        origin: ORIGIN[r.originator] ?? r.originator ?? null,
+        origin: /^codex_(work_)?desktop$/.test(r.originator ?? '') ? t('Codex uygulaması') : (ORIGIN[r.originator] ?? r.originator ?? null),
         archived: !!r.archived,
         openElsewhere: held.has(r.id),
       };

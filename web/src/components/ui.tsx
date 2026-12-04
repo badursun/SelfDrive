@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useRef, useState, type ReactNod
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { TriangleAlert, Info } from 'lucide-react';
+import { t } from '../i18n.tsx';
 
 /*
  * shadcn-style building blocks on the same Radix primitives shadcn uses, styled with our own CSS
@@ -70,12 +71,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 <div className="ad-actions">
                   {!opts.alertOnly && (
                     <AlertDialog.Cancel asChild>
-                      <button className="ad-btn">{opts.cancelLabel ?? 'Vazgeç'}</button>
+                      <button className="ad-btn">{opts.cancelLabel ?? t('Vazgeç')}</button>
                     </AlertDialog.Cancel>
                   )}
                   <AlertDialog.Action asChild>
                     <button className={`ad-btn ${opts.destructive ? 'destructive' : 'primary'}`} onClick={() => close(true)} autoFocus={!opts.destructive}>
-                      {opts.confirmLabel ?? (opts.alertOnly ? 'Tamam' : 'Onayla')}
+                      {opts.confirmLabel ?? (opts.alertOnly ? t('Tamam') : t('Onayla'))}
                     </button>
                   </AlertDialog.Action>
                 </div>

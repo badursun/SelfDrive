@@ -5,6 +5,7 @@ import { CheckCircle2, CircleDashed, Download, ExternalLink, KeyRound, Loader2, 
 import { api, onMessage, wsSend } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
+import { t } from '../i18n.tsx';
 
 interface Job {
   id: string;
@@ -32,15 +33,15 @@ interface Tool {
 type LoginStates = Record<string, { loggedIn: boolean | null; detail: string }>;
 
 const LOGIN_HINT: Record<string, string> = {
-  claude: 'Açılan bağlantıyı kendi tarayıcında aç, Claude hesabınla onayla, verilen kodu buradaki terminale yapıştır.',
-  codex: 'Terminal bir bağlantı ve kısa bir kod gösterir. Bağlantıyı kendi tarayıcında aç, ChatGPT hesabınla gir ve kodu yaz.',
-  opencode: 'Listeden sağlayıcıyı seç (ok tuşları + Enter). Abonelikle giriş bir bağlantı verir; API anahtarı da yapıştırılabilir.',
+  claude: t('Açılan bağlantıyı kendi tarayıcında aç, Claude hesabınla onayla, verilen kodu buradaki terminale yapıştır.'),
+  codex: t('Terminal bir bağlantı ve kısa bir kod gösterir. Bağlantıyı kendi tarayıcında aç, ChatGPT hesabınla gir ve kodu yaz.'),
+  opencode: t('Listeden sağlayıcıyı seç (ok tuşları + Enter). Abonelikle giriş bir bağlantı verir; API anahtarı da yapıştırılabilir.'),
 };
 
 const BLURB: Record<string, string> = {
-  claude: 'Anthropic\'in kodlama ajanı. Claude Pro/Max aboneliğinle ya da API anahtarıyla çalışır.',
-  codex: 'OpenAI\'ın kodlama ajanı. ChatGPT aboneliğinle ya da API anahtarıyla çalışır.',
-  opencode: 'Açık kaynak kodlama ajanı; birçok model sağlayıcısıyla çalışır (kendi anahtarın ya da aboneliğin).',
+  claude: t("Anthropic'in kodlama ajanı. Claude Pro/Max aboneliğinle ya da API anahtarıyla çalışır."),
+  codex: t("OpenAI'ın kodlama ajanı. ChatGPT aboneliğinle ya da API anahtarıyla çalışır."),
+  opencode: t('Açık kaynak kodlama ajanı; birçok model sağlayıcısıyla çalışır (kendi anahtarın ya da aboneliğin).'),
 };
 
 /** Agent CLIs on the machine on screen (this one or a paired one): what is there, what is missing, install. */
@@ -56,28 +57,28 @@ export function ToolsModal({ onClose, machineName }: { onClose: () => void; mach
   const load = useCallback(() => api<Tool[]>('GET', '/tools').then(setList).catch((e) => setErr(e.message)), []);
   useEffect(() => void load(), [load]);
   // poll while something runs, so the log moves
-  const running = list?.some((t) => t.job?.state === 'running');
+  const running = list?.some((x) => x.job?.state === 'running');
   useEffect(() => {
     if (!running) return;
     const id = setInterval(load, 1200);
     return () => clearInterval(id);
   }, [running, load]);
 
-  const act = async (t: Tool, action: 'install' | 'uninstall') => {
+  const act = async (tool: Tool, action: 'install' | 'uninstall') => {
     setErr(null);
     if (
       action === 'uninstall' &&
       !(await confirm({
-        title: `${t.name} kaldırılsın mı?`,
-        description: `${machineName} makinesinden kaldırılır. Bu aracı kullanan ajanlar başlatılamaz; giriş bilgilerin silinmez.`,
-        confirmLabel: 'Kaldır',
+        title: t('{name} kaldırılsın mı?', { name: tool.name }),
+        description: t('{machine} makinesinden kaldırılır. Bu aracı kullanan ajanlar başlatılamaz; giriş bilgilerin silinmez.', { machine: machineName }),
+        confirmLabel: t('Kaldır'),
         destructive: true,
       }))
     )
       return;
     try {
-      await api('POST', `/tools/${t.id}/${action}`);
-      setOpen(t.id);
+      await api('POST', `/tools/${tool.id}/${action}`);
+      setOpen(tool.id);
       await load();
     } catch (e: any) {
       setErr(e.message);
@@ -85,82 +86,83 @@ export function ToolsModal({ onClose, machineName }: { onClose: () => void; mach
   };
 
   return (
-    <Modal title={`Ajan araçları · ${machineName}`} onClose={onClose} wide>
+    <Modal title={t('Ajan araçları · {machine}', { machine: machineName })} onClose={onClose} wide>
       <div className="tools">
         <p className="muted small tools-intro">
-          SelfDrive'ın yönetebildiği ajan araçları ve bu makinedeki durumları. Eksik olanı buradan kurabilirsin; araç SelfDrive'ın kendi klasörüne
-          kurulur, sistem genelinde bir şey değişmez. Kurulumdan sonra aracın bir kez giriş yapması gerekir.
+          {t(
+            "SelfDrive'ın yönetebildiği ajan araçları ve bu makinedeki durumları. Eksik olanı buradan kurabilirsin; araç SelfDrive'ın kendi klasörüne kurulur, sistem genelinde bir şey değişmez. Kurulumdan sonra aracın bir kez giriş yapması gerekir.",
+          )}
         </p>
         {err && <div className="mesh-err">{err}</div>}
-        {!list && !err && <div className="muted small">Yükleniyor…</div>}
-        {list?.map((t) => {
-          const job = t.job;
+        {!list && !err && <div className="muted small">{t('Yükleniyor…')}</div>}
+        {list?.map((tool) => {
+          const job = tool.job;
           const busy = job?.state === 'running';
           return (
-            <div key={t.id} className={`tool-row ${t.installed ? 'ok' : ''}`}>
+            <div key={tool.id} className={`tool-row ${tool.installed ? 'ok' : ''}`}>
               <div className="tool-main">
                 <div className="tool-head">
-                  {busy ? <Loader2 className="spin" /> : t.installed ? <CheckCircle2 className="ok-ic" /> : <CircleDashed className="muted" />}
-                  <b>{t.name}</b>
-                  {t.installed ? <span className="chip">{t.version ?? 'kurulu'}</span> : <span className="chip off">kurulu değil</span>}
-                  {t.managed && <span className="chip">SelfDrive kurdu</span>}
+                  {busy ? <Loader2 className="spin" /> : tool.installed ? <CheckCircle2 className="ok-ic" /> : <CircleDashed className="muted" />}
+                  <b>{tool.name}</b>
+                  {tool.installed ? <span className="chip">{tool.version ?? t('kurulu')}</span> : <span className="chip off">{t('kurulu değil')}</span>}
+                  {tool.managed && <span className="chip">{t('SelfDrive kurdu')}</span>}
                 </div>
-                <div className="small muted">{BLURB[t.id] ?? ''}</div>
-                {t.installed && t.bin && <div className="small muted mono-line">{t.bin}</div>}
-                {t.installed && (
-                  <div className={`small tool-login ${states?.[t.id]?.loggedIn ? 'ok-text' : states?.[t.id]?.loggedIn === false ? 'warn-text' : 'muted'}`}>
+                <div className="small muted">{BLURB[tool.id] ?? ''}</div>
+                {tool.installed && tool.bin && <div className="small muted mono-line">{tool.bin}</div>}
+                {tool.installed && (
+                  <div className={`small tool-login ${states?.[tool.id]?.loggedIn ? 'ok-text' : states?.[tool.id]?.loggedIn === false ? 'warn-text' : 'muted'}`}>
                     {!states
-                      ? 'Giriş durumu okunuyor…'
-                      : states[t.id]?.loggedIn
-                        ? `Giriş yapılmış${states[t.id].detail ? ` · ${states[t.id].detail}` : ''}`
-                        : states[t.id]?.loggedIn === false
-                          ? 'Giriş yapılmamış: ajan bu araçla çalışamaz'
-                          : 'Giriş durumu anlaşılamadı'}
+                      ? t('Giriş durumu okunuyor…')
+                      : states[tool.id]?.loggedIn
+                        ? `${t('Giriş yapılmış')}${states[tool.id].detail ? ` · ${states[tool.id].detail}` : ''}`
+                        : states[tool.id]?.loggedIn === false
+                          ? t('Giriş yapılmamış: ajan bu araçla çalışamaz')
+                          : t('Giriş durumu anlaşılamadı')}
                   </div>
                 )}
                 {job && (
                   <div className={`tool-job s-${job.state}`}>
-                    <button className="link small" onClick={() => setOpen(open === t.id ? null : t.id)}>
+                    <button className="link small" onClick={() => setOpen(open === tool.id ? null : tool.id)}>
                       {job.state === 'running'
                         ? job.action === 'install'
-                          ? 'Kuruluyor…'
-                          : 'Kaldırılıyor…'
+                          ? t('Kuruluyor…')
+                          : t('Kaldırılıyor…')
                         : job.state === 'ok'
                           ? job.action === 'install'
-                            ? 'Kuruldu'
-                            : 'Kaldırıldı'
-                          : `Olmadı: ${job.error ?? 'hata'}`}{' '}
-                      · {open === t.id ? 'günlüğü gizle' : 'günlüğü göster'}
+                            ? t('Kuruldu')
+                            : t('Kaldırıldı')
+                          : t('Olmadı: {error}', { error: job.error ?? t('hata') })}{' '}
+                      · {open === tool.id ? t('günlüğü gizle') : t('günlüğü göster')}
                     </button>
-                    {open === t.id && <pre className="tool-log">{job.log.slice(-40).join('\n')}</pre>}
+                    {open === tool.id && <pre className="tool-log">{job.log.slice(-40).join('\n')}</pre>}
                   </div>
                 )}
               </div>
               <div className="tool-actions">
-                {t.installed && t.canLogin && (
-                  <button className={`with-icon ${states?.[t.id]?.loggedIn === false ? 'primary' : ''}`} onClick={() => setLogin(t)}>
-                    <KeyRound /> {states?.[t.id]?.loggedIn ? 'Yeniden giriş' : 'Giriş yap'}
+                {tool.installed && tool.canLogin && (
+                  <button className={`with-icon ${states?.[tool.id]?.loggedIn === false ? 'primary' : ''}`} onClick={() => setLogin(tool)}>
+                    <KeyRound /> {states?.[tool.id]?.loggedIn ? t('Yeniden giriş') : t('Giriş yap')}
                   </button>
                 )}
-                {t.installable && !t.installed && (
-                  <button className="primary with-icon" disabled={busy} onClick={() => void act(t, 'install')}>
-                    <Download /> Kur
+                {tool.installable && !tool.installed && (
+                  <button className="primary with-icon" disabled={busy} onClick={() => void act(tool, 'install')}>
+                    <Download /> {t('Kur')}
                   </button>
                 )}
-                {t.installable && t.installed && t.managed && (
+                {tool.installable && tool.installed && tool.managed && (
                   <>
-                    <button className="with-icon" disabled={busy} onClick={() => void act(t, 'install')} title="En son sürüme güncelle">
-                      <RefreshCw /> Güncelle
+                    <button className="with-icon" disabled={busy} onClick={() => void act(tool, 'install')} title={t('En son sürüme güncelle')}>
+                      <RefreshCw /> {t('Güncelle')}
                     </button>
-                    <button className="ghost icon danger" disabled={busy} onClick={() => void act(t, 'uninstall')} title="Kaldır">
+                    <button className="ghost icon danger" disabled={busy} onClick={() => void act(tool, 'uninstall')} title={t('Kaldır')}>
                       <Trash2 />
                     </button>
                   </>
                 )}
-                {t.installed && !t.managed && <span className="small muted">sistemde kurulu</span>}
-                {!t.installable && !t.installed && <XCircle className="muted" />}
-                {t.home && (
-                  <a className="small muted" href={t.home} target="_blank" rel="noreferrer" title="Aracın sayfası">
+                {tool.installed && !tool.managed && <span className="small muted">{t('sistemde kurulu')}</span>}
+                {!tool.installable && !tool.installed && <XCircle className="muted" />}
+                {tool.home && (
+                  <a className="small muted" href={tool.home} target="_blank" rel="noreferrer" title={t('Aracın sayfası')}>
                     <ExternalLink />
                   </a>
                 )}
@@ -226,9 +228,9 @@ function LoginTerminal({ tool, machineName, onClose }: { tool: Tool; machineName
       .catch((e) => setErr(e.message));
     const watch = setInterval(async () => {
       if (!started) return;
-      const t = await api<{ running: boolean; exit: number | null } | null>('GET', `/tools/${tool.id}/login`).catch(() => undefined);
-      if (t === undefined) return; // the machine is not answering right now; try again
-      if (!t) setLost(true);
+      const res = await api<{ running: boolean; exit: number | null } | null>('GET', `/tools/${tool.id}/login`).catch(() => undefined);
+      if (res === undefined) return; // the machine is not answering right now; try again
+      if (!res) setLost(true);
     }, 3000);
     return () => {
       clearInterval(watch);
@@ -240,27 +242,29 @@ function LoginTerminal({ tool, machineName, onClose }: { tool: Tool; machineName
     };
   }, [tool.id, run]);
   return (
-    <Modal title={`${tool.name} · giriş · ${machineName}`} onClose={onClose} wide>
+    <Modal title={t('{name} · giriş · {machine}', { name: tool.name, machine: machineName })} onClose={onClose} wide>
       <div className="login-term">
         <p className="small muted">
-          {LOGIN_HINT[tool.id] ?? ''} Bu terminal {machineName} makinesinde çalışıyor; giriş bilgileri o makinede kalır.
+          {LOGIN_HINT[tool.id] ?? ''} {t('Bu terminal {machine} makinesinde çalışıyor; giriş bilgileri o makinede kalır.', { machine: machineName })}
         </p>
         {err && <div className="mesh-err">{err}</div>}
         {lost && exit === null && (
           <div className="mesh-err">
-            Giriş terminali {machineName} makinesinde sonlandı (SelfDrive orada yeniden başlamış olabilir); ekrandaki kod artık beklenmiyor. Yeniden başlatıp yeni
-            kodla devam et.{' '}
+            {t(
+              'Giriş terminali {machine} makinesinde sonlandı (SelfDrive orada yeniden başlamış olabilir); ekrandaki kod artık beklenmiyor. Yeniden başlatıp yeni kodla devam et.',
+              { machine: machineName },
+            )}{' '}
             <button className="small-btn" onClick={() => setRun((n) => n + 1)}>
-              Yeniden başlat
+              {t('Yeniden başlat')}
             </button>
           </div>
         )}
         <div className="login-term-box" ref={host} key={run} />
         <div className="row end">
-          {exit !== null && <span className={`small ${exit === 0 ? 'ok-text' : 'warn-text'}`}>{exit === 0 ? 'Giriş tamamlandı.' : `Komut ${exit} koduyla bitti.`}</span>}
+          {exit !== null && <span className={`small ${exit === 0 ? 'ok-text' : 'warn-text'}`}>{exit === 0 ? t('Giriş tamamlandı.') : t('Komut {code} koduyla bitti.', { code: exit })}</span>}
           <span className="spacer" />
           <button className={exit === 0 ? 'primary' : ''} onClick={onClose}>
-            {exit === null ? 'Kapat (girişi iptal et)' : 'Kapat'}
+            {exit === null ? t('Kapat (girişi iptal et)') : t('Kapat')}
           </button>
         </div>
       </div>

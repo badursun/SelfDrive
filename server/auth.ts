@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './config.ts';
+import { t } from './i18n.ts';
 
 /**
  * One password for the whole app, so it can sit behind a tunnel.
@@ -73,7 +74,7 @@ export function checkSetupCode(given: unknown): boolean {
 }
 
 export function setPassword(pw: string) {
-  if (typeof pw !== 'string' || pw.length < MIN_LENGTH) throw new Error(`Parola en az ${MIN_LENGTH} karakter olmalı`);
+  if (typeof pw !== 'string' || pw.length < MIN_LENGTH) throw new Error(t('Parola en az {n} karakter olmalı', { n: MIN_LENGTH }));
   const salt = randomBytes(16).toString('hex');
   const N = 2 ** 15;
   writeFileSync(AUTH_FILE, JSON.stringify({ salt, N, hash: derive(pw, salt, N) }), { mode: 0o600 });

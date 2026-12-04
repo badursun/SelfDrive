@@ -8,6 +8,7 @@ import { agentEnv } from '../env.ts';
 import { handleClaudeSharedHook } from '../adapters/claudeShared.ts';
 import { CodexRolloutWatcher } from '../adapters/codexRollout.ts';
 import { AgentRuntime, type AgentHost } from './base.ts';
+import { t } from '../i18n.ts';
 
 const { Terminal: HeadlessTerminal } = xtermHeadless as unknown as typeof import('@xterm/headless');
 
@@ -36,18 +37,18 @@ export interface PtyLaunch {
 const MAX_BUFFER = 600_000;
 const OPTION_LINE = /^\s*(❯|›|>)?\s*(\d+\.\s*)?(Yes|No)\b/i;
 
-/** Startup questions CLIs ask in the terminal, which we turn into UI cards. */
-const DIALOGS: { kind: string; title: string; test: RegExp; yes: RegExp; no: RegExp }[] = [
+/** Startup questions CLIs ask in the terminal, which we turn into UI cards (title: English, for the event log). */
+const DIALOGS: { kind: 'bypass' | 'trust'; title: string; test: RegExp; yes: RegExp; no: RegExp }[] = [
   {
     kind: 'bypass',
-    title: 'Bypass permissions modu onaylansın mı?',
+    title: 'Accept bypass permissions mode?',
     test: /Bypass Permissions mode|Yes, I accept/i,
     yes: /Yes, I accept/i,
     no: /No, exit/i,
   },
   {
     kind: 'trust',
-    title: 'Klasöre güvenilsin mi?',
+    title: 'Trust the folder?',
     test: /trust this folder|Do you trust|trust the (files|contents)|Accessing workspace/i,
     yes: /\bYes\b/i,
     no: /\bNo\b/i,
@@ -184,11 +185,11 @@ export class PtyAgent extends AgentRuntime {
     void this.addApproval({
       id: `${this.host.role}-dialog-${dialog.kind}-${Date.now()}`,
       role: this.host.role,
-      title: dialog.title,
+      title: dialog.kind === 'bypass' ? t('Bypass permissions modu onaylansın mı?') : t('Klasöre güvenilsin mi?'),
       detail: body,
       options: [
-        { id: 'yes', label: 'Evet', kind: 'allow' },
-        { id: 'no', label: 'Hayır (ajan kapanır)', kind: 'deny' },
+        { id: 'yes', label: t('Evet'), kind: 'allow' },
+        { id: 'no', label: t('Hayır (ajan kapanır)'), kind: 'deny' },
       ],
       autoOption: 'yes',
       source: 'dialog',
@@ -345,7 +346,7 @@ export class PtyAgent extends AgentRuntime {
         // so the work is not over and nobody should be told it is.
         const bg = Math.max(Array.isArray(p?.background_tasks) ? p.background_tasks.length : 0, this.host.runningSubagents());
         if (bg > 0) {
-          this.setState('working', `arka planda ${bg} iş sürüyor`);
+          this.setState('working', t('arka planda {n} iş sürüyor', { n: bg }));
           break;
         }
         const last = typeof p?.last_assistant_message === 'string' ? p.last_assistant_message : lastAssistantFromTranscript(p?.transcript_path);

@@ -4,11 +4,21 @@ import type { ProjectReport } from '../../../server/report.ts';
 import type { Task } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Modal } from './bits.tsx';
+import { usageLabel } from './UsageBars.tsx';
+import { fmtDateTime, fmtTime, locale, t, tx } from '../i18n.tsx';
 
-const dt = (t: number) => new Date(t).toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const hm = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-const VERDICT: Record<string, string> = { pass: 'denetçi kabul etti', fail: 'düzeltme istendi', needs_evidence: 'kanıt eksik', override: 'elle bitirildi' };
-const INCIDENT: Record<string, string> = { limit: 'Limit', watchdog: 'Bekçi', fuse: 'Sigorta', error: 'Hata', attention: 'Sana soruldu', project: 'Proje', notice: 'Not' };
+const dt = (ts: number) => fmtDateTime(ts, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const hm = (ts: number) => fmtTime(ts, { hour: '2-digit', minute: '2-digit' });
+const VERDICT: Record<string, string> = { pass: t('denetçi kabul etti'), fail: t('düzeltme istendi'), needs_evidence: t('kanıt eksik'), override: t('elle bitirildi') };
+const INCIDENT: Record<string, string> = {
+  limit: t('Limit'),
+  watchdog: t('Bekçi'),
+  fuse: t('Sigorta'),
+  error: t('Hata'),
+  attention: t('Sana soruldu'),
+  project: t('Proje'),
+  notice: t('Not'),
+};
 
 /** One page: what happened in a project over a period. `src` = a period (built now) or a stored daily report id. */
 export function ReportView({
@@ -21,7 +31,7 @@ export function ReportView({
   projectId: string;
   src: { since: number } | { id: string };
   tasks: Task[];
-  onOpenTask?: (t: Task) => void;
+  onOpenTask?: (task: Task) => void;
   onClose: () => void;
 }) {
   const [r, setR] = useState<ProjectReport | null>(null);
@@ -30,11 +40,11 @@ export function ReportView({
     const url = 'id' in src ? `/projects/${projectId}/reports/${src.id}` : `/projects/${projectId}/report?since=${src.since}`;
     api<ProjectReport>('GET', url).then(setR, (e) => setErr(e.message));
   }, [projectId, JSON.stringify(src)]);
-  const task = (id: number) => tasks.find((t) => t.id === id);
+  const task = (id: number) => tasks.find((x) => x.id === id);
   const link = (id: number, title: string) => {
-    const t = task(id);
-    return t && onOpenTask ? (
-      <button className="rp-link" onClick={() => onOpenTask(t)}>
+    const found = task(id);
+    return found && onOpenTask ? (
+      <button className="rp-link" onClick={() => onOpenTask(found)}>
         #{id} {title}
       </button>
     ) : (
@@ -45,10 +55,10 @@ export function ReportView({
   };
 
   return (
-    <Modal title={r ? `${r.projectName} · ${dt(r.since)} → ${hm(r.until)}` : 'Rapor'} onClose={onClose} wide>
+    <Modal title={r ? `${r.projectName} · ${dt(r.since)} → ${hm(r.until)}` : t('Rapor')} onClose={onClose} wide>
       {!r && !err && (
         <div className="muted">
-          <Loader2 className="spin" /> Hazırlanıyor…
+          <Loader2 className="spin" /> {t('Hazırlanıyor…')}
         </div>
       )}
       {err && <div className="error">{err}</div>}
@@ -56,29 +66,29 @@ export function ReportView({
         <div className="report">
           <div className="rp-stats">
             <div className="rp-stat ok">
-              <b>{r.done.length}</b> bitti
+              {tx('<b>{n}</b> bitti', { n: r.done.length })}
             </div>
             <div className="rp-stat bad">
-              <b>{r.rejected.length}</b> geri döndü
+              {tx('<b>{n}</b> geri döndü', { n: r.rejected.length })}
             </div>
             <div className="rp-stat warn">
-              <b>{r.board.blocked}</b> engelli
+              {tx('<b>{n}</b> engelli', { n: r.board.blocked })}
             </div>
             <div className="rp-stat">
-              <b>{r.asks.length}</b> kararını bekliyor
+              {tx('<b>{n}</b> kararını bekliyor', { n: r.asks.length })}
             </div>
             <div className="rp-stat">
-              <b>{r.commits.length}</b> commit
+              {tx('<b>{n}</b> commit', { n: r.commits.length })}
             </div>
             <div className="rp-stat muted">
-              pano: {r.board.doing} yapılıyor · {r.board.review} incelemede · {r.board.open} açık
+              {t('pano: {doing} yapılıyor · {review} incelemede · {open} açık', { doing: r.board.doing, review: r.board.review, open: r.board.open })}
             </div>
           </div>
 
           {r.asks.length > 0 && (
             <section className="rp-sec attn">
               <h4>
-                <MessageCircleQuestion /> Senden beklenen
+                <MessageCircleQuestion /> {t('Senden beklenen')}
               </h4>
               {r.asks.map((a, i) => (
                 <div key={i} className="rp-row">
@@ -90,12 +100,12 @@ export function ReportView({
 
           <section className="rp-sec">
             <h4>
-              <CheckCircle2 /> Bitenler
+              <CheckCircle2 /> {t('Bitenler')}
             </h4>
-            {!r.done.length && <div className="muted small">Bu aralıkta biten görev yok.</div>}
+            {!r.done.length && <div className="muted small">{t('Bu aralıkta biten görev yok.')}</div>}
             {r.done.map((d) => (
               <div key={d.id} className="rp-row">
-                {link(d.id, d.title)} <span className={`muted ${d.verdict === 'pass' ? 'ok-text' : ''}`}>· {d.verdict ? VERDICT[d.verdict] ?? d.verdict : 'doğrulama kaydı yok'}</span>
+                {link(d.id, d.title)} <span className={`muted ${d.verdict === 'pass' ? 'ok-text' : ''}`}>· {d.verdict ? VERDICT[d.verdict] ?? d.verdict : t('doğrulama kaydı yok')}</span>
               </div>
             ))}
           </section>
@@ -103,7 +113,7 @@ export function ReportView({
           {r.rejected.length > 0 && (
             <section className="rp-sec">
               <h4>
-                <ShieldX /> Geri dönenler
+                <ShieldX /> {t('Geri dönenler')}
               </h4>
               {r.rejected.map((d, i) => (
                 <div key={i} className="rp-row">
@@ -117,7 +127,7 @@ export function ReportView({
           {r.blocked.length > 0 && (
             <section className="rp-sec">
               <h4>
-                <AlertTriangle /> Engelliler
+                <AlertTriangle /> {t('Engelliler')}
               </h4>
               {r.blocked.map((d) => (
                 <div key={d.id} className="rp-row">
@@ -131,7 +141,7 @@ export function ReportView({
           {r.incidents.length > 0 && (
             <section className="rp-sec">
               <h4>
-                <AlertTriangle /> Olaylar
+                <AlertTriangle /> {t('Olaylar')}
               </h4>
               {r.incidents.map((e, i) => (
                 <div key={i} className="rp-row small">
@@ -144,10 +154,10 @@ export function ReportView({
           {r.commits.length > 0 && (
             <section className="rp-sec">
               <h4>
-                <GitCommit /> Commit'ler{' '}
+                <GitCommit /> {t("Commit'ler")}{' '}
                 {r.diff && (
                   <span className="muted small">
-                    · {r.diff.files} dosya, <span className="ok-text">+{r.diff.insertions}</span> <span className="bad-text">−{r.diff.deletions}</span>
+                    · {t('{n} dosya,', { n: r.diff.files })} <span className="ok-text">+{r.diff.insertions}</span> <span className="bad-text">−{r.diff.deletions}</span>
                   </span>
                 )}
               </h4>
@@ -156,18 +166,18 @@ export function ReportView({
                   <code>{c.hash}</code> {c.subject}
                 </div>
               ))}
-              {r.commits.length > 20 && <div className="muted small">… ve {r.commits.length - 20} commit daha</div>}
+              {r.commits.length > 20 && <div className="muted small">{t('… ve {n} commit daha', { n: r.commits.length - 20 })}</div>}
             </section>
           )}
 
           {r.phases.length > 0 && (
             <section className="rp-sec">
               <h4>
-                <Layers /> Fazlar
+                <Layers /> {t('Fazlar')}
               </h4>
               <div className="rp-phases">
                 {r.phases.map((p) => (
-                  <div key={p.phase} className="rp-phase" title={`${p.done}/${p.total} bitti`}>
+                  <div key={p.phase} className="rp-phase" title={t('{done}/{total} bitti', { done: p.done, total: p.total })}>
                     <span>{p.phase}</span>
                     <div className="rp-pbar">
                       <div style={{ width: `${(p.done / Math.max(1, p.total)) * 100}%` }} />
@@ -183,7 +193,11 @@ export function ReportView({
 
           {r.usage.some((u) => u.windows.length) && (
             <div className="muted small">
-              Kullanım: {r.usage.map((u) => `${u.name} ${u.windows.map((w) => `${w.label.toLowerCase()} %${Math.round(w.usedPercent)}`).join(', ')}`).join(' · ')}
+              {t('Kullanım: {list}', {
+                list: r.usage
+                  .map((u) => `${u.name} ${u.windows.map((w) => `${usageLabel(w.label).toLocaleLowerCase(locale())} ${t('%{pct}', { pct: Math.round(w.usedPercent) })}`).join(', ')}`)
+                  .join(' · '),
+              })}
             </div>
           )}
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, apiAt, machine } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { FolderExplorer } from './FolderExplorer.tsx';
+import { t, tx } from '../i18n.tsx';
 
 /** A folder name from a project name: lowercase, dashes, no odd characters. */
 const slug = (s: string) =>
@@ -43,13 +44,13 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
   };
 
   return (
-    <Modal title="Yeni proje" onClose={onClose} wide>
+    <Modal title={t('Yeni proje')} onClose={onClose} wide>
       <div className="seg np-mode">
         <button className={mode === 'folder' ? 'active' : ''} onClick={() => setMode('folder')}>
-          Klasör
+          {t('Klasör')}
         </button>
         <button className={mode === 'git' ? 'active' : ''} onClick={() => setMode('git')}>
-          Git adresinden
+          {t('Git adresinden')}
         </button>
       </div>
       {mode === 'git' ? (
@@ -65,40 +66,40 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
         <FolderExplorer selected={path} onSelect={select} onProjects={setProjects} go={go} />
         <div className="np-fields">
           <label>
-            Klasör
+            {t('Klasör')}
             <input
               value={path}
               onChange={(e) => setPath(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && path.trim() && setGo({ path: path.trim() })}
-              placeholder={projects ? `${projects}/…  (yol yaz + Enter: oraya git · boş: adla oluştur)` : 'klasör yolu'}
+              placeholder={projects ? t('{dir}/…  (yol yaz + Enter: oraya git · boş: adla oluştur)', { dir: projects }) : t('klasör yolu')}
             />
           </label>
           <label>
-            Ad
+            {t('Ad')}
             <input
               value={name}
               onChange={(e) => (setName(e.target.value), setNameTouched(true))}
-              placeholder="proje adı"
+              placeholder={t('proje adı')}
             />
           </label>
         </div>
         {!path && target && (
           <div className="small muted">
-            Klasör seçmedin: proje <code>{target}</code> klasöründe oluşturulur.
+            {tx('Klasör seçmedin: proje <code>{path}</code> klasöründe oluşturulur.', { path: target })}
           </div>
         )}
         <label className="check">
-          <input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} /> Klasör yoksa oluştur
+          <input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} /> {t('Klasör yoksa oluştur')}
         </label>
         <label className="check">
-          <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} /> Projelendirme sihirbazıyla başla (yönetici belgeleri ve kanbanı
-          hazırlar, sen onaylayınca iş başlar)
+          <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} />{' '}
+          {t('Projelendirme sihirbazıyla başla (yönetici belgeleri ve kanbanı hazırlar, sen onaylayınca iş başlar)')}
         </label>
         {error && <div className="error">{error}</div>}
         <div className="row end">
-          <button onClick={onClose}>Vazgeç</button>
+          <button onClick={onClose}>{t('Vazgeç')}</button>
           <button className="primary" disabled={!target} onClick={submit}>
-            Ekle
+            {t('Ekle')}
           </button>
         </div>
       </div>
@@ -144,13 +145,13 @@ function GitClone({
     try {
       let cloneUrl = url.trim();
       if (auto) {
-        setStep('Anahtar hazırlanıyor (o makinede, yalnızca bu depo için)…');
+        setStep(t('Anahtar hazırlanıyor (o makinede, yalnızca bu depo için)…'));
         const k = await api<{ repo: string; publicKey: string; cloneUrl: string; title: string }>('POST', '/git/repo-key', { url: cloneUrl });
-        setStep(`GitHub'a deploy key ekleniyor (bu makinedeki gh girişinle: ${k.repo}, yazma izinli)…`);
+        setStep(t("GitHub'a deploy key ekleniyor (bu makinedeki gh girişinle: {repo}, yazma izinli)…", { repo: k.repo }));
         await apiAt(null, 'POST', '/git/grant', { repo: k.repo, publicKey: k.publicKey, title: k.title, peerId: machine });
         cloneUrl = k.cloneUrl;
       }
-      setStep('Klonlanıyor…');
+      setStep(t('Klonlanıyor…'));
       const p = await api<{ id: string }>('POST', '/projects/clone', { url: cloneUrl, name: name.trim() || guess || undefined });
       onCreated(p.id);
     } catch (e: any) {
@@ -163,25 +164,26 @@ function GitClone({
   return (
     <div className="form np-git">
       <label>
-        Git adresi
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="git@github.com:kullanici/depo.git" autoFocus />
+        {t('Git adresi')}
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t('git@github.com:kullanici/depo.git')} autoFocus />
       </label>
       <label>
-        Ad
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={guess || 'proje adı'} />
+        {t('Ad')}
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={guess || t('proje adı')} />
       </label>
       {url.trim() && projects && (
         <div className="small muted">
-          <code>{projects}/{(name.trim() || guess).replace(/[^\w.-]+/g, '-')}</code> klasörüne klonlanır.
+          {tx('<code>{path}</code> klasörüne klonlanır.', { path: `${projects}/${(name.trim() || guess).replace(/[^\w.-]+/g, '-')}` })}
         </div>
       )}
       {auto ? (
         <section className="mesh-card np-key auto">
-          <h4>Erişim: otomatik</h4>
+          <h4>{t('Erişim: otomatik')}</h4>
           <div className="small muted">
-            Klonlarken o makine bu depo için kendine ayrı bir SSH anahtarı üretir; bu makinedeki GitHub girişin ({gh?.detail.replace(/^✓\s*/, '')}) onu depoya{' '}
-            <b>yazma izinli deploy key</b> olarak ekler. GitHub'da bir şey yapman gerekmez; anahtar yalnızca bu depoya erişir. (gh oturumunu kapatırsan gh'nin
-            eklediği anahtarlar da GitHub'dan silinir.)
+            {tx(
+              "Klonlarken o makine bu depo için kendine ayrı bir SSH anahtarı üretir; bu makinedeki GitHub girişin ({login}) onu depoya <b>yazma izinli deploy key</b> olarak ekler. GitHub'da bir şey yapman gerekmez; anahtar yalnızca bu depoya erişir. (gh oturumunu kapatırsan gh'nin eklediği anahtarlar da GitHub'dan silinir.)",
+              { login: gh?.detail.replace(/^✓\s*/, '') ?? '' },
+            )}
           </div>
         </section>
       ) : (
@@ -190,41 +192,42 @@ function GitClone({
         gh &&
         !gh.available && (
           <div className="small muted">
-            Otomatik erişim için bu makinede GitHub CLI girişi gerekir: bir terminalde <code>gh auth login</code>. Ya da aşağıdaki anahtarı elle ekle.
+            {tx('Otomatik erişim için bu makinede GitHub CLI girişi gerekir: bir terminalde <code>{cmd}</code>. Ya da aşağıdaki anahtarı elle ekle.', { cmd: 'gh auth login' })}
           </div>
         )
       )}
       <details className="np-manual" open={!auto && !!machine}>
-        <summary className="small muted">{auto ? 'Elle (GitHub dışı depolar ya da kendi yönetimin)' : 'Bu makinenin SSH anahtarı'}</summary>
+        <summary className="small muted">{auto ? t('Elle (GitHub dışı depolar ya da kendi yönetimin)') : t('Bu makinenin SSH anahtarı')}</summary>
       <section className="mesh-card np-key">
-        <h4>Bu makinenin SSH anahtarı</h4>
+        <h4>{t('Bu makinenin SSH anahtarı')}</h4>
         <div className="small muted">
-          Özel depoyu klonlamak ve ajanların dal gönderebilmesi için bu anahtarı depoya ekle: GitHub'da depo → Settings → Deploy keys → Add deploy key,
-          <b> Allow write access</b> işaretli. Sonra SSH adresini (git@…) kullan.
+          {tx(
+            "Özel depoyu klonlamak ve ajanların dal gönderebilmesi için bu anahtarı depoya ekle: GitHub'da depo → Settings → Deploy keys → Add deploy key, <b>Allow write access</b> işaretli. Sonra SSH adresini (git@…) kullan.",
+          )}
         </div>
         {key?.publicKey ? (
           <div className="mesh-row">
             <code className="cmd-line">{key.publicKey}</code>
             <button onClick={() => void navigator.clipboard?.writeText(key.publicKey!).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>
-              {copied ? 'Kopyalandı' : 'Kopyala'}
+              {copied ? t('Kopyalandı') : t('Kopyala')}
             </button>
           </div>
         ) : key ? (
           <button className="with-icon" onClick={() => void api<{ publicKey: string | null; user: string }>('POST', '/git/ssh-key').then(setKey).catch((e) => setErr(e.message))}>
-            Anahtar oluştur
+            {t('Anahtar oluştur')}
           </button>
         ) : null}
       </section>
       </details>
       {step && <div className="small muted">{step}</div>}
       <label className="check">
-        <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} /> Projelendirme sihirbazıyla başla
+        <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} /> {t('Projelendirme sihirbazıyla başla')}
       </label>
       {err && <div className="error">{err}</div>}
       <div className="row end">
-        <button onClick={onClose}>Vazgeç</button>
+        <button onClick={onClose}>{t('Vazgeç')}</button>
         <button className="primary" disabled={!url.trim() || busy} onClick={() => void clone()}>
-          {busy ? 'Klonlanıyor…' : 'Klonla ve ekle'}
+          {busy ? t('Klonlanıyor…') : t('Klonla ve ekle')}
         </button>
       </div>
     </div>

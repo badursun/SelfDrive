@@ -4,8 +4,9 @@ import type { ChatItem, Subagent } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { ChatList } from './ManagerChat.tsx';
 import { timeOf } from './bits.tsx';
+import { t } from '../i18n.tsx';
 
-const ROLE: Record<string, string> = { manager: 'Yönetici', developer: 'Yazılımcı' };
+const ROLE: Record<string, string> = { manager: t('Yönetici'), developer: t('Yazılımcı') };
 
 export function Subagents({ projectId, subagents }: { projectId: string; subagents: Subagent[] }) {
   const sorted = [...subagents].sort((a, b) => b.startedAt - a.startedAt);
@@ -22,17 +23,17 @@ export function Subagents({ projectId, subagents }: { projectId: string; subagen
         .catch(() => {});
     void load();
     // Follow a running subagent live.
-    const t = current.status === 'running' ? setInterval(load, 2500) : null;
+    const timer = current.status === 'running' ? setInterval(load, 2500) : null;
     return () => {
       alive = false;
-      if (t) clearInterval(t);
+      if (timer) clearInterval(timer);
     };
   }, [current?.id, current?.status, current?.toolCalls, projectId]);
 
   if (!sorted.length)
     return (
       <div className="muted center">
-        Henüz subagent yok. Yazılımcı ya da yönetici alt ajan açtığında burada canlı görünür; diğer ajana da bildirilir.
+        {t('Henüz subagent yok. Yazılımcı ya da yönetici alt ajan açtığında burada canlı görünür; diğer ajana da bildirilir.')}
       </div>
     );
 
@@ -49,10 +50,10 @@ export function Subagents({ projectId, subagents }: { projectId: string; subagen
                 <span className="spacer" />
                 <span className="muted small">{timeOf(s.startedAt)}</span>
               </div>
-              <div className="sub-desc">{s.description || s.prompt.slice(0, 140) || '(açıklama yok)'}</div>
+              <div className="sub-desc">{s.description || s.prompt.slice(0, 140) || t('(açıklama yok)')}</div>
               <div className="muted small">
-                {s.status === 'running' ? 'çalışıyor' : s.status === 'done' ? 'bitti' : 'durdu'} · {s.toolCalls} araç çağrısı
-                {s.lastTool ? ` · son: ${s.lastTool}` : ''}
+                {s.status === 'running' ? t('çalışıyor') : s.status === 'done' ? t('bitti') : t('durdu')} · {t('{n} araç çağrısı', { n: s.toolCalls })}
+                {s.lastTool ? ` · ${t('son: {tool}', { tool: s.lastTool })}` : ''}
               </div>
             </li>
           ))}
@@ -64,18 +65,18 @@ export function Subagents({ projectId, subagents }: { projectId: string; subagen
           <div className="sub-detail">
             <div className="sub-head">
               <b>{current.agentType}</b> · {ROLE[current.role]} · <code>{current.id}</code>
-              {current.status === 'running' && <span className="chip live">canlı</span>}
+              {current.status === 'running' && <span className="chip live">{t('canlı')}</span>}
             </div>
             {current.lastMessage && (
               <details className="sub-result" open>
-                <summary>Sonuç</summary>
+                <summary>{t('Sonuç')}</summary>
                 <pre>{current.lastMessage}</pre>
               </details>
             )}
             <ChatList items={items} />
           </div>
         ) : (
-          <div className="muted center">Transcript'ini görmek için bir subagent seçin.</div>
+          <div className="muted center">{t("Transcript'ini görmek için bir subagent seçin.")}</div>
         )}
       </Panel>
     </Group>

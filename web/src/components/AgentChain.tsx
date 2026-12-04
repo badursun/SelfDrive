@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Brain, ChevronsUpDown, Crown, Loader2, Plus, Search, Trash2 } from 'lucide-react';
-import { ROLE_LABEL_TR, type AgentConfig, type AgentLink, type Project, type Role } from '../../../server/types.ts';
+import type { AgentConfig, AgentLink, Project, Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { useStore } from '../store.ts';
 import { Modal } from './bits.tsx';
+import { t } from '../i18n.tsx';
 
 const MAX_LINKS = 5;
 
@@ -25,7 +26,8 @@ interface ModelRow {
 
 const ctx = (n: number | null) => (n == null ? '—' : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M` : `${Math.round(n / 1000)}K`);
 const usd = (n: number) => (n === 0 ? '0' : n < 1 ? n.toFixed(2).replace(/0$/, '') : n % 1 ? n.toFixed(1) : String(n));
-const BILL_TR = { subscription: 'abonelik', api: 'API', unknown: '?' } as const;
+const BILL_TR = { subscription: t('abonelik'), api: 'API', unknown: '?' } as const;
+const ROLE_LABEL: Record<Role, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi') };
 
 /** Role settings: the primary and up to four backups, in order. */
 export function AgentSettings({ project, role, onClose }: { project: Project; role: Role; onClose: () => void }) {
@@ -66,11 +68,12 @@ export function AgentSettings({ project, role, onClose }: { project: Project; ro
   };
 
   return (
-    <Modal title={`${ROLE_LABEL_TR[role]} · ajan ve yedekleri`} onClose={onClose} wide>
+    <Modal title={t('{role} · ajan ve yedekleri', { role: ROLE_LABEL[role] })} onClose={onClose} wide>
       <div className="chain">
         <p className="small muted chain-intro">
-          Ana ajan bir API hatasıyla durursa SelfDrive önce aynı ajanla birkaç kez yeniden dener (30 sn, 2 dk, 5 dk). Olmazsa, ya da limit dolduysa veya
-          giriş düştüyse, sıradaki yedeğe geçer ve ona bir devir notu verir (görev, son durum, değişen dosyalar). Görev bitince ana ajana döner.
+          {t(
+            'Ana ajan bir API hatasıyla durursa SelfDrive önce aynı ajanla birkaç kez yeniden dener (30 sn, 2 dk, 5 dk). Olmazsa, ya da limit dolduysa veya giriş düştüyse, sıradaki yedeğe geçer ve ona bir devir notu verir (görev, son durum, değişen dosyalar). Görev bitince ana ajana döner.',
+          )}
         </p>
         {links.map((l, i) => {
           const a = adapters.find((x) => x.id === l.adapter);
@@ -81,7 +84,7 @@ export function AgentSettings({ project, role, onClose }: { project: Project; ro
             <div key={i} className={`chain-link ${i === 0 ? 'primary' : ''}`}>
               <div className="chain-rank">
                 <span className="chain-n">{i + 1}</span>
-                <span className="small muted">{i === 0 ? 'Ana' : 'Yedek'}</span>
+                <span className="small muted">{i === 0 ? t('Ana') : t('Yedek')}</span>
               </div>
               <div className="chain-fields">
                 <select
@@ -90,23 +93,23 @@ export function AgentSettings({ project, role, onClose }: { project: Project; ro
                     const na = adapters.find((x) => x.id === e.target.value)!;
                     set(i, { adapter: na.id, model: null, effort: null, permission: permFor(na.id, na.defaultPermission) });
                   }}
-                  title="Uygulama"
+                  title={t('Uygulama')}
                 >
                   {adapters.map((x) => (
                     <option key={x.id} value={x.id} disabled={!x.installed}>
                       {x.name}
-                      {!x.installed ? ' — kurulu değil' : ''}
+                      {!x.installed ? ` — ${t('kurulu değil')}` : ''}
                       {x.installed && !x.views.includes(wantView) ? ` — ${x.views[0]}` : ''}
                     </option>
                   ))}
                 </select>
-                <button className="chain-model" onClick={() => setPicking(i)} title="Model seç: güç, bağlam, fiyat">
-                  <span>{l.model ?? 'varsayılan model'}</span>
+                <button className="chain-model" onClick={() => setPicking(i)} title={t('Model seç: güç, bağlam, fiyat')}>
+                  <span>{l.model ?? t('varsayılan model')}</span>
                   <ChevronsUpDown />
                 </button>
                 {efforts.length > 0 && (
-                  <select value={l.effort ?? ''} onChange={(e) => set(i, { effort: e.target.value || null })} title="Düşünme seviyesi">
-                    <option value="">effort: varsayılan</option>
+                  <select value={l.effort ?? ''} onChange={(e) => set(i, { effort: e.target.value || null })} title={t('Düşünme seviyesi')}>
+                    <option value="">{t('effort: varsayılan')}</option>
                     {efforts.map((e) => (
                       <option key={e} value={e}>
                         effort: {e}
@@ -114,33 +117,33 @@ export function AgentSettings({ project, role, onClose }: { project: Project; ro
                     ))}
                   </select>
                 )}
-                <select value={l.permission} onChange={(e) => set(i, { permission: e.target.value })} title="Yetki modu" className={perm?.dangerous ? 'danger-sel' : ''}>
+                <select value={l.permission} onChange={(e) => set(i, { permission: e.target.value })} title={t('Yetki modu')} className={perm?.dangerous ? 'danger-sel' : ''}>
                   {a?.permissions.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.label}
-                      {p.dangerous ? ' — onay istemez' : ''}
+                      {p.dangerous ? ` — ${t('onay istemez')}` : ''}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="chain-acts">
                 {i > 0 && (
-                  <button className="ghost icon" onClick={() => move(i, -1)} title="Yukarı">
+                  <button className="ghost icon" onClick={() => move(i, -1)} title={t('Yukarı')}>
                     <ArrowUp />
                   </button>
                 )}
                 {i > 0 && i < links.length - 1 && (
-                  <button className="ghost icon" onClick={() => move(i, 1)} title="Aşağı">
+                  <button className="ghost icon" onClick={() => move(i, 1)} title={t('Aşağı')}>
                     <ArrowDown />
                   </button>
                 )}
                 {i > 0 && (
-                  <button className="ghost icon" onClick={() => setLinks([links[i], ...links.filter((_, j) => j !== i)])} title="Ana yap">
+                  <button className="ghost icon" onClick={() => setLinks([links[i], ...links.filter((_, j) => j !== i)])} title={t('Ana yap')}>
                     <Crown />
                   </button>
                 )}
                 {i > 0 && (
-                  <button className="ghost icon danger" onClick={() => setLinks(links.filter((_, j) => j !== i))} title="Yedeği kaldır">
+                  <button className="ghost icon danger" onClick={() => setLinks(links.filter((_, j) => j !== i))} title={t('Yedeği kaldır')}>
                     <Trash2 />
                   </button>
                 )}
@@ -150,20 +153,20 @@ export function AgentSettings({ project, role, onClose }: { project: Project; ro
         })}
         {links.length < MAX_LINKS ? (
           <button className="ghost with-icon chain-add" onClick={addLink}>
-            <Plus /> Yedek ekle ({links.length}/{MAX_LINKS})
+            <Plus /> {t('Yedek ekle ({count}/{max})', { count: links.length, max: MAX_LINKS })}
           </button>
         ) : (
-          <div className="small muted">En fazla {MAX_LINKS} halka.</div>
+          <div className="small muted">{t('En fazla {n} halka.', { n: MAX_LINKS })}</div>
         )}
         {role === 'auditor' && (
-          <div className="small muted">İpucu: denetçinin yazılımcıdan farklı bir sağlayıcıda olması, ikisinin aynı kör noktaları paylaşmasını önler.</div>
+          <div className="small muted">{t('İpucu: denetçinin yazılımcıdan farklı bir sağlayıcıda olması, ikisinin aynı kör noktaları paylaşmasını önler.')}</div>
         )}
-        <small className="muted">Ana ajanı değiştirmek, çalışıyorsa onu aynı oturumla yeniden başlatır; yalnızca yedekleri değiştirmek çalışan ajana dokunmaz.</small>
+        <small className="muted">{t('Ana ajanı değiştirmek, çalışıyorsa onu aynı oturumla yeniden başlatır; yalnızca yedekleri değiştirmek çalışan ajana dokunmaz.')}</small>
         {error && <div className="error">{error}</div>}
         <div className="row end">
-          <button onClick={onClose}>Vazgeç</button>
+          <button onClick={onClose}>{t('Vazgeç')}</button>
           <button className="primary" onClick={save}>
-            Kaydet
+            {t('Kaydet')}
           </button>
         </div>
       </div>
@@ -216,23 +219,23 @@ function ModelPicker({ adapter, value, onPick, onClose }: { adapter: string; val
     </th>
   );
   return (
-    <Modal title={`${name} · model seç`} onClose={onClose} wide>
+    <Modal title={t('{name} · model seç', { name })} onClose={onClose} wide>
       <div className="mp">
         <div className="mp-tools">
           <span className="fx-filter">
             <Search />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="model ara…" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('model ara…')} />
           </span>
           {hasSub && (
             <label className="small mp-check">
-              <input type="checkbox" checked={subOnly} onChange={(e) => setSubOnly(e.target.checked)} /> yalnızca abonelik
+              <input type="checkbox" checked={subOnly} onChange={(e) => setSubOnly(e.target.checked)} /> {t('yalnızca abonelik')}
             </label>
           )}
         </div>
         {err && <div className="mesh-err">{err}</div>}
         {!rows && !err && (
           <div className="muted small">
-            <Loader2 className="spin" /> Modeller ve katalog alınıyor…
+            <Loader2 className="spin" /> {t('Modeller ve katalog alınıyor…')}
           </div>
         )}
         {rows && (
@@ -240,19 +243,19 @@ function ModelPicker({ adapter, value, onPick, onClose }: { adapter: string; val
             <table className="mp-table">
               <thead>
                 <tr>
-                  {head('name', 'Model')}
-                  {head('context', 'Bağlam', 'Bağlam penceresi (token)')}
-                  <th title="Akıl yürütme (reasoning)">Akıl</th>
-                  {head('cost', '$/1M girdi · çıktı', 'Liste fiyatı, 1 milyon token başına (models.dev)')}
-                  {head('release', 'Çıkış')}
-                  {head('limits', 'Limit 7g', 'SelfDrive\'ın bu modelde gördüğü limit sayısı (son 7 gün)')}
-                  <th>Ödeme</th>
+                  {head('name', t('Model'))}
+                  {head('context', t('Bağlam'), t('Bağlam penceresi (token)'))}
+                  <th title={t('Akıl yürütme (reasoning)')}>{t('Akıl')}</th>
+                  {head('cost', t('$/1M girdi · çıktı'), t('Liste fiyatı, 1 milyon token başına (models.dev)'))}
+                  {head('release', t('Çıkış'))}
+                  {head('limits', t('Limit 7g'), t("SelfDrive'ın bu modelde gördüğü limit sayısı (son 7 gün)"))}
+                  <th>{t('Ödeme')}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className={value == null ? 'sel' : ''} onClick={() => onPick(null)}>
                   <td colSpan={7} className="muted">
-                    Varsayılan model (aracın kendi seçimi)
+                    {t('Varsayılan model (aracın kendi seçimi)')}
                   </td>
                 </tr>
                 {shown.map((r) => (
@@ -276,13 +279,14 @@ function ModelPicker({ adapter, value, onPick, onClose }: { adapter: string; val
           </div>
         )}
         <div className="small muted">
-          Fiyatlar models.dev liste fiyatıdır (USD / 1M token). Abonelikle çalışan araçlarda (Claude Code, Codex, OpenCode Go) ücret yerine aboneliğin limitinden
-          düşer; aboneliklerin model başına limitleri yayımlanmadığı için "Limit 7g" SelfDrive'ın gördüğünü gösterir.
+          {t(
+            'Fiyatlar models.dev liste fiyatıdır (USD / 1M token). Abonelikle çalışan araçlarda (Claude Code, Codex, OpenCode Go) ücret yerine aboneliğin limitinden düşer; aboneliklerin model başına limitleri yayımlanmadığı için "Limit 7g" SelfDrive\'ın gördüğünü gösterir.',
+          )}
         </div>
         <div className="mesh-row">
-          <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="listede yoksa model kimliğini yaz" />
+          <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={t('listede yoksa model kimliğini yaz')} />
           <button disabled={!custom.trim()} onClick={() => onPick(custom.trim())}>
-            Bunu kullan
+            {t('Bunu kullan')}
           </button>
         </div>
       </div>

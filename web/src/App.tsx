@@ -10,6 +10,7 @@ import { StatusBar } from './components/StatusBar.tsx';
 import { SystemMonitor } from './components/SystemMonitor.tsx';
 import { UsageBars } from './components/UsageBars.tsx';
 import { useNarrow } from './narrow.ts';
+import { t } from './i18n.tsx';
 
 /** Height of a folded sidebar section: just its header. */
 const HEAD = 28;
@@ -25,9 +26,9 @@ const ACTIVE_KEY = 'selfdrive.active';
 type SideView = 'projects' | 'agents' | 'settings';
 
 const ACTIVITIES: { id: SideView; icon: LucideIcon; label: string }[] = [
-  { id: 'projects', icon: FolderKanban, label: 'Projeler' },
-  { id: 'agents', icon: Bot, label: 'Ajanlar: sistem promptu, skill, MCP araçları' },
-  { id: 'settings', icon: Settings, label: 'Genel ayarlar' },
+  { id: 'projects', icon: FolderKanban, label: t('Projeler') },
+  { id: 'agents', icon: Bot, label: t('Ajanlar: sistem promptu, skill, MCP araçları') },
+  { id: 'settings', icon: Settings, label: t('Genel ayarlar') },
 ];
 
 export function App() {
@@ -145,20 +146,20 @@ export function App() {
                   const alert = (st?.agents.developer.approvals.length ?? 0) + (st?.agents.manager.approvals.length ?? 0);
                   return (
                     <button key={p.id} className={`etab ${p.id === active ? 'active' : ''}`} onClick={() => setActive(p.id)} title={p.path}>
-                      <StateDot state={st?.agents.manager.state ?? 'stopped'} title="Yönetici" />
-                      <StateDot state={st?.agents.developer.state ?? 'stopped'} title="Yazılımcı" />
-                      {p.settings.auditor && <StateDot state={st?.agents.auditor.state ?? 'stopped'} title="Denetçi" />}
+                      <StateDot state={st?.agents.manager.state ?? 'stopped'} title={t('Yönetici')} />
+                      <StateDot state={st?.agents.developer.state ?? 'stopped'} title={t('Yazılımcı')} />
+                      {p.settings.auditor && <StateDot state={st?.agents.auditor.state ?? 'stopped'} title={t('Denetçi')} />}
                       <span>{p.name}</span>
                       {alert + (st?.attention?.length ?? 0) > 0 && <span className="badge warn">{alert + (st?.attention?.length ?? 0)}</span>}
                       {p.settings.fullAuto && p.running && (
-                        <span className="badge auto" title="Tam otomatik">
+                        <span className="badge auto" title={t('Tam otomatik')}>
                           <Zap />
                         </span>
                       )}
                     </button>
                   );
                 })}
-                <button className="etab add" onClick={() => setCreating(true)} title="Proje ekle">
+                <button className="etab add" onClick={() => setCreating(true)} title={t('Proje ekle')}>
                   <Plus />
                 </button>
               </div>
@@ -167,14 +168,14 @@ export function App() {
               ) : (
                 machine && !online ? (
                   <div className="empty">
-                    <h2>Uzak makine bekleniyor…</h2>
-                    <p className="muted small">Bağlantı gelince projeleri burada görünür.</p>
+                    <h2>{t('Uzak makine bekleniyor…')}</h2>
+                    <p className="muted small">{t('Bağlantı gelince projeleri burada görünür.')}</p>
                   </div>
                 ) : (
                 <div className="empty">
-                  <h2>Henüz proje yok</h2>
+                  <h2>{t('Henüz proje yok')}</h2>
                   <button className="primary" onClick={() => setCreating(true)}>
-                    İlk projeyi ekle
+                    {t('İlk projeyi ekle')}
                   </button>
                 </div>
                 )
@@ -212,7 +213,7 @@ export function App() {
           ))}
           <div className="spacer" />
           <InboxBell onOpenProject={(id) => (setActive(id), setDrawer(false))} />
-          <button className="help-btn" title="Kullanım kılavuzu" onClick={() => setHelp(true)}>
+          <button className="help-btn" title={t('Kullanım kılavuzu')} onClick={() => setHelp(true)}>
             <HelpIcon />
           </button>
         </nav>

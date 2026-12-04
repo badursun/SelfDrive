@@ -5,6 +5,7 @@ import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
 import { AgentRuntime, chatItem, type AgentHost } from './base.ts';
 import { codexPermission } from '../adapters/codexShared.ts';
 import { SKILL_PATH } from '../config.ts';
+import { t } from '../i18n.ts';
 
 /** Codex through `codex app-server` (JSON-RPC, thread/turn model). Used for chat views. */
 /** Codex reports a hit quota as codexErrorInfo "usageLimitExceeded" (string or tagged object). */
@@ -273,7 +274,7 @@ export class CodexAppServerAgent extends AgentRuntime {
           role,
           source: 'permission',
           autoOption: 'acceptForSession',
-          title: 'Komut çalıştırılsın mı?',
+          title: t('Komut çalıştırılsın mı?'),
           detail: [p.command ?? (Array.isArray(p.command) ? p.command.join(' ') : ''), p.cwd, p.reason].filter(Boolean).join('\n'),
           options: [
             { id: 'accept', label: 'Allow', kind: 'allow' },
@@ -291,7 +292,7 @@ export class CodexAppServerAgent extends AgentRuntime {
           role,
           source: 'permission',
           autoOption: 'acceptForSession',
-          title: 'Dosya değişiklikleri uygulansın mı?',
+          title: t('Dosya değişiklikleri uygulansın mı?'),
           detail: [p.reason, p.grantRoot].filter(Boolean).join('\n') || 'The agent wants to edit files.',
           options: [
             { id: 'accept', label: 'Allow', kind: 'allow' },

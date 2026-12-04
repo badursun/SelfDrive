@@ -5,8 +5,9 @@ import type { Project } from '../../../server/types.ts';
 import { api, onMessage } from '../api.ts';
 import { Modal, timeOf } from './bits.tsx';
 import { useAlert, useConfirm } from './ui.tsx';
+import { t } from '../i18n.tsx';
 
-const VERDICT: Record<string, string> = { pass: 'doğrulandı', fail: 'düzeltme', needs_evidence: 'kanıt eksik', override: 'elle bitti' };
+const VERDICT: Record<string, string> = { pass: t('doğrulandı'), fail: t('düzeltme'), needs_evidence: t('kanıt eksik'), override: t('elle bitti') };
 
 /** Closed tasks as git checkpoints: what each changed, and a one-click revert of its commits. */
 export function PointsPanel({ project }: { project: Project }) {
@@ -24,19 +25,22 @@ export function PointsPanel({ project }: { project: Project }) {
 
   const revert = async (p: TaskPoint) => {
     const ok = await confirm({
-      title: `#${p.taskId} geri alınsın mı?`,
-      description: `Bu görevin ${p.commits.length} commit'i "git revert" ile geri alınır: geçmiş silinmez, üstüne geri alan commit'ler eklenir. Çalışma alanı temiz olmalı. Yöneticiye not düşülür.`,
-      confirmLabel: 'Geri al',
+      title: t('#{id} geri alınsın mı?', { id: p.taskId }),
+      description: t(
+        "Bu görevin {n} commit'i \"{cmd}\" ile geri alınır: geçmiş silinmez, üstüne geri alan commit'ler eklenir. Çalışma alanı temiz olmalı. Yöneticiye not düşülür.",
+        { n: p.commits.length, cmd: 'git revert' },
+      ),
+      confirmLabel: t('Geri al'),
       destructive: true,
     });
     if (!ok) return;
     setBusy(p.taskId);
     try {
       const r = await api<{ reverted: number }>('POST', `/projects/${project.id}/points/${p.taskId}/revert`, {});
-      alert('Geri alındı', `${r.reverted} commit geri alındı.`);
+      alert(t('Geri alındı'), t('{n} commit geri alındı.', { n: r.reverted }));
       void load();
     } catch (e: any) {
-      alert('Geri alınamadı', e.message);
+      alert(t('Geri alınamadı'), e.message);
     } finally {
       setBusy(null);
     }
@@ -46,16 +50,17 @@ export function PointsPanel({ project }: { project: Project }) {
     <div className="side-panel">
       <div className="sp-head">
         <GitCommitHorizontal />
-        <b>Kontrol noktaları</b>
+        <b>{t('Kontrol noktaları')}</b>
         <span className="muted small">{points?.length ?? 0}</span>
       </div>
       <div className="sp-note muted small">
-        Biten her görevin git kaydı: başladığı ve bittiği nokta, aradaki commit'ler ve değişen satırlar. Değişikliklere bakabilir, gerekirse görevin
-        commit'lerini tek seferde geri alabilirsin.
+        {t(
+          "Biten her görevin git kaydı: başladığı ve bittiği nokta, aradaki commit'ler ve değişen satırlar. Değişikliklere bakabilir, gerekirse görevin commit'lerini tek seferde geri alabilirsin.",
+        )}
       </div>
       <div className="sp-list">
-        {!points && <div className="muted small sp-empty">Yükleniyor…</div>}
-        {points?.length === 0 && <div className="muted small sp-empty">Henüz kapanan görev yok. Bir görev "bitti"ye geçince burada görünür.</div>}
+        {!points && <div className="muted small sp-empty">{t('Yükleniyor…')}</div>}
+        {points?.length === 0 && <div className="muted small sp-empty">{t('Henüz kapanan görev yok. Bir görev "bitti"ye geçince burada görünür.')}</div>}
         {points?.map((p) => (
           <div key={p.taskId} className={`point ${p.reverted ? 'reverted' : ''}`}>
             <button className="point-head" onClick={() => setOpen(open === p.taskId ? null : p.taskId)}>
@@ -67,17 +72,17 @@ export function PointsPanel({ project }: { project: Project }) {
             <div className="point-meta small">
               <span className="muted">{timeOf(p.closedAt)}</span>
               {p.verdict && <span className={`vchip ${p.verdict}`}>{VERDICT[p.verdict] ?? p.verdict}</span>}
-              <span>{p.commits.length} commit</span>
+              <span>{t('{n} commit', { n: p.commits.length })}</span>
               {p.files > 0 && (
                 <span>
-                  {p.files} dosya <span className="ok-text">+{p.insertions}</span> <span className="bad-text">−{p.deletions}</span>
+                  {t('{n} dosya', { n: p.files })} <span className="ok-text">+{p.insertions}</span> <span className="bad-text">−{p.deletions}</span>
                 </span>
               )}
-              {p.reverted && <span className="bad-text">geri alındı</span>}
+              {p.reverted && <span className="bad-text">{t('geri alındı')}</span>}
             </div>
             {p.dirty.length > 0 && (
               <div className="point-warn small" title={p.dirty.join('\n')}>
-                <TriangleAlert /> Kapanırken {p.dirty.length} commit edilmemiş değişiklik vardı (görevin commit'lerinde yok)
+                <TriangleAlert /> {t("Kapanırken {n} commit edilmemiş değişiklik vardı (görevin commit'lerinde yok)", { n: p.dirty.length })}
               </div>
             )}
             {open === p.taskId && (
@@ -89,13 +94,13 @@ export function PointsPanel({ project }: { project: Project }) {
                     </div>
                   ))
                 ) : (
-                  <div className="muted small">Bu görev sırasında commit atılmadı.</div>
+                  <div className="muted small">{t('Bu görev sırasında commit atılmadı.')}</div>
                 )}
                 <div className="row" style={{ marginTop: 6 }}>
-                  {p.commits.length > 0 && <button onClick={() => setDiff(p)}>Değişiklikler</button>}
+                  {p.commits.length > 0 && <button onClick={() => setDiff(p)}>{t('Değişiklikler')}</button>}
                   {p.commits.length > 0 && !p.reverted && (
                     <button className="ghost danger with-icon" disabled={busy === p.taskId} onClick={() => revert(p)}>
-                      {busy === p.taskId ? <Loader2 className="spin" /> : <RotateCcw />} Geri al
+                      {busy === p.taskId ? <Loader2 className="spin" /> : <RotateCcw />} {t('Geri al')}
                     </button>
                   )}
                 </div>
@@ -117,12 +122,12 @@ export function PointsPanel({ project }: { project: Project }) {
 function DiffView({ projectId, point, onClose }: { projectId: string; point: TaskPoint; onClose: () => void }) {
   const [d, setD] = useState<{ stat: string; diff: string; truncated: boolean } | null>(null);
   useEffect(() => {
-    api<{ stat: string; diff: string; truncated: boolean }>('GET', `/projects/${projectId}/points/${point.taskId}/diff`).then(setD, () => setD({ stat: '', diff: '(okunamadı)', truncated: false }));
+    api<{ stat: string; diff: string; truncated: boolean }>('GET', `/projects/${projectId}/points/${point.taskId}/diff`).then(setD, () => setD({ stat: '', diff: t('(okunamadı)'), truncated: false }));
   }, [point.taskId]);
   return (
-    <Modal title={`#${point.taskId} ${point.title} · değişiklikler`} onClose={onClose} wide>
+    <Modal title={t('#{id} {title} · değişiklikler', { id: point.taskId, title: point.title })} onClose={onClose} wide>
       {!d ? (
-        <div className="muted">Yükleniyor…</div>
+        <div className="muted">{t('Yükleniyor…')}</div>
       ) : (
         <div className="diff-view">
           <pre className="diff-stat">{d.stat}</pre>
@@ -133,7 +138,7 @@ function DiffView({ projectId, point, onClose }: { projectId: string; point: Tas
               </div>
             ))}
           </pre>
-          {d.truncated && <div className="muted small">Fark çok büyük; ilk 400 KB gösteriliyor.</div>}
+          {d.truncated && <div className="muted small">{t('Fark çok büyük; ilk 400 KB gösteriliyor.')}</div>}
         </div>
       )}
     </Modal>

@@ -1,4 +1,5 @@
 import { parseResetText } from './usage.ts';
+import { t } from './i18n.ts';
 
 /**
  * Why an agent's turn failed, in four classes, from what each CLI actually reports:
@@ -92,10 +93,16 @@ const firstLine = (s: string) =>
     .find(Boolean)
     ?.slice(0, 240) ?? '';
 
-/** Turkish one-liners for the chat and the event log. */
-export const KIND_TR: Record<FailureKind, string> = {
-  transient: 'geçici API hatası',
-  limit: 'kullanım limiti',
-  auth: 'giriş / yetki hatası',
-  task: 'görev hatası',
-};
+/** One-liners for the chat (interface language). */
+export function kindLabel(kind: FailureKind): string {
+  switch (kind) {
+    case 'transient':
+      return t('geçici API hatası');
+    case 'limit':
+      return t('kullanım limiti');
+    case 'auth':
+      return t('giriş / yetki hatası');
+    default:
+      return t('görev hatası');
+  }
+}

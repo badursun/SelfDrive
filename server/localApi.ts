@@ -12,6 +12,7 @@ import { usageView } from './usage.ts';
 import { safeRestart, updateState } from './safeRestart.ts';
 import { ROLES, type Role } from './types.ts';
 import type { ProjectRuntime } from './orchestrator.ts';
+import { t } from './i18n.ts';
 
 /**
  * A narrow API for the macOS menu bar app (menubar/): a summary, pause/resume, open/close a project, stop SelfDrive.
@@ -60,14 +61,16 @@ function gate(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-const STATE_TR: Record<string, string> = { stopped: 'kapalı', starting: 'açılıyor', idle: 'boşta', working: 'çalışıyor', waiting: 'onay bekliyor', error: 'hata' };
+/** An agent state for the menu bar (interface language; the field keeps its old name `stateTr`). */
+const stateLabel = (s: string): string =>
+  ({ stopped: t('kapalı'), starting: t('açılıyor'), idle: t('boşta'), working: t('çalışıyor'), waiting: t('onay bekliyor'), error: t('hata') })[s] ?? s;
 
 export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () => void) {
   const r = express.Router();
   r.use(gate);
   // `selfdrive pair-code` / `selfdrive invite` on a machine you are not sitting at (no password needed, this machine only).
   r.post('/mesh/code', (_req, res) => {
-    if (!mesh.node().enabled) return res.status(400).json({ error: 'makineler arası bağlantı kapalı' });
+    if (!mesh.node().enabled) return res.status(400).json({ error: t('makineler arası bağlantı kapalı') });
     res.json(mesh.newCode());
   });
   r.post('/mesh/invite', (_req, res) => {
@@ -98,7 +101,7 @@ export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () =
         .filter((role) => role !== 'auditor' || p.settings.auditor)
         .map((role) => {
           const st = rt.status(role);
-          return { role, state: st.state, stateTr: STATE_TR[st.state] ?? st.state, activity: st.activity ?? '' };
+          return { role, state: st.state, stateTr: stateLabel(st.state), activity: st.activity ?? '' };
         });
       return {
         id: p.id,
@@ -112,7 +115,7 @@ export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () =
       };
     });
     const last = metrics().samples.at(-1) ?? null;
-    res.json({ pid: process.pid, caffeinated: caffeinated(), projects, system: last, usage: usageView() });
+    res.json({ pid: process.pid, caffeinated: caffeinated(), projects, system: last, usage: usageView(), uiLanguage: db.globalSettings.get().uiLanguage });
   });
   const act = (fn: (rt: ProjectRuntime) => Promise<unknown>) => async (req: Request, res: Response) => {
     try {

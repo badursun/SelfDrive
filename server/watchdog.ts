@@ -1,9 +1,10 @@
 import { bus } from './bus.ts';
 import * as db from './db.ts';
-import { allRuntimes, runtime } from './orchestrator.ts';
+import { allRuntimes, roleLabel, runtime } from './orchestrator.ts';
+import { locale, t } from './i18n.ts';
 import { metrics } from './sysmetrics.ts';
 import { usageView } from './usage.ts';
-import { ROLE_LABEL_TR, ROLES, type Role } from './types.ts';
+import { ROLES, type Role } from './types.ts';
 
 /**
  * Bekçi (watchdog): a background check every 20 s that keeps unattended work from silently hanging.
@@ -54,7 +55,7 @@ async function tick() {
   const cfg = db.globalSettings.get().watchdog;
   const checks: WatchCheck[] = [];
   if (!cfg.enabled) {
-    state = { ...state, mood: 'sleep', checks: [{ id: 'off', label: 'Bekçi kapalı', level: 'ok', detail: 'Genel ayarlar > Bekçi' }], lastRun: Date.now() };
+    state = { ...state, mood: 'sleep', checks: [{ id: 'off', label: t('Bekçi kapalı'), level: 'ok', detail: t('Genel ayarlar > Bekçi') }], lastRun: Date.now() };
     bus.send({ type: 'watchdog', state });
     return;
   }
@@ -67,14 +68,14 @@ async function tick() {
   for (const rt of live) {
     for (const role of ROLES as readonly Role[]) {
       const a = rt.agents[role];
-      const t = a?.tool;
-      if (!a || a.state !== 'working' || !t) continue;
-      const key = `${rt.project.id}:${role}:${t.since}`;
+      const tool = a?.tool;
+      if (!a || a.state !== 'working' || !tool) continue;
+      const key = `${rt.project.id}:${role}:${tool.since}`;
       seen.add(key);
-      const age = Date.now() - t.since;
-      const who = `${rt.project.name} · ${ROLE_LABEL_TR[role]}`;
+      const age = Date.now() - tool.since;
+      const who = `${rt.project.name} · ${roleLabel(role)}`;
       if (age < cfg.toolWarnMin * 60_000) continue;
-      long.push(`${who}: ${t.name} ${mins(age)} dk`);
+      long.push(t('{who}: {tool} {n} dk', { who, tool: tool.name, n: mins(age) }));
       const done = handled.get(key);
       if (!done) {
         handled.set(key, 'warn');
@@ -85,20 +86,26 @@ async function tick() {
           kind: 'system',
           wake: false,
           steer: true,
-          text: `[SelfDrive watchdog] Your ${t.name} call (${t.detail.slice(0, 120)}) has been running for ${mins(age)} min. If it hangs or waits for input, stop it and continue another way. If it is legitimately long, say so in one line and keep going.`,
+          text: `[SelfDrive watchdog] Your ${tool.name} call (${tool.detail.slice(0, 120)}) has been running for ${mins(age)} min. If it hangs or waits for input, stop it and continue another way. If it is legitimately long, say so in one line and keep going.`,
         });
-        rt.event('watchdog', `${role}: ${t.name} running ${mins(age)} min; agent asked whether it hangs`);
-        act(`${who}: ${t.name} ${mins(age)} dakikadır sürüyor; ajana takılıp takılmadığı soruldu`, rt.project.name);
+        rt.event('watchdog', `${role}: ${tool.name} running ${mins(age)} min; agent asked whether it hangs`);
+        act(t('{who}: {tool} {n} dakikadır sürüyor; ajana takılıp takılmadığı soruldu', { who, tool: tool.name, n: mins(age) }), rt.project.name);
       } else if (done === 'warn' && age >= cfg.toolAlertMin * 60_000) {
         handled.set(key, 'alert');
         rt.requestUser(
           role,
-          `${ROLE_LABEL_TR[role]} ajanının ${t.name} çağrısı ${mins(age)} dakikadır sürüyor:\n\n\`${t.detail.slice(0, 300)}\`\n\nAjana ${cfg.toolWarnMin}. dakikada soruldu; hâlâ bitmedi.`,
-          'Turu keseyim mi, beklesin mi?',
-          ['Turu kes ve başka yoldan devam etsin', 'Beklesin, normal bir iş'],
+          t('{role} ajanının {tool} çağrısı {n} dakikadır sürüyor:\n\n`{detail}`\n\nAjana {warnMin}. dakikada soruldu; hâlâ bitmedi.', {
+            role: roleLabel(role),
+            tool: tool.name,
+            n: mins(age),
+            detail: tool.detail.slice(0, 300),
+            warnMin: cfg.toolWarnMin,
+          }),
+          t('Turu keseyim mi, beklesin mi?'),
+          [t('Turu kes ve başka yoldan devam etsin'), t('Beklesin, normal bir iş')],
           true,
         );
-        act(`${who}: ${t.name} ${mins(age)} dk — sana soruldu`, rt.project.name);
+        act(t('{who}: {tool} {n} dk — sana soruldu', { who, tool: tool.name, n: mins(age) }), rt.project.name);
       } else if (done === 'alert' && cfg.autoKillMin > 0 && age >= cfg.autoKillMin * 60_000 && rt.settings.fullAuto) {
         handled.set(key, 'kill');
         await a.interrupt().catch(() => {});
@@ -106,10 +113,10 @@ async function tick() {
           sender: 'system',
           recipient: role,
           kind: 'system',
-          text: `[SelfDrive watchdog] Your ${t.name} call ran ${mins(age)} min and was interrupted (full-auto). Do not run it the same way again: find out why it hangs (timeouts, waiting for input, a server that never exits) and continue.`,
+          text: `[SelfDrive watchdog] Your ${tool.name} call ran ${mins(age)} min and was interrupted (full-auto). Do not run it the same way again: find out why it hangs (timeouts, waiting for input, a server that never exits) and continue.`,
         });
-        rt.event('watchdog', `${role}: ${t.name} interrupted after ${mins(age)} min (full-auto)`);
-        act(`${who}: ${t.name} ${mins(age)} dk sonra kesildi (tam otomatik)`, rt.project.name);
+        rt.event('watchdog', `${role}: ${tool.name} interrupted after ${mins(age)} min (full-auto)`);
+        act(t('{who}: {tool} {n} dk sonra kesildi (tam otomatik)', { who, tool: tool.name, n: mins(age) }), rt.project.name);
       }
       toolLevel = handled.get(key) === 'warn' ? (toolLevel === 'alert' ? 'alert' : 'watch') : 'alert';
     }
@@ -117,9 +124,9 @@ async function tick() {
   for (const k of handled.keys()) if (!seen.has(k)) handled.delete(k);
   checks.push({
     id: 'tools',
-    label: 'Uzun süren işler',
+    label: t('Uzun süren işler'),
     level: long.length ? toolLevel : 'ok',
-    detail: long.length ? long.join(' · ') : `${cfg.toolWarnMin} dakikayı geçen araç çağrısı yok`,
+    detail: long.length ? long.join(' · ') : t('{n} dakikayı geçen araç çağrısı yok', { n: cfg.toolWarnMin }),
   });
 
   // ---- memory pressure ----
@@ -133,8 +140,8 @@ async function tick() {
       for (const rt of live) {
         if (rt.project.hold) continue;
         memoryHeld.add(rt.project.id);
-        await rt.hold(false, { reason: 'memory', note: `Bellek baskısı kritik (${memLine}); normale dönünce kendiliğinden devam edecek` });
-        act(`${rt.project.name}: bellek baskısı kritik, duraklatıldı`, rt.project.name);
+        await rt.hold(false, { reason: 'memory', note: t('Bellek baskısı kritik ({memory}); normale dönünce kendiliğinden devam edecek', { memory: memLine }) });
+        act(t('{project}: bellek baskısı kritik, duraklatıldı', { project: rt.project.name }), rt.project.name);
       }
     }
   } else {
@@ -146,20 +153,20 @@ async function tick() {
         const rt = runtime(id);
         if (rt.project.hold?.reason === 'memory') {
           await rt.unhold('auto');
-          act(`${rt.project.name}: bellek normale döndü, devam ediyor`, rt.project.name);
+          act(t('{project}: bellek normale döndü, devam ediyor', { project: rt.project.name }), rt.project.name);
         }
       }
     }
   }
   checks.push({
     id: 'memory',
-    label: 'Bellek',
+    label: t('Bellek'),
     // macOS sits at "warn" for long stretches under normal load: only critical counts as a problem.
     level: pressure >= 4 ? 'alert' : 'ok',
     detail:
-      (pressure >= 4 ? 'KRİTİK' : pressure === 2 ? 'uyarı seviyesinde' : 'normal') +
+      (pressure >= 4 ? t('KRİTİK') : pressure === 2 ? t('uyarı seviyesinde') : t('normal')) +
       (memLine ? ` · ${memLine}` : '') +
-      (memoryHeld.size ? ` · ${memoryHeld.size} proje bellek yüzünden duraklatıldı` : ''),
+      (memoryHeld.size ? ` · ${t('{n} proje bellek yüzünden duraklatıldı', { n: memoryHeld.size })}` : ''),
   });
 
   // ---- usage limits / login ----
@@ -169,22 +176,26 @@ async function tick() {
   const expiring = usage.filter((u) => u.loginExpiresAt && u.loginExpiresAt - Date.now() < 3 * 86400_000);
   checks.push({
     id: 'limits',
-    label: 'Kullanım limitleri',
+    label: t('Kullanım limitleri'),
     level: limited.length || expiring.some((u) => u.loginExpiresAt! - Date.now() < 86400_000) ? 'alert' : high.length || expiring.length ? 'watch' : 'ok',
     detail: [
-      ...limited.map((u) => `${u.name} limiti doldu, ${new Date(u.limitedUntil!).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de devam`),
+      ...limited.map((u) =>
+        t('{name} limiti doldu, {time}\'de devam', { name: u.name, time: new Date(u.limitedUntil!).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) }),
+      ),
       ...high,
-      ...expiring.map((u) => `${u.name} oturumu ${new Date(u.loginExpiresAt!).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} bitiyor`),
-    ].join(' · ') || 'limitler rahat',
+      ...expiring.map((u) =>
+        t('{name} oturumu {date} bitiyor', { name: u.name, date: new Date(u.loginExpiresAt!).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) }),
+      ),
+    ].join(' · ') || t('limitler rahat'),
   });
 
   // ---- waiting on the user ----
   const asks = db.projects.list().flatMap((p) => db.attention.open(p.id).map(() => p.name));
   checks.push({
     id: 'asks',
-    label: 'Seni bekleyenler',
+    label: t('Seni bekleyenler'),
     level: asks.length ? 'watch' : 'ok',
-    detail: asks.length ? `${asks.length} uyarı: ${[...new Set(asks)].join(', ')}` : 'bekleyen karar yok',
+    detail: asks.length ? t('{n} uyarı: {projects}', { n: asks.length, projects: [...new Set(asks)].join(', ') }) : t('bekleyen karar yok'),
   });
 
   const worst = checks.some((c) => c.level === 'alert') ? 'alert' : checks.some((c) => c.level === 'watch') ? 'watch' : 'ok';

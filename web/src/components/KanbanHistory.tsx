@@ -1,28 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Evidence, Task, TaskHistoryItem } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { HistoryLine, TaskDialog } from './Kanban.tsx';
 import { ReportView } from './ReportView.tsx';
 import { FileBarChart } from 'lucide-react';
+import { fmtDateTime, fmtTime, t, tx } from '../i18n.tsx';
 
 /** When the user last looked at a project (the tab was visible), per project. */
 export const lastSeenKey = (projectId: string) => `selfdrive.lastSeen.${projectId}`;
 
 const PRESETS: { id: string; label: string; ms?: number }[] = [
-  { id: 'seen', label: 'Son bakışımdan beri' },
-  { id: '1h', label: 'Son 1 saat', ms: 3600_000 },
-  { id: '6h', label: 'Son 6 saat', ms: 6 * 3600_000 },
-  { id: '24h', label: 'Son 24 saat', ms: 24 * 3600_000 },
-  { id: 'custom', label: 'Tarih / saat seç' },
+  { id: 'seen', label: t('Son bakışımdan beri') },
+  { id: '1h', label: t('Son 1 saat'), ms: 3600_000 },
+  { id: '6h', label: t('Son 6 saat'), ms: 6 * 3600_000 },
+  { id: '24h', label: t('Son 24 saat'), ms: 24 * 3600_000 },
+  { id: 'custom', label: t('Tarih / saat seç') },
 ];
 
-const toLocalInput = (t: number) => {
-  const d = new Date(t - new Date().getTimezoneOffset() * 60_000);
+const toLocalInput = (ts: number) => {
+  const d = new Date(ts - new Date().getTimezoneOffset() * 60_000);
   return d.toISOString().slice(0, 16);
 };
-const dayHour = (t: number) =>
-  new Date(t).toLocaleString('tr-TR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(/:\d\d$/, ':00');
-const hm = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const dayHour = (ts: number) =>
+  fmtDateTime(ts, { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(/:\d\d$/, ':00');
+const hm = (ts: number) => fmtTime(ts, { hour: '2-digit', minute: '2-digit' });
 
 /** Kanban timeline: what happened to which task since a chosen moment; a click opens the task. */
 export function KanbanHistory({ projectId, tasks, evidence, awayFrom }: { projectId: string; tasks: Task[]; evidence: Evidence[]; awayFrom: number | null }) {
@@ -83,9 +84,9 @@ export function KanbanHistory({ projectId, tasks, evidence, awayFrom }: { projec
     groups.at(-1)!.list.push(h);
   }
 
-  const chip = (id: string, n: number, label: string, cls = '') => (
+  const chip = (id: string, n: number, label: ReactNode, cls = '') => (
     <button key={id} className={`kh-chip ${cls} ${only === id ? 'on' : ''}`} disabled={!n} onClick={() => setOnly(only === id ? null : id)}>
-      <b>{n}</b> {label}
+      {label}
     </button>
   );
 
@@ -100,29 +101,29 @@ export function KanbanHistory({ projectId, tasks, evidence, awayFrom }: { projec
           ))}
         </select>
         {preset === 'custom' && <input type="datetime-local" value={custom} onChange={(e) => setCustom(e.target.value)} />}
-        <button className="with-icon" onClick={() => setReport(true)} title="Bu aralığın tek sayfalık özeti">
-          <FileBarChart /> Rapor
+        <button className="with-icon" onClick={() => setReport(true)} title={t('Bu aralığın tek sayfalık özeti')}>
+          <FileBarChart /> {t('Rapor')}
         </button>
         <span className="kh-chips">
-          {chip('done', counts.done, 'bitti', 'c-done')}
-          {chip('review', counts.review, 'incelemeye', 'c-review')}
-          {chip('blocked', counts.blocked, 'engellendi', 'c-blocked')}
-          {chip('created', counts.created, 'yeni görev')}
-          {chip('verdict', counts.verdict, 'karar')}
-          {chip('comment', counts.comment, 'yorum')}
-          {chip('moved', counts.moved, 'taşıma')}
+          {chip('done', counts.done, tx('<b>{n}</b> bitti', { n: counts.done }), 'c-done')}
+          {chip('review', counts.review, tx('<b>{n}</b> incelemeye', { n: counts.review }), 'c-review')}
+          {chip('blocked', counts.blocked, tx('<b>{n}</b> engellendi', { n: counts.blocked }), 'c-blocked')}
+          {chip('created', counts.created, tx('<b>{n}</b> yeni görev', { n: counts.created }))}
+          {chip('verdict', counts.verdict, tx('<b>{n}</b> karar', { n: counts.verdict }))}
+          {chip('comment', counts.comment, tx('<b>{n}</b> yorum', { n: counts.comment }))}
+          {chip('moved', counts.moved, tx('<b>{n}</b> taşıma', { n: counts.moved }))}
         </span>
       </div>
       <div className="kh-list">
-        {!items && <div className="muted small">Yükleniyor…</div>}
-        {items && !filtered.length && <div className="muted small">Bu aralıkta kanbanda bir değişiklik yok.</div>}
+        {!items && <div className="muted small">{t('Yükleniyor…')}</div>}
+        {items && !filtered.length && <div className="muted small">{t('Bu aralıkta kanbanda bir değişiklik yok.')}</div>}
         {groups.map((g) => (
           <div key={g.key} className="kh-group">
             <div className="kh-group-head">{g.key}</div>
             {g.list.map((h, i) => {
-              const t = tasks.find((x) => x.id === h.taskId);
+              const task = tasks.find((x) => x.id === h.taskId);
               return (
-                <div key={i} className={`kh-row ${t ? 'link' : ''}`} onClick={() => t && setOpen(t)} title={t ? 'Görevi aç' : 'Görev silinmiş'}>
+                <div key={i} className={`kh-row ${task ? 'link' : ''}`} onClick={() => task && setOpen(task)} title={task ? t('Görevi aç') : t('Görev silinmiş')}>
                   <span className="kh-time">{hm(h.ts)}</span>
                   <HistoryLine h={h} withTask />
                 </div>

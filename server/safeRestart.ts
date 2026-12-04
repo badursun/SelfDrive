@@ -5,6 +5,7 @@ import { bus } from './bus.ts';
 import { DATA_DIR } from './config.ts';
 import { allRuntimes, runtime } from './orchestrator.ts';
 import type { Role } from './types.ts';
+import { t } from './i18n.ts';
 
 /**
  * "Güvenli güncelleme": restart the daemon without losing work.
@@ -20,6 +21,8 @@ export interface UpdateState {
   /** Projects still settling while pausing. */
   waiting: string[];
   since: number | null;
+  /** Set when a safe restart has just finished (phase idle): the UI shows its "done" note from this, not from `detail`. */
+  done?: boolean;
 }
 
 const PLAN = join(DATA_DIR, 'restart-plan.json');
@@ -32,13 +35,13 @@ function set(next: Partial<UpdateState>) {
 export const updateState = () => state;
 
 export async function safeRestart(opts: { timeoutMin?: number } = {}) {
-  if (state.phase !== 'idle') throw new Error('Güvenli güncelleme zaten sürüyor');
+  if (state.phase !== 'idle') throw new Error(t('Güvenli güncelleme zaten sürüyor'));
   const live = allRuntimes().filter((rt) => rt.isActive());
   // Only the agents that were actually running come back (a stopped manager stays stopped).
   const plan = live.map((rt) => ({ id: rt.project.id, name: rt.project.name, wasHeld: !!rt.project.hold, roles: rt.runningRoles() }));
-  set({ phase: 'pausing', detail: live.length ? 'Projeler duraklatılıyor' : 'Çalışan proje yok', waiting: [], since: Date.now() });
+  set({ phase: 'pausing', detail: live.length ? t('Projeler duraklatılıyor') : t('Çalışan proje yok'), waiting: [], since: Date.now(), done: false });
   try {
-    for (const rt of live) if (!rt.project.hold) await rt.hold(false, { note: 'Güvenli yeniden başlatma için duraklatıldı' });
+    for (const rt of live) if (!rt.project.hold) await rt.hold(false, { note: t('Güvenli yeniden başlatma için duraklatıldı') });
     const deadline = Date.now() + (opts.timeoutMin ?? 15) * 60_000;
     for (;;) {
       const waiting = live.filter((rt) => rt.project.hold?.state === 'pausing' && rt.isActive()).map((rt) => rt.project.name);
@@ -48,15 +51,15 @@ export async function safeRestart(opts: { timeoutMin?: number } = {}) {
         for (const rt of live) if (rt.project.hold?.state === 'pausing') await rt.hold(true);
         break;
       }
-      set({ detail: `Ajanlar işini güvenli noktaya getiriyor: ${waiting.join(', ')}`, waiting });
+      set({ detail: t('Ajanlar işini güvenli noktaya getiriyor: {projects}', { projects: waiting.join(', ') }), waiting });
       await new Promise((r) => setTimeout(r, 1000));
     }
   } catch (e: any) {
-    set({ phase: 'idle', detail: `Durduruldu: ${e.message}`, waiting: [] });
+    set({ phase: 'idle', detail: t('Durduruldu: {error}', { error: e.message }), waiting: [] });
     throw e;
   }
   writeFileSync(PLAN, JSON.stringify({ at: Date.now(), projects: plan }, null, 2));
-  set({ phase: 'restarting', detail: 'SelfDrive yeniden başlatılıyor', waiting: [] });
+  set({ phase: 'restarting', detail: t('SelfDrive yeniden başlatılıyor'), waiting: [] });
   restartProcess();
 }
 
@@ -87,7 +90,7 @@ export async function resumeAfterRestart() {
     rmSync(PLAN, { force: true });
   }
   if (Date.now() - plan.at > 30 * 60_000) return; // stale plan: do nothing on our own
-  set({ phase: 'resuming', detail: 'Ajanlar kayıtlı oturumlarıyla açılıyor', waiting: [], since: Date.now() });
+  set({ phase: 'resuming', detail: t('Ajanlar kayıtlı oturumlarıyla açılıyor'), waiting: [], since: Date.now(), done: false });
   for (const p of plan.projects) {
     try {
       const rt = runtime(p.id);
@@ -100,5 +103,5 @@ export async function resumeAfterRestart() {
       console.error('[safe-restart]', p.name, e.message);
     }
   }
-  set({ phase: 'idle', detail: `Güncelleme tamamlandı (${plan.projects.length} proje devam ediyor)`, waiting: [], since: Date.now() });
+  set({ phase: 'idle', detail: t('Güncelleme tamamlandı ({n} proje devam ediyor)', { n: plan.projects.length }), waiting: [], since: Date.now(), done: true });
 }

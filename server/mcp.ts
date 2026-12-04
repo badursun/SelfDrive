@@ -7,6 +7,7 @@ import * as db from './db.ts';
 import * as mail from './mail.ts';
 import { runtime, type ProjectRuntime } from './orchestrator.ts';
 import { TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
+import { t } from './i18n.ts';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const taskLine = (t: Task) => `#${t.id} [${t.status}] (${t.priority}) ${t.title}${t.comments ? ` · ${t.comments} comment(s)` : ''}`;
@@ -182,7 +183,7 @@ export const TOOLS: ToolDef[] = [
     run: ({ reason, resume_in_minutes }, c) => {
       if (c.rt.project.hold) return 'The project is already paused.';
       const resumeAt = resume_in_minutes ? Date.now() + resume_in_minutes * 60_000 : null;
-      void c.rt.hold(false, { reason: 'user', note: `Yönetici duraklattı: ${reason}`, resumeAt });
+      void c.rt.hold(false, { reason: 'user', note: t('Yönetici duraklattı: {reason}', { reason }), resumeAt });
       return `Pausing: every agent stops at a safe point (you too, when this turn ends).${resumeAt ? ` It resumes by itself at ${new Date(resumeAt).toISOString()}.` : ' The user resumes it.'} Finish this turn with a short summary for the user.`;
     },
   },
@@ -212,7 +213,7 @@ export const TOOLS: ToolDef[] = [
     description: 'Shared project only: close a mailbox thread whose subject is done (it moves to the archive on both machines).',
     input: { thread_id: z.string(), note: z.string().optional() },
     run: async ({ thread_id, note }, c) => {
-      await mail.write(c.projectId, { from: c.role, toRole: null, kind: 'close', text: note?.trim() || 'Konu kapatıldı.', threadId: thread_id });
+      await mail.write(c.projectId, { from: c.role, toRole: null, kind: 'close', text: note?.trim() || t('Konu kapatıldı.'), threadId: thread_id });
       return `Thread ${thread_id} closed.`;
     },
   },

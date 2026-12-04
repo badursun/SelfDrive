@@ -6,6 +6,7 @@ import type { AgentHost, AgentRuntime } from '../agents/base.ts';
 import type { AgentConfig, ApprovalOption, PermissionOption } from '../types.ts';
 import { CLAUDE_PLUGIN_DIR } from '../config.ts';
 import { projectPluginDir } from '../skills.ts';
+import { t } from '../i18n.ts';
 
 export const CLAUDE_PERMISSIONS: PermissionOption[] = [
   { id: 'manual', label: 'Ask every time' },
@@ -139,14 +140,14 @@ export function handleClaudeSharedHook(agent: AgentRuntime, host: AgentHost, eve
         return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } };
       return (async () => {
         const options: ApprovalOption[] = [
-          { id: 'allow', label: 'İzin ver', kind: 'allow' },
-          { id: 'deny', label: 'Reddet', kind: 'deny' },
+          { id: 'allow', label: t('İzin ver'), kind: 'allow' },
+          { id: 'deny', label: t('Reddet'), kind: 'deny' },
         ];
-        if (opts.canDefer) options.push({ id: 'defer', label: 'Terminalde cevaplayacağım', kind: 'defer' });
+        if (opts.canDefer) options.push({ id: 'defer', label: t('Terminalde cevaplayacağım'), kind: 'defer' });
         const choice = await agent.addApproval({
           id: `${host.role}-perm-${p?.tool_use_id ?? Date.now()}`,
           role: host.role,
-          title: `${p?.tool_name ?? 'Tool'} kullanmak istiyor`,
+          title: t('{tool} kullanmak istiyor', { tool: p?.tool_name ?? 'Tool' }),
           detail: short(p?.tool_input ?? {}),
           options,
           autoOption: 'allow',

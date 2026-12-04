@@ -1,11 +1,12 @@
 import type { AgentStatus } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { CircleHelp, Monitor, ShieldQuestion, type LucideIcon } from 'lucide-react';
+import { t } from '../i18n.tsx';
 
 const SOURCE: Record<string, { label: string; icon: LucideIcon }> = {
-  permission: { label: 'İzin isteği', icon: ShieldQuestion },
-  dialog: { label: 'Terminal soruyor', icon: Monitor },
-  question: { label: 'Soru', icon: CircleHelp },
+  permission: { label: t('İzin isteği'), icon: ShieldQuestion },
+  dialog: { label: t('Terminal soruyor'), icon: Monitor },
+  question: { label: t('Soru'), icon: CircleHelp },
 };
 
 export function Approvals({ projectId, status }: { projectId: string; status: AgentStatus }) {

@@ -3,6 +3,7 @@ import { CircleAlert, Download, FileCode2, FileText, FolderGit2, FolderOpen, Har
 import { api } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { useAlert } from './ui.tsx';
+import { t } from '../i18n.tsx';
 
 interface Candidate {
   dir: string;
@@ -40,7 +41,7 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
       // Pre-select only what looks clean.
       setPicked(p.candidates.filter((c: Candidate) => !c.warnings.length).map((c: Candidate) => c.dir));
     } catch (e: any) {
-      alert('Yüklenemedi', e.message);
+      alert(t('Yüklenemedi'), e.message);
     } finally {
       setBusy(false);
     }
@@ -67,7 +68,7 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
       setPreview(p);
       setPicked(p.candidates.filter((c: Candidate) => !c.warnings.length).map((c: Candidate) => c.dir));
     } catch (e: any) {
-      alert('Yüklenemedi', e.message);
+      alert(t('Yüklenemedi'), e.message);
     } finally {
       setBusy(false);
     }
@@ -81,7 +82,7 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
       onAdded();
       onClose();
     } catch (e: any) {
-      alert('Eklenemedi', e.message);
+      alert(t('Eklenemedi'), e.message);
     } finally {
       setBusy(false);
     }
@@ -90,16 +91,16 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
   const risky = preview?.candidates.filter((c) => picked.includes(c.dir) && c.warnings.length) ?? [];
 
   return (
-    <Modal title="Skill ekle" onClose={onClose} wide>
+    <Modal title={t('Skill ekle')} onClose={onClose} wide>
       <div className="seg">
         <button className={mode === 'github' ? 'active' : ''} onClick={() => (setMode('github'), setPreview(null))}>
-          <FolderGit2 /> GitHub'dan
+          <FolderGit2 /> {t("GitHub'dan")}
         </button>
         <button className={mode === 'local' ? 'active' : ''} onClick={() => (setMode('local'), setPreview(null))}>
-          <HardDrive /> Bilgisayardan
+          <HardDrive /> {t('Bilgisayardan')}
         </button>
         <button className={mode === 'write' ? 'active' : ''} onClick={() => setMode('write')}>
-          <PenLine /> Kendim yazacağım
+          <PenLine /> {t('Kendim yazacağım')}
         </button>
       </div>
 
@@ -110,17 +111,18 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
               <div className="row">
                 <label className="file-pick">
                   <input type="file" multiple {...({ webkitdirectory: '', directory: '' } as any)} onChange={(e) => void upload(e.target.files)} />
-                  <FolderOpen /> Klasör seç
+                  <FolderOpen /> {t('Klasör seç')}
                 </label>
                 <label className="file-pick">
                   <input type="file" accept=".md,text/markdown" onChange={(e) => void upload(e.target.files)} />
-                  <FileText /> SKILL.md seç
+                  <FileText /> {t('{file} seç', { file: 'SKILL.md' })}
                 </label>
                 {busy && <Loader2 className="spin" />}
               </div>
               <small className="muted">
-                Bir skill klasörü (içinde SKILL.md olan), birkaç skill içeren bir klasör ya da tek bir SKILL.md seçebilirsin. Dosyalar yüklenir, GitHub'dan
-                eklemedeki gibi taranır; sen seçmeden eklenmez.
+                {t(
+                  "Bir skill klasörü (içinde SKILL.md olan), birkaç skill içeren bir klasör ya da tek bir SKILL.md seçebilirsin. Dosyalar yüklenir, GitHub'dan eklemedeki gibi taranır; sen seçmeden eklenmez.",
+                )}
               </small>
             </>
           ) : (
@@ -129,17 +131,18 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
             <input
               style={{ flex: 1 }}
               value={url}
-              placeholder="https://github.com/sahip/depo/tree/main/skills/ad  (bir skill ya da birkaç skill içeren klasör)"
+              placeholder={t('https://github.com/sahip/depo/tree/main/skills/ad  (bir skill ya da birkaç skill içeren klasör)')}
               onChange={(e) => setUrl(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && url.trim() && void load()}
             />
             <button className="primary with-icon" disabled={!url.trim() || busy} onClick={load}>
-              {busy && !preview ? <Loader2 className="spin" /> : <Download />} Getir
+              {busy && !preview ? <Loader2 className="spin" /> : <Download />} {t('Getir')}
             </button>
           </div>
           <small className="muted">
-            SelfDrive depoyu indirir (kod çalıştırmaz), içindeki skill'leri bulur ve her birini güvenlik taramasından geçirir. Sen bakıp seçmeden hiçbir şey
-            eklenmez.
+            {t(
+              "SelfDrive depoyu indirir (kod çalıştırmaz), içindeki skill'leri bulur ve her birini güvenlik taramasından geçirir. Sen bakıp seçmeden hiçbir şey eklenmez.",
+            )}
           </small>
           </>
           )}
@@ -147,7 +150,7 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
             <div className="imp-list">
               <div className="muted small">
                 {preview.repo}
-                {preview.commit ? ` @ ${preview.commit.slice(0, 7)}` : ''} · {preview.candidates.length} skill bulundu
+                {preview.commit ? ` @ ${preview.commit.slice(0, 7)}` : ''} · {t('{n} skill bulundu', { n: preview.candidates.length })}
               </div>
               {preview.candidates.map((c) => (
                 <div key={c.dir} className={`imp ${c.warnings.length ? 'risky' : 'clean'}`}>
@@ -158,18 +161,18 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
                       onChange={(e) => setPicked(e.target.checked ? [...picked, c.dir] : picked.filter((x) => x !== c.dir))}
                     />
                     <b>{c.name}</b>
-                    <span className="chip">{c.license ?? 'lisans yok'}</span>
+                    <span className="chip">{c.license ?? t('lisans yok')}</span>
                     <span className="muted small">
-                      {c.files.length} dosya · {Math.round(c.bytes / 1024)} KB
+                      {t('{n} dosya', { n: c.files.length })} · {Math.round(c.bytes / 1024)} KB
                     </span>
                     <span className="spacer" />
                     {c.warnings.length ? (
                       <span className="imp-flag bad">
-                        <CircleAlert /> {c.warnings.length} uyarı
+                        <CircleAlert /> {t('{n} uyarı', { n: c.warnings.length })}
                       </span>
                     ) : (
                       <span className="imp-flag ok">
-                        <ShieldCheck /> temiz
+                        <ShieldCheck /> {t('temiz')}
                       </span>
                     )}
                   </label>
@@ -184,15 +187,15 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
                   <div className="muted small">
                     {c.scripts.length > 0 && (
                       <>
-                        <FileCode2 className="tiny-i" /> {c.scripts.length} çalıştırılabilir dosya ({c.scripts.slice(0, 4).join(', ')}
-                        {c.scripts.length > 4 ? '…' : ''}) ·{' '}
+                        <FileCode2 className="tiny-i" />{' '}
+                        {t('{n} çalıştırılabilir dosya ({files})', { n: c.scripts.length, files: c.scripts.slice(0, 4).join(', ') + (c.scripts.length > 4 ? '…' : '') })} ·{' '}
                       </>
                     )}
-                    bağlantılar: {c.hosts.slice(0, 5).join(', ') || 'yok'}
-                    {!c.license && ' · Lisansı yok: başkasının işini paylaşacaksan dikkat.'}
+                    {t('bağlantılar: {hosts}', { hosts: c.hosts.slice(0, 5).join(', ') || t('yok') })}
+                    {!c.license && ` · ${t('Lisansı yok: başkasının işini paylaşacaksan dikkat.')}`}
                   </div>
                   <button className="ghost small-btn" onClick={() => setOpen(open === c.dir ? null : c.dir)}>
-                    {open === c.dir ? 'SKILL.md gizle' : 'SKILL.md oku'}
+                    {open === c.dir ? t('{file} gizle', { file: 'SKILL.md' }) : t('{file} oku', { file: 'SKILL.md' })}
                   </button>
                   {open === c.dir && <pre className="imp-md">{c.skillMd}</pre>}
                 </div>
@@ -203,33 +206,39 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
       ) : (
         <div className="form">
           <label>
-            Ad
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ör. Go API Standartlarımız" />
+            {t('Ad')}
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('ör. Go API Standartlarımız')} />
           </label>
           <label>
-            Ne zaman kullanılır? (ajanlar buna bakarak skill'i seçer)
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="ör. Use when adding or changing HTTP handlers in this Go service." />
+            {t("Ne zaman kullanılır? (ajanlar buna bakarak skill'i seçer)")}
+            <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t('ör. {example}', { example: 'Use when adding or changing HTTP handlers in this Go service.' })} />
           </label>
           <label>
-            İçerik (Markdown)
-            <textarea rows={12} value={body} onChange={(e) => setBody(e.target.value)} placeholder={'# Kurallar\n\n- ...'} className="mono" />
+            {t('İçerik (Markdown)')}
+            <textarea rows={12} value={body} onChange={(e) => setBody(e.target.value)} placeholder={t('# Kurallar\n\n- ...')} className="mono" />
           </label>
         </div>
       )}
 
       <div className="row end" style={{ marginTop: 10 }}>
         <label className="check small">
-          <input type="checkbox" checked={enableHere} onChange={(e) => setEnableHere(e.target.checked)} /> Bu projede hemen aç
+          <input type="checkbox" checked={enableHere} onChange={(e) => setEnableHere(e.target.checked)} /> {t('Bu projede hemen aç')}
         </label>
         <span className="spacer" />
-        <button onClick={onClose}>Vazgeç</button>
+        <button onClick={onClose}>{t('Vazgeç')}</button>
         <button
           className={risky.length ? 'danger' : 'primary'}
           disabled={busy || (mode !== 'write' ? !preview || !picked.length : !name.trim() || !desc.trim())}
           onClick={add}
-          title={risky.length ? 'Seçilenlerden bazılarında uyarı var' : undefined}
+          title={risky.length ? t('Seçilenlerden bazılarında uyarı var') : undefined}
         >
-          {mode !== 'write' ? `${picked.length || ''} skill ekle${risky.length ? ' (uyarılara rağmen)' : ''}` : 'Oluştur'}
+          {mode !== 'write'
+            ? risky.length
+              ? t('{n} skill ekle (uyarılara rağmen)', { n: picked.length })
+              : picked.length
+                ? t('{n} skill ekle', { n: picked.length })
+                : t('Skill ekle')
+            : t('Oluştur')}
         </button>
       </div>
     </Modal>

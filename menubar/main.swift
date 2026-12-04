@@ -20,13 +20,44 @@ struct ProjectSummary: Decodable {
 struct SystemSample: Decodable { let cpu: Double; let memUsedMb: Double; let memTotalMb: Double; let pressure: Int; let agentsCpu: Double }
 struct UsageWindow: Decodable { let label: String; let usedPercent: Double; let resetsAt: Double? }
 struct ProviderUsage: Decodable { let name: String; let windows: [UsageWindow]; let limitedUntil: Double?; let loginExpiresAt: Double? }
-struct Summary: Decodable { let pid: Int; let caffeinated: Bool; let projects: [ProjectSummary]; let system: SystemSample?; let usage: [ProviderUsage]? }
+struct Summary: Decodable { let pid: Int; let caffeinated: Bool; let projects: [ProjectSummary]; let system: SystemSample?; let usage: [ProviderUsage]?; let uiLanguage: String? }
 struct DaemonInfo: Decodable {
     let pid: Int; let port: Int; let node: String; let args: [String]; let cwd: String
-    let env: [String: String]; let log: String
+    let env: [String: String]; let log: String; let root: String?
 }
 
-let roleTr = ["manager": "Yönetici", "developer": "Yazılımcı", "auditor": "Denetçi"]
+// MARK: - Language
+// The interface language SelfDrive was set to (sent with the summary, remembered while it is off); messages come from
+// the same catalogs as the web UI: i18n/locales/<lang>.json, keyed by the Turkish text.
+var uiLang: String = UserDefaults.standard.string(forKey: "uiLanguage")
+    ?? (["tr", "en", "de", "es", "ru"].first { Locale.preferredLanguages.first?.hasPrefix($0) == true } ?? "en")
+var catalogs: [String: [String: Any]] = [:]
+func catalog(_ lang: String) -> [String: Any] {
+    if let c = catalogs[lang] { return c }
+    guard let root = readDaemonInfo()?.root,
+          let d = try? Data(contentsOf: URL(fileURLWithPath: root).appendingPathComponent("i18n/locales/\(lang).json")),
+          let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+    catalogs[lang] = j
+    return j
+}
+func setUiLang(_ l: String?) {
+    guard let l, l != uiLang else { return }
+    uiLang = l
+    UserDefaults.standard.set(l, forKey: "uiLanguage")
+}
+func L(_ key: String, _ vars: [String: Any] = [:]) -> String {
+    var s = key
+    if uiLang != "tr" {
+        for lang in [uiLang, "en"] {
+            let v = catalog(lang)[key]
+            if let v = v as? String, !v.isEmpty { s = v; break }
+            if let o = v as? [String: String] { s = ((vars["n"] as? Int) == 1 ? o["one"] : nil) ?? o["other"] ?? key; break }
+        }
+    }
+    for (k, v) in vars { s = s.replacingOccurrences(of: "{\(k)}", with: "\(v)") }
+    return s
+}
+func roleName(_ r: String) -> String { ["manager": L("Yönetici"), "developer": L("Yazılımcı"), "auditor": L("Denetçi")][r] ?? r }
 
 func readDaemonInfo() -> DaemonInfo? {
     guard let data = try? Data(contentsOf: dataDir.appendingPathComponent("daemon.json")) else { return nil }
@@ -113,13 +144,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             if code == 200, let data, let s = try? JSONDecoder().decode(Summary.self, from: data) {
                 self.online = true
                 self.summary = s
+                setUiLang(s.uiLanguage)
                 self.notifyChanges(s)
                 self.firstPoll = false
             } else {
                 self.online = false
                 self.summary = nil
                 self.answersButNoLocal = code != 0
-                if wasOnline && !self.stopping { self.notify(title: "SelfDrive kapandı", body: "Sunucuya ulaşılamıyor. Menüden yeniden başlatabilirsin.", project: nil) }
+                if wasOnline && !self.stopping { self.notify(title: L("SelfDrive kapandı"), body: L("Sunucuya ulaşılamıyor. Menüden yeniden başlatabilirsin."), project: nil) }
             }
             if self.online { self.stopping = false }
             self.refreshIcon()
@@ -132,11 +164,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         for p in s.projects {
             for a in p.alerts where !seenAlerts.contains(a.id) {
                 seenAlerts.insert(a.id)
-                if !firstPoll { notify(title: "\(p.name): \(roleTr[a.role] ?? a.role) seni bekliyor", body: a.need, project: p.id) }
+                if !firstPoll { notify(title: L("{project}: {role} seni bekliyor", ["project": p.name, "role": roleName(a.role)]), body: a.need, project: p.id) }
             }
             let prev = seenHolds[p.id]
             if !firstPoll, prev != p.hold {
-                if p.hold == "paused" { notify(title: "\(p.name) duraklatıldı", body: "Ajanlar güvenli bir noktada durdu.", project: p.id) }
+                if p.hold == "paused" { notify(title: L("{project} duraklatıldı", ["project": p.name]), body: L("Ajanlar güvenli bir noktada durdu."), project: p.id) }
             }
             seenHolds[p.id] = p.hold
         }
@@ -185,34 +217,34 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func rebuild() {
         menu.removeAllItems()
         if !online && answersButNoLocal {
-            info("SelfDrive çalışıyor ama menü desteği yok", symbol: "exclamationmark.circle")
-            info("Sunucunun bir kez yeniden başlatılması gerekiyor (yeni sürüm)")
+            info(L("SelfDrive çalışıyor ama menü desteği yok"), symbol: "exclamationmark.circle")
+            info(L("Sunucunun bir kez yeniden başlatılması gerekiyor (yeni sürüm)"))
             menu.addItem(.separator())
-            _ = add("SelfDrive'ı tarayıcıda aç", #selector(openMain), symbol: "safari")
+            _ = add(L("SelfDrive'ı tarayıcıda aç"), #selector(openMain), symbol: "safari")
             footer()
             return
         }
         guard online, let s = summary else {
-            info(stopping ? "SelfDrive kapanıyor…" : "SelfDrive kapalı", symbol: "circle")
+            info(stopping ? L("SelfDrive kapanıyor…") : L("SelfDrive kapalı"), symbol: "circle")
             menu.addItem(.separator())
-            _ = add("SelfDrive'ı başlat", #selector(startDaemon), enabled: readDaemonInfo() != nil && !stopping, symbol: "play.fill")
-            if readDaemonInfo() == nil { info("Bir kez terminalden başlatılması gerekiyor (pnpm dev / start)") }
+            _ = add(L("SelfDrive'ı başlat"), #selector(startDaemon), enabled: readDaemonInfo() != nil && !stopping, symbol: "play.fill")
+            if readDaemonInfo() == nil { info(L("Bir kez terminalden başlatılması gerekiyor ({cmd})", ["cmd": "pnpm dev / start"])) }
             footer()
             return
         }
-        info("SelfDrive çalışıyor · :\(port)\(s.caffeinated ? " · Mac uyanık" : "")", symbol: "steeringwheel")
+        info(L("SelfDrive çalışıyor") + " · :\(port)" + (s.caffeinated ? " · " + L("Mac uyanık") : ""), symbol: "steeringwheel")
         if let sys = s.system {
-            let pressure = [2: " · bellek uyarı", 4: " · bellek KRİTİK"][sys.pressure] ?? ""
-            info(String(format: "CPU %%%.0f · RAM %.1f / %.0f GB%@ · ajanlar %%%.0f", sys.cpu, sys.memUsedMb / 1024, sys.memTotalMb / 1024, pressure, sys.agentsCpu), symbol: "gauge.with.dots.needle.33percent")
+            let pressure = [2: " · " + L("bellek uyarı"), 4: " · " + L("bellek KRİTİK")][sys.pressure] ?? ""
+            info(String(format: "CPU %%%.0f · RAM %.1f / %.0f GB%@ · %@ %%%.0f", sys.cpu, sys.memUsedMb / 1024, sys.memTotalMb / 1024, pressure, L("ajanlar"), sys.agentsCpu), symbol: "gauge.with.dots.needle.33percent")
         }
         for u in s.usage ?? [] where !u.windows.isEmpty {
-            let parts = u.windows.map { "\($0.label.lowercased()) %\(Int($0.usedPercent))" }.joined(separator: " · ")
-            let limited = (u.limitedUntil ?? 0) > Date().timeIntervalSince1970 * 1000 ? " · LİMİT DOLDU" : ""
+            let parts = u.windows.map { "\(L($0.label).lowercased()) %\(Int($0.usedPercent))" }.joined(separator: " · ")
+            let limited = (u.limitedUntil ?? 0) > Date().timeIntervalSince1970 * 1000 ? " · " + L("LİMİT DOLDU") : ""
             info("\(u.name): \(parts)\(limited)", symbol: limited.isEmpty ? "chart.bar" : "exclamationmark.octagon")
         }
         if let exp = s.usage?.compactMap({ $0.loginExpiresAt }).min(), exp - Date().timeIntervalSince1970 * 1000 < 4 * 86_400_000 {
-            let f = DateFormatter(); f.locale = Locale(identifier: "tr_TR"); f.dateFormat = "d MMM HH:mm"
-            info("Claude oturumu \(f.string(from: Date(timeIntervalSince1970: exp / 1000)))'de bitiyor — claude auth login", symbol: "key")
+            let f = DateFormatter(); f.locale = Locale(identifier: uiLang); f.dateFormat = "d MMM HH:mm"
+            info(L("Claude oturumu {time} tarihinde bitiyor", ["time": f.string(from: Date(timeIntervalSince1970: exp / 1000))]) + " — claude auth login", symbol: "key")
         }
         menu.addItem(.separator())
 
@@ -221,53 +253,53 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             return rank(a) < rank(b)
         }
         for p in ordered.prefix(20) { projectItem(p) }
-        if s.projects.isEmpty { info("Henüz proje yok") }
+        if s.projects.isEmpty { info(L("Henüz proje yok")) }
 
         menu.addItem(.separator())
-        _ = add("SelfDrive'ı tarayıcıda aç", #selector(openMain), symbol: "safari")
-        _ = add("Güvenli yeniden başlat…", #selector(safeRestart), symbol: "arrow.clockwise.circle")
-        _ = add("SelfDrive'ı durdur…", #selector(stopDaemon), symbol: "stop.circle")
+        _ = add(L("SelfDrive'ı tarayıcıda aç"), #selector(openMain), symbol: "safari")
+        _ = add(L("Güvenli yeniden başlat…"), #selector(safeRestart), symbol: "arrow.clockwise.circle")
+        _ = add(L("SelfDrive'ı durdur…"), #selector(stopDaemon), symbol: "stop.circle")
         footer()
     }
 
     func projectItem(_ p: ProjectSummary) {
         let live = p.agents.contains { $0.state != "stopped" }
         let working = p.agents.contains { $0.state == "working" || $0.state == "starting" }
-        let state = p.hold == "pausing" ? "duraklatılıyor" : p.hold == "paused" ? "duraklatıldı" : working ? "çalışıyor" : live ? "boşta" : "kapalı"
+        let state = p.hold == "pausing" ? L("duraklatılıyor") : p.hold == "paused" ? L("duraklatıldı") : working ? L("çalışıyor") : live ? L("boşta") : L("kapalı")
         let alert = p.alerts.isEmpty ? "" : " · ⚠︎ \(p.alerts.count)"
         let symbol = !p.alerts.isEmpty ? "exclamationmark.triangle.fill" : p.hold != nil ? "pause.circle" : working ? "circle.fill" : live ? "circle.dotted" : "circle"
-        let top = add("\(p.name) — \(state) · \(p.tasks.open) açık iş\(alert)", #selector(noop), symbol: symbol)
+        let top = add("\(p.name) — \(state) · " + L("{n} açık iş", ["n": p.tasks.open]) + alert, #selector(noop), symbol: symbol)
         let sub = NSMenu()
         sub.autoenablesItems = false
         for a in p.alerts {
-            _ = add("⚠︎ \(roleTr[a.role] ?? a.role): \(String(a.need.prefix(80)))", #selector(openProject(_:)), to: sub, obj: p.id)
+            _ = add("⚠︎ \(roleName(a.role)): \(String(a.need.prefix(80)))", #selector(openProject(_:)), to: sub, obj: p.id)
         }
         if !p.alerts.isEmpty { sub.addItem(.separator()) }
         for a in p.agents {
             let act = a.activity.isEmpty ? a.stateTr : "\(a.stateTr) — \(a.activity)"
-            info("\(roleTr[a.role] ?? a.role): \(String(act.prefix(90)))", to: sub, symbol: a.state == "working" ? "bolt.fill" : a.state == "waiting" ? "hand.raised.fill" : a.state == "stopped" ? "moon.zzz" : "checkmark.circle")
+            info("\(roleName(a.role)): \(String(act.prefix(90)))", to: sub, symbol: a.state == "working" ? "bolt.fill" : a.state == "waiting" ? "hand.raised.fill" : a.state == "stopped" ? "moon.zzz" : "checkmark.circle")
         }
-        info("Görevler: \(p.tasks.doing) yapılıyor · \(p.tasks.review) incelemede · \(p.tasks.blocked) engelli · \(p.tasks.done) bitti", to: sub, symbol: "checklist")
-        if !p.autopilot && live { info("Otopilot kapalı", to: sub, symbol: "airplane") }
+        info(L("Görevler: {doing} yapılıyor · {review} incelemede · {blocked} engelli · {done} bitti", ["doing": p.tasks.doing, "review": p.tasks.review, "blocked": p.tasks.blocked, "done": p.tasks.done]), to: sub, symbol: "checklist")
+        if !p.autopilot && live { info(L("Otopilot kapalı"), to: sub, symbol: "airplane") }
         sub.addItem(.separator())
-        _ = add("Tarayıcıda aç", #selector(openProject(_:)), to: sub, obj: p.id, symbol: "safari")
+        _ = add(L("Tarayıcıda aç"), #selector(openProject(_:)), to: sub, obj: p.id, symbol: "safari")
         if live {
-            if p.hold != nil { _ = add("Devam et", #selector(unhold(_:)), to: sub, obj: p.id, symbol: "play.fill") }
-            else { _ = add("Duraklat", #selector(hold(_:)), to: sub, obj: p.id, symbol: "pause.fill") }
-            _ = add("Ajanları kapat", #selector(closeProject(_:)), to: sub, obj: p.id, symbol: "power")
+            if p.hold != nil { _ = add(L("Devam et"), #selector(unhold(_:)), to: sub, obj: p.id, symbol: "play.fill") }
+            else { _ = add(L("Duraklat"), #selector(hold(_:)), to: sub, obj: p.id, symbol: "pause.fill") }
+            _ = add(L("Ajanları kapat"), #selector(closeProject(_:)), to: sub, obj: p.id, symbol: "power")
         } else {
-            _ = add("Aç (ajanları başlat)", #selector(runProject(_:)), to: sub, obj: p.id, symbol: "play.fill")
+            _ = add(L("Aç (ajanları başlat)"), #selector(runProject(_:)), to: sub, obj: p.id, symbol: "play.fill")
         }
         top.submenu = sub
     }
 
     func footer() {
         menu.addItem(.separator())
-        let n = add("Bildirimler", #selector(toggleNotifications))
+        let n = add(L("Bildirimler"), #selector(toggleNotifications))
         n.state = notificationsOn ? .on : .off
-        let l = add("Girişte başlat", #selector(toggleLogin))
+        let l = add(L("Girişte başlat"), #selector(toggleLogin))
         l.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        _ = add("Menü uygulamasından çık", #selector(quit))
+        _ = add(L("Menü uygulamasından çık"), #selector(quit))
     }
 
     // MARK: actions
@@ -284,7 +316,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func projectAction(_ s: NSMenuItem, _ verb: String) {
         guard let id = s.representedObject as? String else { return }
         request("POST", "/projects/\(id)/\(verb)") { [weak self] data, code in
-            if code != 200 { self?.showError("İşlem yapılamadı", String(data: data ?? Data(), encoding: .utf8) ?? "HTTP \(code)") }
+            if code != 200 { self?.showError(L("İşlem yapılamadı"), String(data: data ?? Data(), encoding: .utf8) ?? "HTTP \(code)") }
             self?.poll()
         }
     }
@@ -292,26 +324,26 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     @objc func unhold(_ s: NSMenuItem) { projectAction(s, "unhold") }
     @objc func runProject(_ s: NSMenuItem) { projectAction(s, "run") }
     @objc func closeProject(_ s: NSMenuItem) {
-        if confirm("Ajanlar kapatılsın mı?", "Oturumlar ve bekleyen mesajlar saklanır; Aç ile kaldığı yerden açılır.", "Kapat") { projectAction(s, "pause") }
+        if confirm(L("Ajanlar kapatılsın mı?"), L("Oturumlar ve bekleyen mesajlar saklanır; Aç ile kaldığı yerden açılır."), L("Kapat")) { projectAction(s, "pause") }
     }
 
     @objc func safeRestart() {
-        guard confirm("Güvenli yeniden başlatma", "Projeler duraklatılır, ajanlar elindeki adımı bitirir; SelfDrive yeniden başlar ve ajanlar kaldıkları yerden devam eder.", "Başlat") else { return }
+        guard confirm(L("Güvenli yeniden başlatma"), L("Projeler duraklatılır, ajanlar elindeki adımı bitirir; SelfDrive yeniden başlar ve ajanlar kaldıkları yerden devam eder."), L("Başlat")) else { return }
         stopping = true
         request("POST", "/safe-restart") { [weak self] _, code in
-            if code != 200 { self?.stopping = false; self?.showError("Başlatılamadı", "HTTP \(code)") }
+            if code != 200 { self?.stopping = false; self?.showError(L("Başlatılamadı"), "HTTP \(code)") }
         }
     }
 
     @objc func stopDaemon() {
-        guard confirm("SelfDrive durdurulsun mu?", "Tüm ajanlar kapatılır (oturumlar saklanır). Sonra bu menüden yeniden başlatabilirsin.", "Durdur") else { return }
+        guard confirm(L("SelfDrive durdurulsun mu?"), L("Tüm ajanlar kapatılır (oturumlar saklanır). Sonra bu menüden yeniden başlatabilirsin."), L("Durdur")) else { return }
         let pid = summary?.pid
         stopping = true
         request("POST", "/shutdown") { _, _ in }
         // If it has not gone in 15 s, offer to kill it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self, let pid, kill(pid_t(pid), 0) == 0 else { self?.stopping = false; return }
-            if self.confirm("SelfDrive kapanmadı", "Süreç (pid \(pid)) 15 saniyedir kapanmıyor. Zorla sonlandırılsın mı? Ajan süreçleri yarıda kalabilir.", "Zorla kapat") {
+            if self.confirm(L("SelfDrive kapanmadı"), L("Süreç (pid {pid}) 15 saniyedir kapanmıyor. Zorla sonlandırılsın mı? Ajan süreçleri yarıda kalabilir.", ["pid": pid]), L("Zorla kapat")) {
                 kill(pid_t(pid), SIGKILL)
             }
             self.stopping = false
@@ -335,7 +367,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             p.standardError = log
         }
         p.standardInput = FileHandle.nullDevice
-        do { try p.run() } catch { showError("Başlatılamadı", error.localizedDescription) }
+        do { try p.run() } catch { showError(L("Başlatılamadı"), error.localizedDescription) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.poll() }
     }
 
@@ -343,7 +375,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     @objc func toggleLogin() {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
-        } catch { showError("Girişte başlatma ayarlanamadı", error.localizedDescription) }
+        } catch { showError(L("Girişte başlatma ayarlanamadı"), error.localizedDescription) }
     }
     @objc func quit() { NSApp.terminate(nil) }
 
@@ -353,7 +385,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         a.messageText = title
         a.informativeText = text
         a.addButton(withTitle: ok)
-        a.addButton(withTitle: "Vazgeç")
+        a.addButton(withTitle: L("Vazgeç"))
         return a.runModal() == .alertFirstButtonReturn
     }
 

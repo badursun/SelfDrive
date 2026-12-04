@@ -29,13 +29,16 @@ case "$PAIR_CODE" in __*) PAIR_CODE="" ;; esac
 if [ -t 1 ]; then B="$(printf '\033[1m')"; D="$(printf '\033[2m')"; R="$(printf '\033[0m')"; else B=""; D=""; R=""; fi
 say() { printf '%s▸ %s%s\n' "$B" "$*" "$R"; }
 note() { printf '  %s%s%s\n' "$D" "$*" "$R"; }
-die() { printf 'SelfDrive kurulumu: %s\n' "$*" >&2; exit 1; }
-need() { command -v "$1" >/dev/null 2>&1 || die "'$1' gerekli ama bulunamadı"; }
+die() { printf 'SelfDrive: %s\n' "$*" >&2; exit 1; }
+# Messages: English, or Turkish when the shell's language is Turkish (LANG=tr_TR…).
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in tr*) SD_TR=1 ;; *) SD_TR= ;; esac
+L() { if [ -n "$SD_TR" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$(L "'$1' is required but was not found" "'$1' gerekli ama bulunamadı")"; }
 
 need curl
 need tar
 need uname
-if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; elif command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else die "sha256sum ya da shasum gerekli"; fi
+if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; elif command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else die "$(L "sha256sum or shasum is required" "sha256sum ya da shasum gerekli")"; fi
 
 # ---------- platform ----------
 OS="$(uname -s)"
@@ -45,16 +48,16 @@ case "$OS-$ARCH" in
   Darwin-x86_64) TARGET=darwin; NODEK=darwin_x64 ;;
   Linux-x86_64 | Linux-amd64) TARGET=linux-x64; NODEK=linux_x64 ;;
   Linux-aarch64 | Linux-arm64) TARGET=linux-arm64; NODEK=linux_arm64 ;;
-  *) die "bu platform desteklenmiyor: $OS $ARCH" ;;
+  *) die "$(L "this platform is not supported" "bu platform desteklenmiyor"): $OS $ARCH" ;;
 esac
-if [ "$OS" = Linux ] && ldd --version 2>&1 | grep -qi musl; then die "musl tabanlı sistemler (Alpine) desteklenmiyor"; fi
+if [ "$OS" = Linux ] && ldd --version 2>&1 | grep -qi musl; then die "$(L "musl-based systems (Alpine) are not supported" "musl tabanlı sistemler (Alpine) desteklenmiyor")"; fi
 
 # ---------- who runs it ----------
 if [ "$(id -u)" = 0 ]; then
-  [ "$OS" = Linux ] || die "macOS'ta root olarak değil, kendi kullanıcınla çalıştır"
+  [ "$OS" = Linux ] || die "$(L "On macOS run it as your own user, not as root" "macOS'ta root olarak değil, kendi kullanıcınla çalıştır")"
   RUN_USER=selfdrive
   if ! id selfdrive >/dev/null 2>&1; then
-    say "Sistem kullanıcısı oluşturuluyor: selfdrive (ajanlar root olarak çalışmasın)"
+    say "$(L "Creating the system user selfdrive (agents never run as root)" "Sistem kullanıcısı oluşturuluyor: selfdrive (ajanlar root olarak çalışmasın)")"
     useradd --system --create-home --home-dir /var/lib/selfdrive --shell /bin/bash selfdrive
   fi
   HOME_DIR="$(getent passwd selfdrive | cut -d: -f6)"
@@ -72,8 +75,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 # ---------- manifest ----------
-say "Sürüm bilgisi alınıyor"
-curl -fsSL "$FROM/manifest.env" -o "$TMP/manifest.env" || die "manifest alınamadı: $FROM"
+say "$(L "Reading release information" "Sürüm bilgisi alınıyor")"
+curl -fsSL "$FROM/manifest.env" -o "$TMP/manifest.env" || die "$(L "could not get the manifest" "manifest alınamadı"): $FROM"
 get() { grep "^$1=" "$TMP/manifest.env" | head -n 1 | cut -d= -f2-; }
 VERSION="$(get VERSION)"
 COMMIT="$(get COMMIT)"
@@ -84,31 +87,31 @@ BUNDLE_SHA="$(get "BUNDLE_${TK}_SHA")"
 NODE_FILE="$(get "NODE_${NODEK}_FILE")"
 NODE_URL="$(get "NODE_${NODEK}_URL")"
 NODE_SHA="$(get "NODE_${NODEK}_SHA")"
-[ -n "$VERSION" ] && [ -n "$BUNDLE_FILE" ] || die "bu sürümde $TARGET paketi yok"
+[ -n "$VERSION" ] && [ -n "$BUNDLE_FILE" ] || die "$(L "this release has no $TARGET bundle" "bu sürümde $TARGET paketi yok")"
 note "SelfDrive $VERSION ($COMMIT) · $TARGET · Node $NODE_VERSION"
 
 check() { # file expected-sha
   got="$($SHA "$1" | cut -d' ' -f1)"
-  [ "$got" = "$2" ] || die "özet tutmuyor: $(basename "$1") (beklenen $2, gelen $got)"
+  [ "$got" = "$2" ] || die "$(L "checksum mismatch" "özet tutmuyor"): $(basename "$1") ($2 ≠ $got)"
 }
 
 # As root we write into a folder the service user owns (and its agents can change): never through a link they planted.
-case "$SD_HOME" in /*) ;; *) die "veri klasörü mutlak bir yol olmalı: $SD_HOME" ;; esac
-[ "$SD_HOME" != / ] || die "veri klasörü / olamaz"
+case "$SD_HOME" in /*) ;; *) die "$(L "the data folder must be an absolute path" "veri klasörü mutlak bir yol olmalı"): $SD_HOME" ;; esac
+[ "$SD_HOME" != / ] || die "$(L "the data folder cannot be /" "veri klasörü / olamaz")"
 if [ "$(id -u)" = 0 ]; then
   for p in "$SD_HOME" "$SD_HOME/runtime" "$SD_HOME/app" "$SD_HOME/bin" "$SD_HOME/install.env" "$SD_HOME/bin/selfdrive"; do
-    [ -L "$p" ] && die "güvenlik: $p bir bağlantı (symlink); kurulum durduruldu. Kontrol edip sil, sonra yeniden çalıştır."
+    [ -L "$p" ] && die "$(L "security: $p is a symlink; installation stopped. Check it, remove it and run again." "güvenlik: $p bir bağlantı (symlink); kurulum durduruldu. Kontrol edip sil, sonra yeniden çalıştır.")"
   done
 fi
-case "$VERSION$COMMIT$BUNDLE_FILE$NODE_VERSION" in *..* | */*) die "manifest geçersiz" ;; esac
+case "$VERSION$COMMIT$BUNDLE_FILE$NODE_VERSION" in *..* | */*) die "$(L "invalid manifest" "manifest geçersiz")" ;; esac
 mkdir -p "$SD_HOME/runtime" "$SD_HOME/app" "$SD_HOME/bin"
 
 # ---------- Node.js ----------
 NODE_DIR="$SD_HOME/runtime/node-v$NODE_VERSION"
 if [ -x "$NODE_DIR/bin/node" ]; then
-  note "Node $NODE_VERSION zaten var"
+  note "$(L "Node $NODE_VERSION already here" "Node $NODE_VERSION zaten var")"
 else
-  say "Node.js $NODE_VERSION indiriliyor (nodejs.org)"
+  say "$(L "Downloading Node.js $NODE_VERSION (nodejs.org)" "Node.js $NODE_VERSION indiriliyor (nodejs.org)")"
   curl -fSL --progress-bar "$NODE_URL" -o "$TMP/$NODE_FILE"
   check "$TMP/$NODE_FILE" "$NODE_SHA"
   mkdir -p "$TMP/node"
@@ -120,7 +123,7 @@ ln -sfn "$NODE_DIR" "$SD_HOME/runtime/node"
 
 # ---------- SelfDrive ----------
 APP="$SD_HOME/app/$VERSION-$COMMIT"
-say "SelfDrive $VERSION indiriliyor"
+say "$(L "Downloading SelfDrive $VERSION" "SelfDrive $VERSION indiriliyor")"
 curl -fSL --progress-bar "$FROM/$BUNDLE_FILE" -o "$TMP/$BUNDLE_FILE"
 check "$TMP/$BUNDLE_FILE" "$BUNDLE_SHA"
 mkdir -p "$TMP/app"
@@ -169,12 +172,12 @@ EXEC="$SD_HOME/runtime/node/bin/node $SD_HOME/app/current/node_modules/tsx/dist/
 up() { curl -fsS -m 2 "http://127.0.0.1:$PORT/api/auth/status" >/dev/null 2>&1; }
 SERVICE=none
 if [ -n "$NO_SERVICE" ]; then
-  note "SELFDRIVE_NO_SERVICE: servis kurulmadı; başlatmak için: selfdrive start"
+  note "$(L "SELFDRIVE_NO_SERVICE: no service installed; to start: selfdrive start" "SELFDRIVE_NO_SERVICE: servis kurulmadı; başlatmak için: selfdrive start")"
 elif [ "$OS" = Darwin ]; then
   SERVICE=launchd
   PLIST="$HOME_DIR/Library/LaunchAgents/dev.selfdrive.daemon.plist"
   launchctl bootout "gui/$(id -u)/dev.selfdrive.daemon" 2>/dev/null || true
-  if up; then die "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver."; fi
+  if up; then die "$(L "127.0.0.1:$PORT is in use (another SelfDrive may be running). Choose another port with SELFDRIVE_PORT." "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver.")"; fi
   mkdir -p "$(dirname "$PLIST")"
   cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -228,24 +231,24 @@ StandardError=append:$SD_HOME/daemon.log
   if [ "$(id -u)" = 0 ]; then
     SERVICE=systemd-system
     systemctl stop selfdrive 2>/dev/null || true
-    if up; then die "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). Önce onu durdur ya da SELFDRIVE_PORT ver."; fi
+    if up; then die "$(L "127.0.0.1:$PORT is in use (another SelfDrive may be running). Stop it first or set SELFDRIVE_PORT." "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). Önce onu durdur ya da SELFDRIVE_PORT ver.")"; fi
     printf '%s\nUser=selfdrive\nGroup=selfdrive\n\n[Install]\nWantedBy=multi-user.target\n' "$UNIT" >/etc/systemd/system/selfdrive.service
     systemctl daemon-reload
     systemctl enable --now selfdrive >/dev/null 2>&1
   else
     SERVICE=systemd-user
     systemctl --user stop selfdrive 2>/dev/null || true
-    if up; then die "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver."; fi
+    if up; then die "$(L "127.0.0.1:$PORT is in use (another SelfDrive may be running). Choose another port with SELFDRIVE_PORT." "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver.")"; fi
     mkdir -p "$HOME_DIR/.config/systemd/user"
     printf '%s%s\n[Install]\nWantedBy=default.target\n' "$UNIT" "$LOGS" >"$HOME_DIR/.config/systemd/user/selfdrive.service"
     systemctl --user daemon-reload
     systemctl --user enable --now selfdrive >/dev/null 2>&1
-    loginctl enable-linger "$RUN_USER" 2>/dev/null || note "Oturum kapanınca da çalışması için bir kez: sudo loginctl enable-linger $RUN_USER"
+    loginctl enable-linger "$RUN_USER" 2>/dev/null || note "$(L "To keep it running after you log out, once:" "Oturum kapanınca da çalışması için bir kez:") sudo loginctl enable-linger $RUN_USER"
   fi
 else
   SERVICE=none
-  note "systemd yok: SelfDrive arka planda başlatılıyor (yeniden başlatmada kendiliğinden kalkmaz)"
-  if up; then die "127.0.0.1:$PORT kullanımda"; fi
+  note "$(L "no systemd: starting SelfDrive in the background (it will not start again after a reboot)" "systemd yok: SelfDrive arka planda başlatılıyor (yeniden başlatmada kendiliğinden kalkmaz)")"
+  if up; then die "$(L "127.0.0.1:$PORT is in use" "127.0.0.1:$PORT kullanımda")"; fi
   AS "cd '$SD_HOME/app/current' && NODE_ENV=production SELFDRIVE_HOME='$SD_HOME' SELFDRIVE_PORT='$PORT' PATH='$RUN_PATH' nohup $EXEC >>'$SD_HOME/daemon.log' 2>&1 &"
 fi
 echo "SERVICE=$SERVICE" >>"$SD_HOME/install.env"
@@ -255,11 +258,11 @@ if [ -n "$ROOT_ENV" ]; then echo "SERVICE=$SERVICE" >>"$ROOT_ENV"; fi
 # ---------- wait, then pair ----------
 PAIRED=""
 if [ -z "$NO_SERVICE" ]; then
-  say "SelfDrive başlatılıyor"
+  say "$(L "Starting SelfDrive" "SelfDrive başlatılıyor")"
   i=0
   until up; do
     i=$((i + 1))
-    [ $i -gt 60 ] && die "SelfDrive 60 saniyede açılmadı; günlük: $SD_HOME/daemon.log"
+    [ $i -gt 60 ] && die "$(L "SelfDrive did not come up within 60 seconds; log:" "SelfDrive 60 saniyede açılmadı; günlük:") $SD_HOME/daemon.log"
     sleep 1
   done
   # the previous version is kept for `selfdrive rollback`; older ones are removed
@@ -268,7 +271,7 @@ if [ -z "$NO_SERVICE" ]; then
     [ "$d" = "$APP" ] || [ "$d" = "$PREV" ] || rm -rf "$d"
   done
   if [ -n "$PAIR_URL" ] && [ -n "$PAIR_CODE" ]; then
-    say "Kurulumun geldiği makineyle eşleniyor"
+    say "$(L "Pairing with the machine this install came from" "Kurulumun geldiği makineyle eşleniyor")"
     i=0
     while [ ! -s "$SD_HOME/local-token" ] && [ $i -lt 20 ]; do i=$((i + 1)); sleep 1; done
     TOKEN="$(cat "$SD_HOME/local-token")"
@@ -277,22 +280,22 @@ if [ -z "$NO_SERVICE" ]; then
     OUT="$(curl -sS -m 30 -X POST "http://127.0.0.1:$PORT/api/local/mesh/setup" -H "x-selfdrive-local: $TOKEN" -H 'content-type: application/json' -d "$BODY" 2>&1 || true)"
     PAIRED="$(printf '%s' "$OUT" | sed -n 's/.*"paired":"\([^"]*\)".*/\1/p')"
     if [ -z "$PAIRED" ]; then
-      note "Eşleme olmadı: $(printf '%s' "$OUT" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"
-      note "Makineler penceresinden elle eşleyebilirsin."
+      note "$(L "Pairing failed" "Eşleme olmadı"): $(printf '%s' "$OUT" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"
+      note "$(L "You can pair by hand in the Machines window." "Makineler penceresinden elle eşleyebilirsin.")"
     fi
   fi
 fi
 
-printf '\n%s✓ SelfDrive %s kuruldu%s\n' "$B" "$VERSION" "$R"
-[ -n "$PAIRED" ] && note "Eşlendi: $PAIRED — bu makineyi oradaki makine seçiciden yönetebilirsin."
-note "Veriler: $SD_HOME   Servis: $SERVICE   Kullanıcı: $RUN_USER"
-note "Komut: ${LINK:-$SD_HOME/bin/selfdrive} status | logs | restart | stop | update | rollback | uninstall"
+printf '\n%s✓ SelfDrive %s %s%s\n' "$B" "$VERSION" "$(L installed kuruldu)" "$R"
+[ -n "$PAIRED" ] && note "$(L "Paired: $PAIRED — manage this machine from the machine switcher there." "Eşlendi: $PAIRED — bu makineyi oradaki makine seçiciden yönetebilirsin.")"
+note "$(L Data Veriler): $SD_HOME   $(L Service Servis): $SERVICE   $(L User Kullanıcı): $RUN_USER"
+note "$(L Command Komut): ${LINK:-$SD_HOME/bin/selfdrive} status | logs | restart | stop | update | rollback | uninstall"
 SETUP_CODE="$(cat "$SD_HOME/setup-code" 2>/dev/null || true)"
 if [ -n "$SETUP_CODE" ] && [ -z "$PAIRED" ]; then
   SETUP_URL="http://127.0.0.1:$PORT/#setup=$SETUP_CODE"
-  note "Parolanı belirlemek için bu makinede aç: $SETUP_URL"
-  note "(tek kullanımlık; yeniden görmek için: selfdrive setup-link)"
+  note "$(L "To set your password, open on this machine:" "Parolanı belirlemek için bu makinede aç:") $SETUP_URL"
+  note "$(L "(one-time; to see it again: selfdrive setup-link)" "(tek kullanımlık; yeniden görmek için: selfdrive setup-link)")"
   if [ "$OS" = Darwin ] && [ -z "$NO_SERVICE" ]; then open "$SETUP_URL" 2>/dev/null || true; fi
 else
-  note "Bu makinede arayüz: http://127.0.0.1:$PORT"
+  note "$(L "Interface on this machine:" "Bu makinede arayüz:") http://127.0.0.1:$PORT"
 fi

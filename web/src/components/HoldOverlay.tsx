@@ -4,12 +4,13 @@ import type { AgentStatus, Project, Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { StateDot } from './bits.tsx';
 import { useAlert } from './ui.tsx';
+import { fmtDateTime, t, tx } from '../i18n.tsx';
 
-const ROLE_TR: Record<Role, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi' };
+const ROLE_TR: Record<Role, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi') };
 
-function since(t: number) {
-  const m = Math.round((Date.now() - t) / 60_000);
-  return m < 1 ? 'az önce' : m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`;
+function since(ts: number) {
+  const m = Math.round((Date.now() - ts) / 60_000);
+  return m < 1 ? t('az önce') : m < 60 ? t('{n} dk', { n: m }) : t('{h} sa {min} dk', { h: Math.floor(m / 60), min: m % 60 });
 }
 
 /** Covers the project while it is paused (or pausing); "Göz at" shrinks it to a pill so the screen can be read. */
@@ -27,7 +28,7 @@ export function HoldOverlay({ project, agents, onPeek }: { project: Project; age
     try {
       await api('POST', `/projects/${project.id}/${path}`, body);
     } catch (e: any) {
-      alert('Olmadı', e.message);
+      alert(t('Olmadı'), e.message);
     } finally {
       setBusy(false);
     }
@@ -39,41 +40,41 @@ export function HoldOverlay({ project, agents, onPeek }: { project: Project; age
     <div className="hold-overlay">
       <div className="hold-box">
         <div className={`hold-icon ${pausing ? 'pausing' : ''}`}>{pausing ? <Loader2 className="spin" /> : <Pause />}</div>
-        <h2>{h.reason === 'limit' ? 'Kullanım limiti doldu' : h.reason === 'memory' ? 'Bellek baskısı: duraklatıldı' : pausing ? 'Duraklatılıyor…' : 'Duraklatıldı'}</h2>
+        <h2>{h.reason === 'limit' ? t('Kullanım limiti doldu') : h.reason === 'memory' ? t('Bellek baskısı: duraklatıldı') : pausing ? t('Duraklatılıyor…') : t('Duraklatıldı')}</h2>
         {h.note && <p className="hold-note">{h.note}</p>}
         {h.resumeAt && (
           <p className="small">
-            Otomatik devam: <b>{new Date(h.resumeAt).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b>
+            {tx('Otomatik devam: <b>{time}</b>', { time: fmtDateTime(h.resumeAt, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}
           </p>
         )}
         <p className="muted">
           {pausing
-            ? 'Çalışan ajanlar elindeki işi güvenli bir noktaya getirip duruyor. Yeni iş başlamıyor; ajanlar arası mesajlar, uyandırmalar ve heartbeat bekletiliyor.'
-            : `${since(h.since)} önce duraklatıldı. Hiçbir şey ilerlemiyor; ajanlar arası mesajlar bekletiliyor ve devam edince teslim edilecek.`}
+            ? t('Çalışan ajanlar elindeki işi güvenli bir noktaya getirip duruyor. Yeni iş başlamıyor; ajanlar arası mesajlar, uyandırmalar ve heartbeat bekletiliyor.')
+            : t('{ago} önce duraklatıldı. Hiçbir şey ilerlemiyor; ajanlar arası mesajlar bekletiliyor ve devam edince teslim edilecek.', { ago: since(h.since) })}
         </p>
         <ul className="hold-agents">
           {roles.map((r) => (
             <li key={r}>
               <StateDot state={agents[r].state} />
               <b>{ROLE_TR[r]}</b>
-              <span className="muted">{agents[r].activity || (agents[r].state === 'stopped' ? 'kapalı' : 'boşta')}</span>
+              <span className="muted">{agents[r].activity || (agents[r].state === 'stopped' ? t('kapalı') : t('boşta'))}</span>
             </li>
           ))}
         </ul>
         <div className="hold-actions">
           {pausing && (
-            <button className="with-icon" disabled={busy} onClick={() => call('hold', { force: true })} title="Güvenli noktayı beklemeden çalışan turları keser">
-              <Square /> Hemen durdur
+            <button className="with-icon" disabled={busy} onClick={() => call('hold', { force: true })} title={t('Güvenli noktayı beklemeden çalışan turları keser')}>
+              <Square /> {t('Hemen durdur')}
             </button>
           )}
-          <button className="ghost with-icon" onClick={onPeek} title="Ekranı görmek için küçült">
-            <Eye /> Göz at
+          <button className="ghost with-icon" onClick={onPeek} title={t('Ekranı görmek için küçült')}>
+            <Eye /> {t('Göz at')}
           </button>
           <button className="primary big with-icon" disabled={busy} onClick={() => call('unhold')}>
-            <Play /> Devam et
+            <Play /> {t('Devam et')}
           </button>
         </div>
-        <p className="muted small">Duraklatılmışken ajanlara kendin yazarsan mesajın yine iletilir.</p>
+        <p className="muted small">{t('Duraklatılmışken ajanlara kendin yazarsan mesajın yine iletilir.')}</p>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import type { Project } from '../../../server/types.ts';
 import { api, apiAt, machine, onMessage } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
+import { t, tx } from '../i18n.tsx';
 
 interface Identity {
   remote: string | null;
@@ -55,7 +56,7 @@ export function SharedBadge({ project, onOpen }: { project: Project; onOpen: () 
     <button
       className={`shared-badge ${s.main ? 'main' : ''}`}
       onClick={onOpen}
-      title={`Ortak proje: ${peers}. ${s.main ? "Ana makine bu: main'e yalnızca burada birleştirilir." : `Ana makine ${s.links.find((l) => l.main === 'peer')?.peerName}; burada ${s.prefix}… dallarında çalışılır.`}`}
+      title={`${t('Ortak proje: {peers}.', { peers })} ${s.main ? t("Ana makine bu: main'e yalnızca burada birleştirilir.") : t('Ana makine {name}; burada {prefix}… dallarında çalışılır.', { name: s.links.find((l) => l.main === 'peer')?.peerName ?? '', prefix: s.prefix })}`}
     >
       {s.main ? <GitMerge /> : <GitBranch />}
       <span>{s.links.length}</span>
@@ -106,57 +107,60 @@ export function SharedProjectModal({ project, onClose }: { project: Project; onC
   const linked = (c: Candidate) => s?.links.some((l) => l.peerId === c.peerId && l.peerProjectId === c.projectId);
 
   return (
-    <Modal title={`Ortak proje · ${project.name}`} onClose={onClose} wide>
+    <Modal title={t('Ortak proje · {name}', { name: project.name })} onClose={onClose} wide>
       <div className="shared">
         <p className="small muted shared-intro">
-          Aynı git deposu başka bir makinede de proje olarak açıksa ikisini bağlayabilirsin. Kod ortak uzak depo (origin) üzerinden akar: ana olmayan makine
-          yalnızca <code>sd/&lt;makine&gt;/…</code> dallarında çalışır ve main'e push edemez; ana makinenin yöneticisi bu dalları denetçi onayından sonra main'e
-          birleştirir. SelfDrive dalları birkaç dakikada bir izler ve değişiklikleri yöneticiye bildirir.
+          {tx(
+            "Aynı git deposu başka bir makinede de proje olarak açıksa ikisini bağlayabilirsin. Kod ortak uzak depo (origin) üzerinden akar: ana olmayan makine yalnızca <code>{branches}</code> dallarında çalışır ve main'e push edemez; ana makinenin yöneticisi bu dalları denetçi onayından sonra main'e birleştirir. SelfDrive dalları birkaç dakikada bir izler ve değişiklikleri yöneticiye bildirir.",
+            { branches: `sd/<${t('makine')}>/…` },
+          )}
         </p>
         {err && <div className="mesh-err">{err}</div>}
         {!s ? (
           <div className="muted small">
-            <Loader2 className="spin" /> Okunuyor…
+            <Loader2 className="spin" /> {t('Okunuyor…')}
           </div>
         ) : !s.identity.root ? (
-          <div className="warn-text small">Bu klasör bir git deposu değil (ya da hiç commit yok). Ortak proje için git ve bir uzak depo (origin) gerekir.</div>
+          <div className="warn-text small">{t('Bu klasör bir git deposu değil (ya da hiç commit yok). Ortak proje için git ve bir uzak depo (origin) gerekir.')}</div>
         ) : (
           <>
             <section className="mesh-card">
               <h4>
-                <GitBranch /> Bu proje
+                <GitBranch /> {t('Bu proje')}
               </h4>
               <div className="small shared-id">
-                <span className="muted">uzak depo</span> <code>{s.identity.remote ?? 'yok (origin tanımlı değil)'}</code>
-                <span className="muted">ilk commit</span> <code>{s.identity.root.slice(0, 10)}</code>
-                <span className="muted">dal</span> <code>{s.identity.branch}</code>
-                <span className="muted">bu makinenin dalları</span> <code>{s.prefix}…</code>
+                <span className="muted">{t('uzak depo')}</span> <code>{s.identity.remote ?? t('yok (origin tanımlı değil)')}</code>
+                <span className="muted">{t('ilk commit')}</span> <code>{s.identity.root.slice(0, 10)}</code>
+                <span className="muted">{t('dal')}</span> <code>{s.identity.branch}</code>
+                <span className="muted">{t('bu makinenin dalları')}</span> <code>{s.prefix}…</code>
               </div>
-              {!s.identity.remote && <div className="small warn-text">Uzak depo yok: makineler kodu paylaşamaz. Önce bir origin ekle.</div>}
+              {!s.identity.remote && <div className="small warn-text">{t('Uzak depo yok: makineler kodu paylaşamaz. Önce bir origin ekle.')}</div>}
             </section>
 
             <section className="mesh-card">
               <h4>
-                <Link2 /> Bağlantılar <span className="muted">{s.links.length}</span>
+                <Link2 /> {t('Bağlantılar')} <span className="muted">{s.links.length}</span>
               </h4>
-              {!s.links.length && <div className="small muted">Bu proje henüz başka bir makineyle bağlı değil.</div>}
+              {!s.links.length && <div className="small muted">{t('Bu proje henüz başka bir makineyle bağlı değil.')}</div>}
               {s.links.map((l) => (
                 <div key={l.id} className="mesh-peer">
                   <Monitor />
                   <div className="mp-main">
                     <b>{l.peerName}</b> · {l.peerProjectName}
                     <div className="small muted">
-                      {l.main === 'here' ? 'Ana makine: bu makine (birleştirme burada)' : `Ana makine: ${l.peerName} (burada yalnızca ${s.prefix}… dalları)`}
+                      {l.main === 'here'
+                        ? t('Ana makine: bu makine (birleştirme burada)')
+                        : t('Ana makine: {name} (burada yalnızca {prefix}… dalları)', { name: l.peerName, prefix: s.prefix })}
                     </div>
                   </div>
                   <button
                     className="ghost icon danger"
-                    title="Bağlantıyı kaldır"
+                    title={t('Bağlantıyı kaldır')}
                     onClick={async () =>
                       (await confirm({
-                        title: 'Bağlantı kaldırılsın mı?',
-                        description: `${l.peerName} ile bu proje artık ortak sayılmaz; dal kuralı ve izleme durur. Kod ve dallar olduğu gibi kalır; karşı tarafa da bildirilir.`,
-                        confirmLabel: 'Kaldır',
+                        title: t('Bağlantı kaldırılsın mı?'),
+                        description: t('{name} ile bu proje artık ortak sayılmaz; dal kuralı ve izleme durur. Kod ve dallar olduğu gibi kalır; karşı tarafa da bildirilir.', { name: l.peerName }),
+                        confirmLabel: t('Kaldır'),
                         destructive: true,
                       })) && void run(l.id, () => api('DELETE', `/projects/${project.id}/links/${l.id}`))
                     }
@@ -169,18 +173,17 @@ export function SharedProjectModal({ project, onClose }: { project: Project; onC
 
             <section className="mesh-card">
               <h4>
-                <GitMerge /> Diğer makinelerde aynı depo
+                <GitMerge /> {t('Diğer makinelerde aynı depo')}
               </h4>
               {machine ? (
-                <div className="small muted">Bağlantıyı bu projenin kendi makinesinden kur (makine seçiciden o makineye dön).</div>
+                <div className="small muted">{t('Bağlantıyı bu projenin kendi makinesinden kur (makine seçiciden o makineye dön).')}</div>
               ) : !cands ? (
                 <div className="small muted">
-                  <Loader2 className="spin" /> Eşli makinelere soruluyor…
+                  <Loader2 className="spin" /> {t('Eşli makinelere soruluyor…')}
                 </div>
               ) : !cands.filter((c) => !linked(c)).length ? (
                 <div className="small muted">
-                  Eşli makinelerde bu depoyu kullanan bağlanmamış bir proje yok. Diğer makinede aynı depoyu proje olarak ekle (Yeni proje → klasör), sonra buraya
-                  dön.
+                  {t('Eşli makinelerde bu depoyu kullanan bağlanmamış bir proje yok. Diğer makinede aynı depoyu proje olarak ekle (Yeni proje → klasör), sonra buraya dön.')}
                 </div>
               ) : (
                 cands
@@ -195,16 +198,16 @@ export function SharedProjectModal({ project, onClose }: { project: Project; onC
                           <div className="small muted mono-line">{c.path}</div>
                         </div>
                         <div className="shared-main small">
-                          <span className="muted">Ana makine:</span>
+                          <span className="muted">{t('Ana makine:')}</span>
                           <label>
-                            <input type="radio" checked={main === 'here'} onChange={() => setMainSel({ ...mainSel, [k]: 'here' })} /> bu makine
+                            <input type="radio" checked={main === 'here'} onChange={() => setMainSel({ ...mainSel, [k]: 'here' })} /> {t('bu makine')}
                           </label>
                           <label>
                             <input type="radio" checked={main === 'peer'} onChange={() => setMainSel({ ...mainSel, [k]: 'peer' })} /> {c.peerName}
                           </label>
                         </div>
                         <button className="primary" disabled={busy === k} onClick={() => void run(k, () => api('POST', `/projects/${project.id}/links`, { peerId: c.peerId, peerProjectId: c.projectId, main }))}>
-                          {busy === k ? 'Bağlanıyor…' : 'Bağla'}
+                          {busy === k ? t('Bağlanıyor…') : t('Bağla')}
                         </button>
                       </div>
                     );

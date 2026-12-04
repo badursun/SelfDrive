@@ -26,6 +26,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
+import { t } from '../i18n.tsx';
 
 const ICON: Record<string, LucideIcon> = {
   dispatch: Send,
@@ -70,7 +71,7 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
           <span className="ev-text">{e.text}</span>
         </div>
       ))}
-      {events.length === 0 && <div className="muted center">Henüz olay yok.</div>}
+      {events.length === 0 && <div className="muted center">{t('Henüz olay yok.')}</div>}
     </div>
   );
 }

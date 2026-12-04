@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Ban, Bell, CircleHelp, KeyRound, Loader2, Monitor, PauseCircle, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { api, apiAt, machine, switchMachine } from '../api.ts';
 import { Modal } from './bits.tsx';
+import { fmtDateTime, t } from '../i18n.tsx';
 
 export interface InboxItem {
   kind: 'ask' | 'hold' | 'blocked' | 'login' | 'security';
@@ -23,7 +24,7 @@ interface MachineBox {
   error?: string;
 }
 
-const ROLE_TR: Record<string, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi' };
+const ROLE_TR: Record<string, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi') };
 const KIND = {
   ask: { icon: CircleHelp, cls: 'ask' },
   hold: { icon: PauseCircle, cls: 'hold' },
@@ -36,7 +37,7 @@ const OPEN_TOOLS = 'selfdrive.openTools';
 /** Every machine's inbox: this one plus the reachable paired ones. */
 async function loadAll(): Promise<MachineBox[]> {
   const mesh = await api<{ node: { name: string }; peers: { id: string; name: string; online: boolean; canReach: boolean }[] }>('GET', '/mesh').catch(() => null);
-  const boxes: MachineBox[] = [{ id: null, name: mesh?.node.name ?? 'Bu makine', online: true, items: [] }];
+  const boxes: MachineBox[] = [{ id: null, name: mesh?.node.name ?? t('Bu makine'), online: true, items: [] }];
   for (const p of mesh?.peers ?? []) if (p.canReach) boxes.push({ id: p.id, name: p.name, online: p.online, items: [] });
   await Promise.all(
     boxes.map(async (b) => {
@@ -44,7 +45,7 @@ async function loadAll(): Promise<MachineBox[]> {
       try {
         b.items = (await apiAt<{ items: InboxItem[] }>(b.id, 'GET', '/inbox')).items;
       } catch (e: any) {
-        b.error = /404|not found/i.test(e.message) ? 'bu makinedeki SelfDrive eski sürüm; güncelleyince görünür' : e.message;
+        b.error = /404|not found/i.test(e.message) ? t('bu makinedeki SelfDrive eski sürüm; güncelleyince görünür') : e.message;
       }
     }),
   );
@@ -64,7 +65,7 @@ export function InboxBell({ onOpenProject }: { onOpenProject: (projectId: string
   const total = boxes?.reduce((n, b) => n + b.items.length, 0) ?? 0;
   return (
     <>
-      <button className={`inbox-bell ${total ? 'has' : ''}`} title={total ? `Bana düşenler: ${total}` : 'Bana düşenler: yok'} onClick={() => (setOpen(true), void refresh())}>
+      <button className={`inbox-bell ${total ? 'has' : ''}`} title={total ? t('Bana düşenler: {n}', { n: total }) : t('Bana düşenler: yok')} onClick={() => (setOpen(true), void refresh())}>
         <Bell />
         {total > 0 && <span className="inbox-count">{total > 99 ? '99+' : total}</span>}
       </button>
@@ -113,19 +114,19 @@ function InboxModal({
   const total = boxes?.reduce((n, b) => n + b.items.length, 0) ?? 0;
 
   return (
-    <Modal title="Bana düşenler" onClose={onClose} wide>
+    <Modal title={t('Bana düşenler')} onClose={onClose} wide>
       <div className="inbox">
         <div className="inbox-top small muted">
-          {total ? `${total} şey senin kararını ya da bakmanı bekliyor.` : 'Şu an hiçbir makinede seni bekleyen bir şey yok.'}
+          {total ? t('{n} şey senin kararını ya da bakmanı bekliyor.', { n: total }) : t('Şu an hiçbir makinede seni bekleyen bir şey yok.')}
           <span className="spacer" />
-          <button className="ghost icon" title="Yenile" onClick={() => void run('refresh', async () => {})}>
+          <button className="ghost icon" title={t('Yenile')} onClick={() => void run('refresh', async () => {})}>
             <RefreshCw className={busy === 'refresh' ? 'spin' : ''} />
           </button>
         </div>
         {err && <div className="mesh-err">{err}</div>}
         {!boxes && (
           <div className="muted small">
-            <Loader2 className="spin" /> Makineler soruluyor…
+            <Loader2 className="spin" /> {t('Makineler soruluyor…')}
           </div>
         )}
         {boxes?.map((b) => (
@@ -133,18 +134,18 @@ function InboxModal({
             <h4>
               <Monitor />
               {b.name}
-              {b.id === null && <span className="muted small">bu makine</span>}
-              {machine === b.id && b.id !== null && <span className="muted small">ekranda</span>}
+              {b.id === null && <span className="muted small">{t('bu makine')}</span>}
+              {machine === b.id && b.id !== null && <span className="muted small">{t('ekranda')}</span>}
               <span className="spacer" />
               {!b.online ? (
-                <span className="small warn-text">ulaşılamıyor</span>
+                <span className="small warn-text">{t('ulaşılamıyor')}</span>
               ) : b.error ? (
                 <span className="small warn-text">{b.error}</span>
               ) : b.items.length ? (
                 <span className="inbox-n">{b.items.length}</span>
               ) : (
                 <span className="small ok-text">
-                  <ShieldCheck /> temiz
+                  <ShieldCheck /> {t('temiz')}
                 </span>
               )}
             </h4>
@@ -158,7 +159,7 @@ function InboxModal({
                     <div className="inbox-meta small">
                       {it.projectName && <b>{it.projectName}</b>}
                       {it.role && <span className={`role-chip r-${it.role}`}>{ROLE_TR[it.role] ?? it.role}</span>}
-                      {it.at > 0 && <span className="muted">{new Date(it.at).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}
+                      {it.at > 0 && <span className="muted">{fmtDateTime(it.at, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}
                     </div>
                     <div className="inbox-title">{it.title}</div>
                     {it.detail && <div className="inbox-detail small muted">{it.detail}</div>}
@@ -179,20 +180,20 @@ function InboxModal({
                   <div className="inbox-acts">
                     {it.kind === 'hold' && (
                       <button disabled={busy === key} onClick={() => void run(key, () => apiAt(b.id, 'POST', `/projects/${it.projectId}/unhold`))}>
-                        Devam et
+                        {t('Devam et')}
                       </button>
                     )}
                     {it.kind === 'security' ? (
                       <button disabled={busy === key} onClick={() => void run(key, () => apiAt(b.id, 'POST', '/auth/spray/dismiss'))}>
-                        Anladım
+                        {t('Anladım')}
                       </button>
                     ) : it.kind === 'login' ? (
                       <button className="primary" onClick={() => go(b.id, undefined, true)}>
-                        Giriş yap
+                        {t('Giriş yap')}
                       </button>
                     ) : (
                       <button className={it.approval || (it.kind === 'ask' && !it.options?.length) ? 'primary' : ''} onClick={() => go(b.id, it.projectId)}>
-                        Aç
+                        {t('Aç')}
                       </button>
                     )}
                   </div>

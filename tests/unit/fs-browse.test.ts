@@ -27,7 +27,7 @@ test('folders first with git and stack hints; files carry a size; hidden only on
 test('a path that is not there falls back to the nearest existing parent, with a note', () => {
   const r = listDir(join(root, 'nope', 'deeper'), { hidden: false, projects: new Map() });
   assert.equal(r.path, root);
-  assert.match(r.note ?? '', /bu makinede yok/);
+  assert.ok(r.note?.includes(join(root, 'nope', 'deeper')));
 });
 
 test('peek reads hints and the start of the README', () => {
@@ -40,6 +40,6 @@ test('peek reads hints and the start of the README', () => {
 
 test('new folder: plain names only, never over an existing one', () => {
   assert.equal(makeDir(root, 'yeni').path, join(root, 'yeni'));
-  for (const bad of ['', '..', 'a/b', '.']) assert.throws(() => makeDir(root, bad), /Geçersiz/);
-  assert.throws(() => makeDir(root, 'yeni'), /zaten var/);
+  for (const bad of ['', '..', 'a/b', '.']) assert.throws(() => makeDir(root, bad));
+  assert.throws(() => makeDir(root, 'yeni'));
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Archive, CheckCircle2, CircleHelp, CornerDownRight, GitBranch, Inbox, Mail, Monitor, Plus, RotateCcw, Search, Send } from 'lucide-react';
 import type { Project, Role } from '../../../server/types.ts';
 import { api, onMessage } from '../api.ts';
+import { fmtDate, fmtDateTime, t } from '../i18n.tsx';
 
 type Sender = Role | 'user' | 'system';
 interface Item {
@@ -38,29 +39,29 @@ interface ListRes {
   me: string;
 }
 
-const ROLE_TR: Record<string, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi', user: 'Sen', system: 'SelfDrive' };
+const ROLE_TR: Record<string, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi'), user: t('Sen'), system: 'SelfDrive' };
 const KIND = {
-  message: { icon: Mail, tr: 'mesaj' },
-  request: { icon: CircleHelp, tr: 'istek' },
-  reply: { icon: CornerDownRight, tr: 'yanıt' },
-  event: { icon: GitBranch, tr: 'git' },
-  close: { icon: CheckCircle2, tr: 'kapandı' },
-  reopen: { icon: RotateCcw, tr: 'yeniden açıldı' },
+  message: { icon: Mail, tr: t('mesaj') },
+  request: { icon: CircleHelp, tr: t('istek') },
+  reply: { icon: CornerDownRight, tr: t('yanıt') },
+  event: { icon: GitBranch, tr: t('git') },
+  close: { icon: CheckCircle2, tr: t('kapandı') },
+  reopen: { icon: RotateCcw, tr: t('yeniden açıldı') },
 } as const;
-const ago = (t: number) => {
-  const s = (Date.now() - t) / 1000;
-  return s < 60 ? 'az önce' : s < 3600 ? `${Math.floor(s / 60)} dk` : s < 86400 ? `${Math.floor(s / 3600)} sa` : new Date(t).toLocaleDateString('tr-TR', { day: '2-digit', month: 'short' });
+const ago = (ts: number) => {
+  const s = (Date.now() - ts) / 1000;
+  return s < 60 ? t('az önce') : s < 3600 ? t('{n} dk', { n: Math.floor(s / 60) }) : s < 86400 ? t('{n} sa', { n: Math.floor(s / 3600) }) : fmtDate(ts, { day: '2-digit', month: 'short' });
 };
 
 /** Who is waiting: this machine, the other one, or nobody. */
-const Waiting = ({ t, me, peer }: { t: Thread; me: string; peer: string }) =>
-  t.status === 'closed' ? null : t.waitingOn === me ? (
-    <span className="mb-wait here" title="Bu makinenin yanıtı bekleniyor">
-      yanıt bekleniyor: burada
+const Waiting = ({ t: th, me, peer }: { t: Thread; me: string; peer: string }) =>
+  th.status === 'closed' ? null : th.waitingOn === me ? (
+    <span className="mb-wait here" title={t('Bu makinenin yanıtı bekleniyor')}>
+      {t('yanıt bekleniyor: burada')}
     </span>
-  ) : t.waitingOn ? (
-    <span className="mb-wait there" title={`${peer} yanıtlayacak`}>
-      {peer} yanıtlayacak
+  ) : th.waitingOn ? (
+    <span className="mb-wait there" title={t('{peer} yanıtlayacak', { peer })}>
+      {t('{peer} yanıtlayacak', { peer })}
     </span>
   ) : null;
 
@@ -108,39 +109,39 @@ export function SharedMailbox({ project, peerName }: { project: Project; peerNam
         <div className="mbox-tools">
           <span className="fx-filter">
             <Search />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={archive ? 'arşivde ara…' : 'konularda ara…'} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={archive ? t('arşivde ara…') : t('konularda ara…')} />
           </span>
-          <button className="ghost icon" title="Yeni konu" onClick={() => (setComposing(true), setSel(null))}>
+          <button className="ghost icon" title={t('Yeni konu')} onClick={() => (setComposing(true), setSel(null))}>
             <Plus />
           </button>
         </div>
         <div className="mbox-scope">
           <button className={!archive ? 'on' : ''} onClick={() => (setArchive(false), setSel(null))}>
-            <Inbox /> Açık {list && <span>{list.counts.open}</span>}
+            <Inbox /> {t('Açık')} {list && <span>{list.counts.open}</span>}
           </button>
           <button className={archive ? 'on' : ''} onClick={() => (setArchive(true), setSel(null))}>
-            <Archive /> Arşiv {list && <span>{list.counts.closed}</span>}
+            <Archive /> {t('Arşiv')} {list && <span>{list.counts.closed}</span>}
           </button>
         </div>
         <ul className="mbox-list">
           {list && !list.threads.length && (
-            <li className="mbox-empty">{q ? 'Eşleşen konu yok.' : archive ? 'Arşiv boş.' : `${peerName} ile açık konu yok. Ajanlar ya da sen bir konu açınca burada görünür.`}</li>
+            <li className="mbox-empty">{q ? t('Eşleşen konu yok.') : archive ? t('Arşiv boş.') : t('{peer} ile açık konu yok. Ajanlar ya da sen bir konu açınca burada görünür.', { peer: peerName })}</li>
           )}
-          {list?.threads.map((t) => (
-            <li key={t.id} className={`mbox-t ${sel === t.id ? 'sel' : ''} ${t.waitingOn === me && t.status === 'open' ? 'mine' : ''}`} onClick={() => (setSel(t.id), setComposing(false))}>
+          {list?.threads.map((th) => (
+            <li key={th.id} className={`mbox-t ${sel === th.id ? 'sel' : ''} ${th.waitingOn === me && th.status === 'open' ? 'mine' : ''}`} onClick={() => (setSel(th.id), setComposing(false))}>
               <div className="mbox-t-head">
-                {t.branch ? <GitBranch className="mbox-ic" /> : <Mail className="mbox-ic" />}
-                <b>{t.subject}</b>
-                <span className="muted small">{ago(t.updatedAt)}</span>
+                {th.branch ? <GitBranch className="mbox-ic" /> : <Mail className="mbox-ic" />}
+                <b>{th.subject}</b>
+                <span className="muted small">{ago(th.updatedAt)}</span>
               </div>
-              {t.last && (
+              {th.last && (
                 <div className="mbox-t-last small muted">
-                  {t.last.fromName} · {ROLE_TR[t.last.fromRole] ?? t.last.fromRole}: {t.last.text}
+                  {th.last.fromName} · {ROLE_TR[th.last.fromRole] ?? th.last.fromRole}: {th.last.text}
                 </div>
               )}
               <div className="mbox-t-foot">
-                <Waiting t={t} me={me} peer={peerName} />
-                {t.status === 'closed' && <span className="small muted">kapandı · {t.closedBy}</span>}
+                <Waiting t={th} me={me} peer={peerName} />
+                {th.status === 'closed' && <span className="small muted">{t('kapandı · {who}', { who: th.closedBy ?? '' })}</span>}
               </div>
             </li>
           ))}
@@ -152,44 +153,44 @@ export function SharedMailbox({ project, peerName }: { project: Project; peerNam
         ) : thread ? (
           <ThreadView project={project} t={thread} me={me} peerName={peerName} />
         ) : (
-          <div className="mbox-empty pad">Soldan bir konu seç ya da + ile yeni konu aç.</div>
+          <div className="mbox-empty pad">{t('Soldan bir konu seç ya da + ile yeni konu aç.')}</div>
         )}
       </section>
     </div>
   );
 }
 
-function ThreadView({ project, t, me, peerName }: { project: Project; t: Thread; me: string; peerName: string }) {
-  const act = (kind: 'close' | 'reopen') => api('POST', `/projects/${project.id}/mail`, { threadId: t.id, kind, text: '' });
+function ThreadView({ project, t: th, me, peerName }: { project: Project; t: Thread; me: string; peerName: string }) {
+  const act = (kind: 'close' | 'reopen') => api('POST', `/projects/${project.id}/mail`, { threadId: th.id, kind, text: '' });
   return (
     <div className="mbox-thread">
       <div className="mbox-th-head">
         <div>
-          <b>{t.subject}</b>
+          <b>{th.subject}</b>
           <div className="small muted">
-            {t.openedName} · {ROLE_TR[t.openedRole] ?? t.openedRole} açtı · {ago(t.createdAt)}
-            {t.branch && (
+            {t('{name} · {role} açtı', { name: th.openedName, role: ROLE_TR[th.openedRole] ?? th.openedRole })} · {ago(th.createdAt)}
+            {th.branch && (
               <>
                 {' · '}
-                <code>sd/{t.branch}</code>
+                <code>sd/{th.branch}</code>
               </>
             )}
           </div>
         </div>
         <span className="spacer" />
-        <Waiting t={t} me={me} peer={peerName} />
-        {t.status === 'open' ? (
-          <button className="small-btn with-icon" onClick={() => void act('close')} title="Konu tamamlandı: arşive taşı (iki makinede de)">
-            <CheckCircle2 /> Kapat
+        <Waiting t={th} me={me} peer={peerName} />
+        {th.status === 'open' ? (
+          <button className="small-btn with-icon" onClick={() => void act('close')} title={t('Konu tamamlandı: arşive taşı (iki makinede de)')}>
+            <CheckCircle2 /> {t('Kapat')}
           </button>
         ) : (
           <button className="small-btn with-icon" onClick={() => void act('reopen')}>
-            <RotateCcw /> Yeniden aç
+            <RotateCcw /> {t('Yeniden aç')}
           </button>
         )}
       </div>
       <div className="mbox-timeline">
-        {t.items?.map((it) => {
+        {th.items?.map((it) => {
           const K = KIND[it.kind];
           const here = it.fromNode === me;
           return (
@@ -208,12 +209,12 @@ function ThreadView({ project, t, me, peerName }: { project: Project; t: Thread;
                     </>
                   )}
                   {it.pending && (
-                    <span className="mb-wait here" title="Diğer makine kapalıydı; açılınca kendiliğinden gönderilecek">
-                      gönderilmeyi bekliyor
+                    <span className="mb-wait here" title={t('Diğer makine kapalıydı; açılınca kendiliğinden gönderilecek')}>
+                      {t('gönderilmeyi bekliyor')}
                     </span>
                   )}
                   <span className="muted">
-                    {K.tr} · {new Date(it.ts).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    {K.tr} · {fmtDateTime(it.ts, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
                 {it.kind !== 'close' && it.kind !== 'reopen' ? <div className="mbox-it-text">{it.text}</div> : <div className="small muted">{it.text}</div>}
@@ -222,7 +223,7 @@ function ThreadView({ project, t, me, peerName }: { project: Project; t: Thread;
           );
         })}
       </div>
-      <Composer project={project} peerName={peerName} threadId={t.id} defaultTo={t.items?.slice().reverse().find((i) => i.fromNode !== me && i.fromRole !== 'system' && i.fromRole !== 'user')?.fromRole as Role | undefined} />
+      <Composer project={project} peerName={peerName} threadId={th.id} defaultTo={th.items?.slice().reverse().find((i) => i.fromNode !== me && i.fromRole !== 'system' && i.fromRole !== 'user')?.fromRole as Role | undefined} />
     </div>
   );
 }
@@ -245,7 +246,7 @@ function Composer({ project, peerName, threadId, defaultTo, onSent }: { project:
       });
       setText('');
       setSubject('');
-      if (!r.delivered) setErr(`${peerName} şu an ulaşılamıyor; mesaj burada kaydedildi.`);
+      if (!r.delivered) setErr(t('{peer} şu an ulaşılamıyor; mesaj burada kaydedildi.', { peer: peerName }));
       onSent?.(r.thread.id);
     } catch (e: any) {
       setErr(e.message);
@@ -253,9 +254,9 @@ function Composer({ project, peerName, threadId, defaultTo, onSent }: { project:
   };
   return (
     <div className={`mbox-compose ${threadId ? '' : 'new'}`}>
-      {!threadId && <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Konu (ör. Login API'sindeki değişiklik)" autoFocus />}
+      {!threadId && <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t("Konu (ör. Login API'sindeki değişiklik)")} autoFocus />}
       <div className="mbox-compose-row small">
-        <span className="muted">Kime:</span>
+        <span className="muted">{t('Kime:')}</span>
         <select value={to} onChange={(e) => setTo(e.target.value as Role)}>
           {(['manager', 'developer', 'auditor'] as Role[]).map((r) => (
             <option key={r} value={r}>
@@ -265,16 +266,16 @@ function Composer({ project, peerName, threadId, defaultTo, onSent }: { project:
         </select>
         <div className="seg small">
           <button className={kind === 'message' ? 'active' : ''} onClick={() => setKind('message')}>
-            {threadId ? 'Yanıt' : 'Mesaj'}
+            {threadId ? t('Yanıt') : t('Mesaj')}
           </button>
-          <button className={kind === 'request' ? 'active' : ''} onClick={() => setKind('request')} title="Karşı taraftan bir şey yapmasını ister; yanıtı beklenir">
-            İstek
+          <button className={kind === 'request' ? 'active' : ''} onClick={() => setKind('request')} title={t('Karşı taraftan bir şey yapmasını ister; yanıtı beklenir')}>
+            {t('İstek')}
           </button>
         </div>
       </div>
       <div className="mbox-compose-row">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={threadId ? 2 : 4} placeholder={threadId ? 'Yanıt yaz…' : 'Ne istiyorsun, ne oldu?'} onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && void send()} />
-        <button className="primary icon-btn" disabled={!text.trim() || (!threadId && !subject.trim())} onClick={() => void send()} title="Gönder (⌘↵)">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={threadId ? 2 : 4} placeholder={threadId ? t('Yanıt yaz…') : t('Ne istiyorsun, ne oldu?')} onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && void send()} />
+        <button className="primary icon-btn" disabled={!text.trim() || (!threadId && !subject.trim())} onClick={() => void send()} title={t('Gönder (⌘↵)')}>
           <Send />
         </button>
       </div>

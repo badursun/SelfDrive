@@ -6,6 +6,7 @@ import * as pty from 'node-pty';
 import { bus } from './bus.ts';
 import { agentEnv } from './env.ts';
 import { TOOLS_BIN } from './tools.ts';
+import { t } from './i18n.ts';
 
 /**
  * Terminals on this machine (and so on a paired machine through it): a login shell as the user SelfDrive runs as
@@ -48,7 +49,7 @@ function loginShell() {
 export function open(cwd?: string, cols = 120, rows = 32): ShellView {
   // finished ones do not count against the limit
   for (const [id, s] of shells) if (s.exit !== null) shells.delete(id);
-  if (shells.size >= MAX) throw new Error(`En fazla ${MAX} terminal açık olabilir; birini kapat`);
+  if (shells.size >= MAX) throw new Error(t('En fazla {n} terminal açık olabilir; birini kapat', { n: MAX }));
   const dir = cwd && existsSync(cwd) ? cwd : homedir();
   const sh = loginShell();
   const p = pty.spawn(sh, ['-l'], {

@@ -1,10 +1,14 @@
 #!/bin/sh
 # `selfdrive` — manage an installed SelfDrive (written by scripts/install.sh into ~/.selfdrive/bin).
 set -eu
+# Messages: English, or Turkish when the shell's language is Turkish (LANG=tr_TR…).
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in tr*) SD_TR=1 ;; *) SD_TR= ;; esac
+L() { if [ -n "$SD_TR" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+yes_() { case "$1" in e | E | y | Y) return 0 ;; *) return 1 ;; esac; }
 # the installer writes where its settings are when it copies this file (root's copy: /etc/selfdrive)
 ENV_FILE="${SELFDRIVE_HOME:+$SELFDRIVE_HOME/install.env}"
 ENV_FILE="${ENV_FILE:-__SD_ENV__}"
-[ -f "$ENV_FILE" ] || { echo "selfdrive: kurulum bilgisi yok ($ENV_FILE)" >&2; exit 1; }
+[ -f "$ENV_FILE" ] || { echo "selfdrive: $(L "no install information" "kurulum bilgisi yok") ($ENV_FILE)" >&2; exit 1; }
 get() { grep "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
 SD_HOME="$(get SD_HOME)"
 PORT="$(get PORT)"
@@ -13,7 +17,7 @@ RUN_USER="$(get RUN_USER)"
 
 sysd() { if [ "$SERVICE" = systemd-system ]; then systemctl "$@" selfdrive; else systemctl --user "$@" selfdrive; fi; }
 asroot() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
-case "$SD_HOME" in /?*) ;; *) echo "selfdrive: kurulum bilgisinde veri klasörü geçersiz: '$SD_HOME'" >&2; exit 1 ;; esac
+case "$SD_HOME" in /?*) ;; *) echo "selfdrive: $(L "invalid data folder in the install information" "kurulum bilgisinde veri klasörü geçersiz"): '$SD_HOME'" >&2; exit 1 ;; esac
 
 # As root (sudo selfdrive …) on a server install, root only talks to systemd. Everything that touches the data
 # folder (owned by the service user, whose agents can change it) runs as that user.
@@ -24,15 +28,15 @@ if [ "$(id -u)" = 0 ] && [ "$SERVICE" = systemd-system ] && [ -n "$RUN_USER" ] &
     logs) exec journalctl -u selfdrive -n "${2:-100}" -f ;;
     rollback) as_user rollback --no-restart && systemctl restart selfdrive; exit ;;
     uninstall)
-      printf 'SelfDrive bu makineden kaldırılsın mı? Veriler (%s) silinmez. [e/H] ' "$SD_HOME"
+      printf '%s ' "$(L "Remove SelfDrive from this machine? Data ($SD_HOME) is kept. [y/N]" "SelfDrive bu makineden kaldırılsın mı? Veriler ($SD_HOME) silinmez. [e/H]")"
       read -r a
-      [ "$a" = e ] || [ "$a" = E ] || exit 0
+      yes_ "$a" || exit 0
       systemctl disable --now selfdrive || true
       rm -f /etc/systemd/system/selfdrive.service && systemctl daemon-reload
       su -s /bin/sh "$RUN_USER" -c 'rm -rf "$0/app" "$0/runtime" "$0/bin"' -- "$SD_HOME"
       if [ -L /usr/local/bin/selfdrive ]; then rm -f /usr/local/bin/selfdrive; fi
       rm -rf /usr/local/lib/selfdrive /etc/selfdrive
-      echo "Kaldırıldı. Verileri de silmek için: rm -rf $SD_HOME   (kullanıcıyla birlikte: userdel -r $RUN_USER)"
+      echo "$(L "Removed. To delete the data as well:" "Kaldırıldı. Verileri de silmek için:") rm -rf $SD_HOME   ($(L "with the user" "kullanıcıyla birlikte"): userdel -r $RUN_USER)"
       exit
       ;;
     *) as_user "$@"; exit ;;
@@ -41,8 +45,8 @@ fi
 
 case "${1:-status}" in
   status)
-    echo "SelfDrive $(cat "$SD_HOME/app/current/RELEASE" 2>/dev/null || echo '?')  ·  servis: $SERVICE  ·  kullanıcı: $RUN_USER  ·  veriler: $SD_HOME"
-    if curl -fsS -m 2 "http://127.0.0.1:$PORT/api/auth/status" >/dev/null 2>&1; then echo "çalışıyor: http://127.0.0.1:$PORT"; else echo "çalışmıyor"; fi
+    echo "SelfDrive $(cat "$SD_HOME/app/current/RELEASE" 2>/dev/null || echo '?')  ·  $(L service servis): $SERVICE  ·  $(L user kullanıcı): $RUN_USER  ·  $(L data veriler): $SD_HOME"
+    if curl -fsS -m 2 "http://127.0.0.1:$PORT/api/auth/status" >/dev/null 2>&1; then echo "$(L running çalışıyor): http://127.0.0.1:$PORT"; else L "not running" "çalışmıyor"; echo; fi
     ;;
   start | stop | restart)
     case "$SERVICE" in
@@ -61,47 +65,47 @@ case "${1:-status}" in
     tail -n "${2:-100}" -f "$SD_HOME/daemon.log"
     ;;
   pair-code | invite)
-    TOKEN="$(cat "$SD_HOME/local-token" 2>/dev/null)" || { echo "SelfDrive çalışmıyor ya da bu kullanıcı okuyamıyor (sudo ile dene)"; exit 1; }
+    TOKEN="$(cat "$SD_HOME/local-token" 2>/dev/null)" || { L "SelfDrive is not running, or this user cannot read it (try with sudo)" "SelfDrive çalışmıyor ya da bu kullanıcı okuyamıyor (sudo ile dene)"; echo; exit 1; }
     EP=code; [ "$1" = invite ] && EP=invite
     OUT="$(curl -sS -m 15 -X POST "http://127.0.0.1:$PORT/api/local/mesh/$EP" -H "x-selfdrive-local: $TOKEN")"
     case "$OUT" in
-      *'"error"'*) echo "olmadı: $(printf '%s' "$OUT" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"; exit 1 ;;
+      *'"error"'*) echo "$(L failed olmadı): $(printf '%s' "$OUT" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"; exit 1 ;;
     esac
     if [ "$EP" = code ]; then
-      echo "Eşleme kodu (10 dk, tek kullanımlık): $(printf '%s' "$OUT" | sed -n 's/.*"code":"\([^"]*\)".*/\1/p')"
-      echo "Diğer makinede: Makineler → Makine ekle → bu makineyi seç, kodu yaz."
+      echo "$(L "Pairing code (10 min, one-time)" "Eşleme kodu (10 dk, tek kullanımlık)"): $(printf '%s' "$OUT" | sed -n 's/.*"code":"\([^"]*\)".*/\1/p')"
+      L "On the other machine: Machines → Add machine → pick this machine, type the code." "Diğer makinede: Makineler → Makine ekle → bu makineyi seç, kodu yaz."; echo
     else
-      echo "Yeni makinede çalıştır (30 dk geçerli):"
+      L "Run on the new machine (valid 30 min):" "Yeni makinede çalıştır (30 dk geçerli):"; echo
       echo "  $(printf '%s' "$OUT" | sed -n 's/.*"command":"\([^"]*\)".*/\1/p')"
     fi
     ;;
   version) cat "$SD_HOME/app/current/RELEASE" ;;
   setup-link)
     C="$(cat "$SD_HOME/setup-code" 2>/dev/null || true)"
-    if [ -n "$C" ]; then echo "Parolayı belirlemek için bu makinede aç: http://127.0.0.1:$PORT/#setup=$C"; else echo "Parola zaten belirlenmiş (unuttuysan: selfdrive reset-password)"; fi
+    if [ -n "$C" ]; then echo "$(L "To set the password, open on this machine:" "Parolayı belirlemek için bu makinede aç:") http://127.0.0.1:$PORT/#setup=$C"; else L "The password is already set (forgot it: selfdrive reset-password)" "Parola zaten belirlenmiş (unuttuysan: selfdrive reset-password)"; echo; fi
     ;;
   reset-password)
-    printf 'Parola silinsin ve herkesin oturumu kapansın mı? [e/H] '
+    printf '%s ' "$(L 'Remove the password and sign everyone out? [y/N]' 'Parola silinsin ve herkesin oturumu kapansın mı? [e/H]')"
     read -r a
-    [ "$a" = e ] || [ "$a" = E ] || exit 0
+    yes_ "$a" || exit 0
     cd "$SD_HOME/app/current" && SELFDRIVE_HOME="$SD_HOME" "$SD_HOME/runtime/node/bin/node" scripts/reset-password.mjs "$PORT"
     ;;
   rollback)
     CUR="$(readlink "$SD_HOME/app/current")"
     OTHER="$(for d in "$SD_HOME"/app/*; do [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$CUR" ] && echo "$d"; done | tail -n 1)"
-    [ -n "$OTHER" ] || { echo "geri dönülecek önceki sürüm yok"; exit 1; }
+    [ -n "$OTHER" ] || { L "no previous version to go back to" "geri dönülecek önceki sürüm yok"; echo; exit 1; }
     ln -sfn "$OTHER" "$SD_HOME/app/current"
-    echo "önceki sürüme dönüldü: $(basename "$OTHER")"
+    echo "$(L "back to the previous version" "önceki sürüme dönüldü"): $(basename "$OTHER")"
     [ "${2:-}" = --no-restart ] || "$0" restart
     ;;
   update)
-    echo "Güncellemek için: kaynak makinede Makineler → Yeni makineye kur komutunu bu makinede yeniden çalıştır."
-    echo "(Veriler, eşleşmeler ve kurulu ajan araçları korunur.)"
+    L "To update: on the source machine, Machines → Install on a new machine, then run that command here again." "Güncellemek için: kaynak makinede Makineler → Yeni makineye kur komutunu bu makinede yeniden çalıştır."; echo
+    L "(Data, pairings and installed agent tools are kept.)" "(Veriler, eşleşmeler ve kurulu ajan araçları korunur.)"; echo
     ;;
   uninstall)
-    printf 'SelfDrive bu makineden kaldırılsın mı? Veriler (%s) silinmez. [e/H] ' "$SD_HOME"
+    printf '%s ' "$(L "Remove SelfDrive from this machine? Data ($SD_HOME) is kept. [y/N]" "SelfDrive bu makineden kaldırılsın mı? Veriler ($SD_HOME) silinmez. [e/H]")"
     read -r a
-    [ "$a" = e ] || [ "$a" = E ] || exit 0
+    yes_ "$a" || exit 0
     case "$SERVICE" in
       launchd) launchctl bootout "gui/$(id -u)/dev.selfdrive.daemon" 2>/dev/null || true; rm -f "$HOME/Library/LaunchAgents/dev.selfdrive.daemon.plist" ;;
       systemd-system) asroot systemctl disable --now selfdrive || true; asroot rm -f /etc/systemd/system/selfdrive.service; asroot systemctl daemon-reload ;;
@@ -109,7 +113,7 @@ case "${1:-status}" in
     esac
     rm -rf "$SD_HOME/app" "$SD_HOME/runtime"
     for l in /usr/local/bin/selfdrive "$HOME/.local/bin/selfdrive"; do [ -L "$l" ] && rm -f "$l" 2>/dev/null || true; done
-    echo "Kaldırıldı. Verileri de silmek için: rm -rf $SD_HOME"
+    echo "$(L "Removed. To delete the data as well:" "Kaldırıldı. Verileri de silmek için:") rm -rf $SD_HOME"
     ;;
-  *) echo "kullanım: selfdrive status | start | stop | restart | logs [n] | pair-code | invite | setup-link | reset-password | version | rollback | update | uninstall" ;;
+  *) echo "$(L usage kullanım): selfdrive status | start | stop | restart | logs [n] | pair-code | invite | setup-link | reset-password | version | rollback | update | uninstall" ;;
 esac

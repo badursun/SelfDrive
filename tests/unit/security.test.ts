@@ -25,7 +25,7 @@ test('a docs/agents folder that links out of the project is refused', () => {
   const repo = dir('sd-repo-');
   mkdirSync(join(repo, 'docs'));
   symlinkSync(outside, join(repo, 'docs', 'agents'));
-  assert.throws(() => createDoc(repo, 'notes', '# hi\n'), /proje dışında/);
+  assert.throws(() => createDoc(repo, 'notes', '# hi\n'), /docs\/agents/);
   assert.equal(existsSync(join(outside, 'notes.md')), false);
   assert.equal(existsSync(join(outside, 'index.json')), false);
 });

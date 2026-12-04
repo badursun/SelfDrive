@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, ChevronRight, Eye, EyeOff, File, Folder, FolderGit2, FolderPlus, GitBranch, House, Search } from 'lucide-react';
 import { api } from '../api.ts';
+import { fmtDate, t } from '../i18n.tsx';
 
 export interface Entry {
   name: string;
@@ -37,14 +38,14 @@ interface Peek {
 }
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
-const ago = (t: number) => {
-  if (!t) return '';
-  const s = (Date.now() - t) / 1000;
-  if (s < 60) return 'az önce';
-  if (s < 3600) return `${Math.floor(s / 60)} dk önce`;
-  if (s < 86400) return `${Math.floor(s / 3600)} sa önce`;
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)} gün önce`;
-  return new Date(t).toLocaleDateString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric' });
+const ago = (ts: number) => {
+  if (!ts) return '';
+  const s = (Date.now() - ts) / 1000;
+  if (s < 60) return t('az önce');
+  if (s < 3600) return t('{n} dk önce', { n: Math.floor(s / 60) });
+  if (s < 86400) return t('{n} sa önce', { n: Math.floor(s / 3600) });
+  if (s < 86400 * 30) return t('{n} gün önce', { n: Math.floor(s / 86400) });
+  return fmtDate(ts, { day: '2-digit', month: 'short', year: 'numeric' });
 };
 const join = (a: string, b: string) => (a.endsWith('/') ? a + b : `${a}/${b}`);
 
@@ -155,7 +156,7 @@ export function FolderExplorer({
   return (
     <div className="fx" tabIndex={0} onKeyDown={onKey}>
       <div className="fx-bar">
-        <button className="ghost icon" disabled={!list || list.parent === list.path} onClick={() => list && open(list.parent)} title="Üst klasör (Backspace)">
+        <button className="ghost icon" disabled={!list || list.parent === list.path} onClick={() => list && open(list.parent)} title={t('Üst klasör (Backspace)')}>
           <ArrowUp />
         </button>
         <div className="fx-crumbs" ref={crumbRef}>
@@ -175,23 +176,23 @@ export function FolderExplorer({
       <div className="fx-tools">
         {list?.projects && (
           <button className="ghost with-icon" onClick={() => open(list.projects)} title={list.projects}>
-            <FolderGit2 /> Proje klasörü
+            <FolderGit2 /> {t('Proje klasörü')}
           </button>
         )}
         {list?.home && (
           <button className="ghost with-icon" onClick={() => open(list.home)} title={list.home}>
-            <House /> Ev
+            <House /> {t('Ev')}
           </button>
         )}
         <span className="fx-filter">
           <Search />
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="süz…" />
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t('süz…')} />
         </span>
-        <button className="ghost icon" onClick={() => (setHidden(!hidden), void open(list?.path, !hidden))} title={hidden ? 'Gizlileri sakla' : 'Gizlileri göster'}>
+        <button className="ghost icon" onClick={() => (setHidden(!hidden), void open(list?.path, !hidden))} title={hidden ? t('Gizlileri sakla') : t('Gizlileri göster')}>
           {hidden ? <EyeOff /> : <Eye />}
         </button>
-        <button className="ghost with-icon" onClick={() => setNewDir(newDir === null ? '' : null)} title="Burada yeni klasör">
-          <FolderPlus /> Yeni klasör
+        <button className="ghost with-icon" onClick={() => setNewDir(newDir === null ? '' : null)} title={t('Burada yeni klasör')}>
+          <FolderPlus /> {t('Yeni klasör')}
         </button>
       </div>
       {newDir !== null && (
@@ -200,15 +201,15 @@ export function FolderExplorer({
           <input
             autoFocus
             value={newDir}
-            placeholder="klasör adı"
+            placeholder={t('klasör adı')}
             onChange={(e) => setNewDir(e.target.value)}
             onKeyDown={(e) => (e.key === 'Enter' ? void makeDir() : e.key === 'Escape' ? setNewDir(null) : null)}
           />
           <button className="primary" disabled={!newDir.trim()} onClick={() => void makeDir()}>
-            Oluştur
+            {t('Oluştur')}
           </button>
           <button className="ghost" onClick={() => setNewDir(null)}>
-            Vazgeç
+            {t('Vazgeç')}
           </button>
         </div>
       )}
@@ -216,8 +217,8 @@ export function FolderExplorer({
 
       <div className="fx-main">
         <ul className="fx-list" ref={listRef}>
-          {!list && !err && <li className="fx-empty">Yükleniyor…</li>}
-          {list && !shown.length && <li className="fx-empty">{filter ? 'Eşleşen yok.' : 'Bu klasör boş.'}</li>}
+          {!list && !err && <li className="fx-empty">{t('Yükleniyor…')}</li>}
+          {list && !shown.length && <li className="fx-empty">{filter ? t('Eşleşen yok.') : t('Bu klasör boş.')}</li>}
           {shown.map((e) => {
             const full = join(list!.path, e.name);
             return (
@@ -227,11 +228,11 @@ export function FolderExplorer({
                 className={`${e.dir ? 'dir' : 'file'} ${selected === full ? 'sel' : ''}`}
                 onClick={() => e.dir && onSelect(full)}
                 onDoubleClick={() => e.dir && open(full)}
-                title={e.dir ? 'Tıkla: seç · çift tıkla: aç' : undefined}
+                title={e.dir ? t('Tıkla: seç · çift tıkla: aç') : undefined}
               >
                 {e.dir ? e.git ? <FolderGit2 className="ic git" /> : <Folder className="ic" /> : <File className="ic" />}
                 <span className="fx-name">{e.name}</span>
-                {e.project && <span className="fx-tag proj" title={`SelfDrive projesi: ${e.project}`}>proje</span>}
+                {e.project && <span className="fx-tag proj" title={t('SelfDrive projesi: {name}', { name: e.project })}>{t('proje')}</span>}
                 {e.markers?.slice(0, 2).map((m) => (
                   <span key={m} className="fx-tag">
                     {m}
@@ -239,14 +240,14 @@ export function FolderExplorer({
                 ))}
                 <span className="fx-meta">{e.dir ? ago(e.mtime) : `${size(e.size)} · ${ago(e.mtime)}`}</span>
                 {e.dir && (
-                  <button className="ghost icon fx-enter" onClick={(ev) => (ev.stopPropagation(), void open(full))} title="Aç">
+                  <button className="ghost icon fx-enter" onClick={(ev) => (ev.stopPropagation(), void open(full))} title={t('Aç')}>
                     <ChevronRight />
                   </button>
                 )}
               </li>
             );
           })}
-          {list?.truncated && <li className="fx-empty">İlk 600 öğe gösteriliyor; süzerek daralt.</li>}
+          {list?.truncated && <li className="fx-empty">{t('İlk {n} öğe gösteriliyor; süzerek daralt.', { n: 600 })}</li>}
         </ul>
 
         <aside className="fx-peek">
@@ -258,7 +259,7 @@ export function FolderExplorer({
               </div>
               <div className="fx-peek-path">{peek.path}</div>
               <div className="fx-peek-facts">
-                {peek.project && <span className="fx-tag proj">zaten SelfDrive projesi: {peek.project}</span>}
+                {peek.project && <span className="fx-tag proj">{t('zaten SelfDrive projesi: {name}', { name: peek.project })}</span>}
                 {peek.git && (
                   <span className="fx-tag">
                     <GitBranch /> {peek.branch}
@@ -276,9 +277,11 @@ export function FolderExplorer({
                 ))}
               </div>
               <div className="small muted">
-                {peek.empty ? 'Boş klasör — yeni bir proje için uygun.' : `${peek.folders} klasör · ${peek.files} dosya · ${ago(peek.mtime)} değişti`}
+                {peek.empty
+                  ? t('Boş klasör — yeni bir proje için uygun.')
+                  : `${t('{n} klasör', { n: peek.folders })} · ${t('{n} dosya', { n: peek.files })} · ${t('{time} değişti', { time: ago(peek.mtime) })}`}
               </div>
-              {!peek.git && !peek.empty && <div className="small muted">Git deposu değil; ajanlar kontrol noktaları için git kullanır.</div>}
+              {!peek.git && !peek.empty && <div className="small muted">{t('Git deposu değil; ajanlar kontrol noktaları için git kullanır.')}</div>}
               {peek.readme?.text && (
                 <div className="fx-readme">
                   <div className="small muted">
@@ -289,11 +292,11 @@ export function FolderExplorer({
               )}
             </>
           ) : (
-            <div className="small muted">Bir klasör seç; içeriği burada görünür.</div>
+            <div className="small muted">{t('Bir klasör seç; içeriği burada görünür.')}</div>
           )}
         </aside>
       </div>
-      <div className="fx-help small muted">Tıkla: seç · çift tıkla ya da Enter: aç · Backspace: üst klasör · ↑↓: gez</div>
+      <div className="fx-help small muted">{t('Tıkla: seç · çift tıkla ya da Enter: aç · Backspace: üst klasör · ↑↓: gez')}</div>
     </div>
   );
 }

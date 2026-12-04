@@ -6,28 +6,29 @@ import { api } from '../api.ts';
 import { Markdown, Modal, timeOf } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
 import { History, ListChecks, Loader2, MessageSquare, Pencil, Plus, ShieldCheck, ShieldX } from 'lucide-react';
+import { t, tx } from '../i18n.tsx';
 
 const COLUMNS: { id: TaskStatus; label: string }[] = [
-  { id: 'backlog', label: 'Backlog' },
-  { id: 'todo', label: 'Yapılacak' },
-  { id: 'in_progress', label: 'Yapılıyor' },
-  { id: 'review', label: 'İncelemede' },
-  { id: 'blocked', label: 'Engelli' },
-  { id: 'done', label: 'Bitti' },
+  { id: 'backlog', label: t('Backlog') },
+  { id: 'todo', label: t('Yapılacak') },
+  { id: 'in_progress', label: t('Yapılıyor') },
+  { id: 'review', label: t('İncelemede') },
+  { id: 'blocked', label: t('Engelli') },
+  { id: 'done', label: t('Bitti') },
 ];
 const PAGE = 100;
-const PRIORITY_LABEL: Record<TaskPriority, string> = { low: 'düşük', normal: 'normal', high: 'yüksek', urgent: 'acil' };
+const PRIORITY_LABEL: Record<TaskPriority, string> = { low: t('düşük'), normal: t('normal'), high: t('yüksek'), urgent: t('acil') };
 
 /** Acceptance criteria are the "- [ ] …" lines of a description. */
 const criteriaCount = (d: string) => d.split('\n').filter((l) => /^\s*[-*]\s*\[[ xX]\]\s+\S/.test(l)).length;
 
 const EMPTY_COL: Record<TaskStatus, string> = {
-  backlog: 'Backlog boş. Sonraki fazların görevleri burada bekler.',
-  todo: 'Yapılacak görev yok. Yönetici sıradakileri buraya taşır.',
-  in_progress: 'Şu an üzerinde çalışılan görev yok.',
-  review: 'İncelemede bekleyen görev yok.',
-  blocked: 'Engelli görev yok.',
-  done: 'Henüz biten görev yok.',
+  backlog: t('Backlog boş. Sonraki fazların görevleri burada bekler.'),
+  todo: t('Yapılacak görev yok. Yönetici sıradakileri buraya taşır.'),
+  in_progress: t('Şu an üzerinde çalışılan görev yok.'),
+  review: t('İncelemede bekleyen görev yok.'),
+  blocked: t('Engelli görev yok.'),
+  done: t('Henüz biten görev yok.'),
 };
 
 export function Kanban({
@@ -88,28 +89,28 @@ export function Kanban({
         <div className="phase-strip">
           {ph.phases.length > 0 && <PhaseTrack phases={ph.phases} current={ph.current?.phase ?? null} next={ph.next?.phase ?? null} selected={phase} onSelect={setPhase} />}
           {phase && (
-            <button className="ghost small" onClick={() => setPhase(null)} title="Süzmeyi kaldır">
+            <button className="ghost small" onClick={() => setPhase(null)} title={t('Süzmeyi kaldır')}>
               {phase} ✕
             </button>
           )}
           {ph.phases.length === 0 && <span className="spacer" />}
           {settings && (
             <>
-              <label className="strip-ctl" title="Yazılımcının aynı anda yapabileceği görev sayısı; yönetici fazlasını gönderemez">
+              <label className="strip-ctl" title={t('Yazılımcının aynı anda yapabileceği görev sayısı; yönetici fazlasını gönderemez')}>
                 WIP
                 <select value={wip} onChange={(e) => saveSettings({ wipLimit: Number(e.target.value) })}>
                   {[1, 2, 3, 0].map((n) => (
                     <option key={n} value={n}>
-                      {n || 'sınırsız'}
+                      {n || t('sınırsız')}
                     </option>
                   ))}
                 </select>
               </label>
-              <label className="strip-ctl" title="Mevcut fazda yapılacak iş kalmayınca sıradaki faza nasıl geçilsin">
-                Faz geçişi
+              <label className="strip-ctl" title={t('Mevcut fazda yapılacak iş kalmayınca sıradaki faza nasıl geçilsin')}>
+                {t('Faz geçişi')}
                 <select value={settings.phaseAdvance} onChange={(e) => saveSettings({ phaseAdvance: e.target.value as 'ask' | 'auto' })}>
-                  <option value="ask">bana sor</option>
-                  <option value="auto">otomatik</option>
+                  <option value="ask">{t('bana sor')}</option>
+                  <option value="auto">{t('otomatik')}</option>
                 </select>
               </label>
             </>
@@ -147,75 +148,75 @@ export function Kanban({
               <span className="col-dot" />
               {col.label}{' '}
               {col.id === 'in_progress' && wip > 0 ? (
-                <span className={list.length > wip ? 'wip-over' : 'muted'} title={`WIP sınırı ${wip}`}>
+                <span className={list.length > wip ? 'wip-over' : 'muted'} title={t('WIP sınırı {n}', { n: wip })}>
                   {list.length}/{wip}
                 </span>
               ) : (
                 <span className="muted">{list.length}</span>
               )}
               {col.id === 'todo' && (
-                <button className="ghost icon" onClick={() => setEditing('new')} title="Görev ekle">
+                <button className="ghost icon" onClick={() => setEditing('new')} title={t('Görev ekle')}>
                   <Plus />
                 </button>
               )}
             </div>
             {!list.length && <div className="col-empty muted small">{EMPTY_COL[col.id]}</div>}
-            {list.slice(0, limit[col.id] ?? PAGE).map((t) => (
+            {list.slice(0, limit[col.id] ?? PAGE).map((task) => (
               <div
-                key={t.id}
-                className={`card p-${t.priority} ${t.id === activeId && t.status === 'in_progress' ? `active ${working ? 'working' : ''}` : ''}`}
+                key={task.id}
+                className={`card p-${task.priority} ${task.id === activeId && task.status === 'in_progress' ? `active ${working ? 'working' : ''}` : ''}`}
                 draggable
-                onDragStart={(e) => e.dataTransfer.setData('text/task', String(t.id))}
-                onClick={() => setEditing(t)}
-                title={t.description}
+                onDragStart={(e) => e.dataTransfer.setData('text/task', String(task.id))}
+                onClick={() => setEditing(task)}
+                title={task.description}
               >
                 <div className="card-title">
-                  <span className="muted">#{t.id}</span> {t.title}
+                  <span className="muted">#{task.id}</span> {task.title}
                 </div>
                 <div className="card-meta">
-                  {t.priority !== 'normal' && <span className={`chip p-${t.priority}`}>{PRIORITY_LABEL[t.priority]}</span>}
+                  {task.priority !== 'normal' && <span className={`chip p-${task.priority}`}>{PRIORITY_LABEL[task.priority]}</span>}
                   {(() => {
-                    const total = criteriaCount(t.description);
-                    const v = vstate.get(t.id);
-                    const step = verifying.find((x) => x.taskId === t.id)?.step;
+                    const total = criteriaCount(task.description);
+                    const v = vstate.get(task.id);
+                    const step = verifying.find((x) => x.taskId === task.id)?.step;
                     const ok = v?.current && v.verdict ? v.verdict.criteria.filter((c) => c.ok).length : null;
                     return (
                       <>
                         {total > 0 && (
-                          <span className={`crit ${ok === total ? 'all' : ''}`} title="Kabul kriterleri (doğrulanan / toplam)">
+                          <span className={`crit ${ok === total ? 'all' : ''}`} title={t('Kabul kriterleri (doğrulanan / toplam)')}>
                             <ListChecks /> {ok ?? 0}/{total}
                           </span>
                         )}
                         {step ? (
                           <span className="vchip run" title={step}>
-                            <Loader2 className="spin" /> kontrol
+                            <Loader2 className="spin" /> {t('kontrol')}
                           </span>
                         ) : v?.current && v.verdict ? (
                           <span className={`vchip ${v.verdict.verdict}`} title={v.verdict.summary}>
                             {v.verdict.verdict === 'pass' ? <ShieldCheck /> : <ShieldX />}{' '}
-                            {v.verdict.verdict === 'pass' ? 'kabul' : v.verdict.verdict === 'needs_evidence' ? 'kanıt eksik' : 'düzeltme'}
+                            {v.verdict.verdict === 'pass' ? t('kabul') : v.verdict.verdict === 'needs_evidence' ? t('kanıt eksik') : t('düzeltme')}
                           </span>
                         ) : null}
                       </>
                     );
                   })()}
-                  {(rework.get(t.id) ?? 0) > 0 && (
-                    <span className={`rework ${(rework.get(t.id) ?? 0) >= 3 ? 'hot' : ''}`} title={`Doğrulamadan ${rework.get(t.id)} kez geri döndü`}>
-                      ↻{rework.get(t.id)}
+                  {(rework.get(task.id) ?? 0) > 0 && (
+                    <span className={`rework ${(rework.get(task.id) ?? 0) >= 3 ? 'hot' : ''}`} title={t('Doğrulamadan {n} kez geri döndü', { n: rework.get(task.id) ?? 0 })}>
+                      ↻{rework.get(task.id)}
                     </span>
                   )}
-                  {t.comments > 0 && (
+                  {task.comments > 0 && (
                     <span className="muted with-icon">
-                      <MessageSquare /> {t.comments}
+                      <MessageSquare /> {task.comments}
                     </span>
                   )}
-                  <span className="muted">{t.createdBy === 'manager' ? 'yönetici' : t.createdBy === 'user' ? 'sen' : t.createdBy}</span>
+                  <span className="muted">{task.createdBy === 'manager' ? t('yönetici') : task.createdBy === 'user' ? t('sen') : task.createdBy}</span>
                 </div>
               </div>
             ))}
             {list.length > (limit[col.id] ?? PAGE) && (
               <button className="more" onClick={() => setLimit({ ...limit, [col.id]: (limit[col.id] ?? PAGE) + PAGE })}>
-                {list.length - (limit[col.id] ?? PAGE)} kart daha — göster
+                {t('{n} kart daha — göster', { n: list.length - (limit[col.id] ?? PAGE) })}
               </button>
             )}
           </div>
@@ -227,7 +228,7 @@ export function Kanban({
   );
 }
 
-const ROLE_TR: Record<string, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi', user: 'Sen', system: 'SelfDrive' };
+const ROLE_TR: Record<string, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi'), user: t('Sen'), system: 'SelfDrive' };
 export const STATUS_LABEL: Record<string, string> = Object.fromEntries(COLUMNS.map((c) => [c.id, c.label]));
 const CHECK = /^(\s*[-*]\s*\[)([ xX])(\]\s+)(.*)$/;
 
@@ -267,30 +268,30 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
   const last = verdicts.at(-1)?.data as Verdict | undefined;
 
   return (
-    <Modal title={task ? `Görev #${task.id}` : 'Yeni görev'} onClose={onClose} wide>
+    <Modal title={task ? t('Görev #{id}', { id: task.id }) : t('Yeni görev')} onClose={onClose} wide>
       <div className="task-card">
         <div className="tc-main">
           {editing ? (
             <div className="form">
               <label>
-                Başlık
+                {t('Başlık')}
                 <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
               </label>
               <label>
-                Açıklama / kabul kriterleri <span className="muted small">— "- [ ] madde" satırları ilerleme kontrolü olur</span>
+                {t('Açıklama / kabul kriterleri')} <span className="muted small">{t('— "- [ ] madde" satırları ilerleme kontrolü olur')}</span>
                 <textarea rows={18} value={description} onChange={(e) => setDescription(e.target.value)} />
               </label>
             </div>
           ) : (
             <>
               <h2 className="tc-title">{title}</h2>
-              <div className="tc-desc">{description.trim() ? <Markdown text={description} /> : <span className="muted">Açıklama yok.</span>}</div>
+              <div className="tc-desc">{description.trim() ? <Markdown text={description} /> : <span className="muted">{t('Açıklama yok.')}</span>}</div>
             </>
           )}
           {task && (
             <div className="comments">
               <div className="tc-section-title">
-                Yorumlar <span className="muted small">{comments.length ? `· ${comments.length}` : ''} — ajanlar da okur ve yazar</span>
+                {t('Yorumlar')} <span className="muted small">{comments.length ? `· ${comments.length} ` : ''}{t('— ajanlar da okur ve yazar')}</span>
               </div>
               {comments.map((c) => (
                 <div key={c.id} className={`comment by-${c.author}`}>
@@ -304,7 +305,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
                 </div>
               ))}
               <div className="row">
-                <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Yorum ekle (yöneticiye de not düşülür)" style={{ flex: 1 }} />
+                <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Yorum ekle (yöneticiye de not düşülür)')} style={{ flex: 1 }} />
                 <button
                   disabled={!comment.trim()}
                   onClick={async () => {
@@ -313,7 +314,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
                     void loadComments();
                   }}
                 >
-                  Ekle
+                  {t('Ekle')}
                 </button>
               </div>
             </div>
@@ -323,7 +324,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
         <aside className="tc-side">
           <div className="tc-fields">
             <label>
-              Durum
+              {t('Durum')}
               <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
                 {COLUMNS.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -333,7 +334,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
               </select>
             </label>
             <label>
-              Öncelik
+              {t('Öncelik')}
               <select value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)}>
                 {(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((p) => (
                   <option key={p} value={p}>
@@ -346,11 +347,11 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
 
           <section className="tc-box">
             <div className="tc-box-head">
-              <ListChecks /> <b>İlerleme</b>
+              <ListChecks /> <b>{t('İlerleme')}</b>
               <span className="spacer" />
               {last?.criteria?.length ? (
-                <span className={`chip ${last.criteria.every((c) => c.ok) ? 'ok' : ''}`} title="Denetçinin son kararında doğruladığı maddeler">
-                  denetçi {last.criteria.filter((c) => c.ok).length}/{last.criteria.length}
+                <span className={`chip ${last.criteria.every((c) => c.ok) ? 'ok' : ''}`} title={t('Denetçinin son kararında doğruladığı maddeler')}>
+                  {t('denetçi {ok}/{total}', { ok: last.criteria.filter((c) => c.ok).length, total: last.criteria.length })}
                 </span>
               ) : null}
               {checks.length > 0 && (
@@ -366,7 +367,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
                 </div>
                 <ul className="tc-checks">
                   {checks.map(({ i, m }) => (
-                    <li key={i} className={m[2] !== ' ' ? 'on' : ''} onClick={() => toggle(i)} title="İşaretle / kaldır (Kaydet ile saklanır)">
+                    <li key={i} className={m[2] !== ' ' ? 'on' : ''} onClick={() => toggle(i)} title={t('İşaretle / kaldır (Kaydet ile saklanır)')}>
                       <input type="checkbox" readOnly checked={m[2] !== ' '} />
                       <span>{m[4]}</span>
                     </li>
@@ -374,7 +375,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
                 </ul>
               </>
             ) : (
-              <div className="muted small">Kontrol maddesi yok. Açıklamaya "- [ ] madde" satırları eklenince burada görünür.</div>
+              <div className="muted small">{t('Kontrol maddesi yok. Açıklamaya "- [ ] madde" satırları eklenince burada görünür.')}</div>
             )}
           </section>
 
@@ -382,7 +383,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
             <section className={`tc-box verdict-${last.verdict}`}>
               <div className="tc-box-head">
                 {last.verdict === 'pass' ? <ShieldCheck /> : <ShieldX />}
-                <b>{last.verdict === 'pass' ? 'Doğrulandı' : last.verdict === 'fail' ? 'Düzeltme istendi' : 'Kanıt eksik'}</b>
+                <b>{last.verdict === 'pass' ? t('Doğrulandı') : last.verdict === 'fail' ? t('Düzeltme istendi') : t('Kanıt eksik')}</b>
                 <span className="spacer" />
                 <span className="muted small">{timeOf(verdicts.at(-1)!.ts)}</span>
               </div>
@@ -414,7 +415,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
           {task && history.length > 0 && (
             <section className="tc-box">
               <div className="tc-box-head">
-                <History /> <b>Geçmiş</b>
+                <History /> <b>{t('Geçmiş')}</b>
               </div>
               <ul className="tc-history">
                 {history.slice(0, 30).map((h, i) => (
@@ -427,7 +428,7 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
           )}
           {task && (
             <div className="muted small">
-              {ROLE_TR[task.createdBy] ?? task.createdBy} oluşturdu · {timeOf(task.createdAt)}
+              {t('{who} oluşturdu · {time}', { who: ROLE_TR[task.createdBy] ?? task.createdBy, time: timeOf(task.createdAt) })}
             </div>
           )}
         </aside>
@@ -440,31 +441,31 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
             <button
               className="danger"
               onClick={async () =>
-                (await confirm({ title: `#${task.id} silinsin mi?`, description: task.title, confirmLabel: 'Görevi sil', destructive: true })) &&
+                (await confirm({ title: t('#{id} silinsin mi?', { id: task.id }), description: task.title, confirmLabel: t('Görevi sil'), destructive: true })) &&
                 run(() => api('DELETE', `/projects/${projectId}/tasks/${task.id}`))
               }
             >
-              Sil
+              {t('Sil')}
             </button>
-            <button title="Görevi açıklamasıyla birlikte doğrudan yazılımcıya gönder" onClick={() => run(() => api('POST', `/projects/${projectId}/tasks/${task.id}/dispatch`))}>
-              Yazılımcıya gönder
+            <button title={t('Görevi açıklamasıyla birlikte doğrudan yazılımcıya gönder')} onClick={() => run(() => api('POST', `/projects/${projectId}/tasks/${task.id}/dispatch`))}>
+              {t('Yazılımcıya gönder')}
             </button>
             {!editing && (
               <button className="with-icon" onClick={() => setEditing(true)}>
-                <Pencil /> Düzenle
+                <Pencil /> {t('Düzenle')}
               </button>
             )}
           </>
         )}
         <span className="spacer" />
-        {task && dirty && <span className="warn-text small">kaydedilmedi</span>}
-        <button onClick={onClose}>{dirty ? 'Vazgeç' : 'Kapat'}</button>
+        {task && dirty && <span className="warn-text small">{t('kaydedilmedi')}</span>}
+        <button onClick={onClose}>{dirty ? t('Vazgeç') : t('Kapat')}</button>
         <button
           className="primary"
           disabled={!title.trim() || !dirty}
           onClick={() => run(() => (task ? api('PATCH', `/projects/${projectId}/tasks/${task.id}`, body) : api('POST', `/projects/${projectId}/tasks`, body)))}
         >
-          Kaydet
+          {t('Kaydet')}
         </button>
       </div>
     </Modal>
@@ -491,7 +492,7 @@ function Clamp({ children, lines = 6, className = '' }: { children: React.ReactN
       </div>
       {(long || open) && (
         <button className="clamp-more" onClick={() => setOpen(!open)}>
-          {open ? 'Daha az göster' : 'Devamını göster'}
+          {open ? t('Daha az göster') : t('Devamını göster')}
         </button>
       )}
     </div>
@@ -501,36 +502,38 @@ function Clamp({ children, lines = 6, className = '' }: { children: React.ReactN
 /** One history entry as a sentence: "#12 Yapılıyor → İncelemede · Yazılımcı". */
 export function HistoryLine({ h, withTask }: { h: TaskHistoryItem; withTask?: boolean }) {
   const who = ROLE_TR[h.by] ?? h.by;
-  const t = withTask ? (
+  const task = withTask ? (
     <b>
       #{h.taskId} {h.title}
     </b>
   ) : null;
+  const chip = (cls?: string) => (c: React.ReactNode) => <span className={`st-chip c-${cls}`}>{c}</span>;
+  const muted = (c: React.ReactNode) => <span className="muted">{c}</span>;
   switch (h.kind) {
     case 'status':
       return (
         <span>
-          {t} <span className={`st-chip c-${h.from}`}>{STATUS_LABEL[h.from ?? ''] ?? h.from}</span> → <span className={`st-chip c-${h.to}`}>{STATUS_LABEL[h.to ?? ''] ?? h.to}</span>{' '}
+          {task} <span className={`st-chip c-${h.from}`}>{STATUS_LABEL[h.from ?? ''] ?? h.from}</span> → <span className={`st-chip c-${h.to}`}>{STATUS_LABEL[h.to ?? ''] ?? h.to}</span>{' '}
           <span className="muted">· {who}</span>
         </span>
       );
     case 'created':
       return (
         <span>
-          {t} oluşturuldu <span className={`st-chip c-${h.to}`}>{STATUS_LABEL[h.to ?? ''] ?? h.to}</span> <span className="muted">· {who}</span>
+          {task} {tx('oluşturuldu <chip>{status}</chip> <muted>· {who}</muted>', { status: STATUS_LABEL[h.to ?? ''] ?? h.to ?? '', who }, { chip: chip(h.to ?? undefined), muted })}
         </span>
       );
     case 'comment':
       return (
         <span>
-          {t} <span className="muted">{who} yorum:</span> {(h.text ?? '').replace(/\s+/g, ' ').slice(0, 140)}
+          {task} <span className="muted">{t('{who} yorum:', { who })}</span> {(h.text ?? '').replace(/\s+/g, ' ').slice(0, 140)}
         </span>
       );
     case 'verdict':
       return (
         <span>
-          {t}{' '}
-          <span className={`vchip ${h.to}`}>{h.to === 'pass' ? 'kabul' : h.to === 'fail' ? 'düzeltme' : h.to === 'needs_evidence' ? 'kanıt eksik' : 'elle bitti'}</span>{' '}
+          {task}{' '}
+          <span className={`vchip ${h.to}`}>{h.to === 'pass' ? t('kabul') : h.to === 'fail' ? t('düzeltme') : h.to === 'needs_evidence' ? t('kanıt eksik') : t('elle bitti')}</span>{' '}
           <span className="muted">· {who}</span>
           {h.text ? <span className="muted"> — {h.text.replace(/\s+/g, ' ').slice(0, 120)}</span> : null}
         </span>
@@ -538,13 +541,13 @@ export function HistoryLine({ h, withTask }: { h: TaskHistoryItem; withTask?: bo
     case 'edited':
       return (
         <span>
-          {t} <span className="muted">düzenlendi ({h.text}) · {who}</span>
+          {task} <span className="muted">{t('düzenlendi ({fields}) · {who}', { fields: h.text ?? '', who })}</span>
         </span>
       );
     case 'deleted':
       return (
         <span>
-          {t} <span className="bad-text">silindi</span> <span className="muted">· {who}</span>
+          {task} <span className="bad-text">{t('silindi')}</span> <span className="muted">· {who}</span>
         </span>
       );
   }
@@ -576,7 +579,7 @@ function PhaseTrack({
   const R = 7;
   const C = 2 * Math.PI * R;
   return (
-    <div className="phase-track" role="list" aria-label="Fazlar">
+    <div className="phase-track" role="list" aria-label={t('Fazlar')}>
       <div className="pt-rail" />
       <div className="pt-fill" style={{ width: `${Math.min(100, fill)}%` }} />
       {phases.map((p, i) => {
@@ -590,7 +593,12 @@ function PhaseTrack({
             className={`pt-node ${state} ${selected === p.phase ? 'sel' : ''}`}
             style={{ left: `${left}%` }}
             onClick={() => onSelect(selected === p.phase ? null : p.phase)}
-            title={`${p.phase}${p.phase === current ? ' · şu anki faz' : p.phase === next ? ' · sıradaki faz' : ''}\n${p.done}/${p.total} bitti (%${Math.round(pct * 100)})\n${p.active} aktif · ${p.blocked} engelli · ${p.backlog} backlog'da\nTıkla: panoyu bu faza süz`}
+            title={[
+              p.phase === current ? t('{phase} · şu anki faz', { phase: p.phase }) : p.phase === next ? t('{phase} · sıradaki faz', { phase: p.phase }) : p.phase,
+              t('{done}/{total} bitti (%{pct})', { done: p.done, total: p.total, pct: Math.round(pct * 100) }),
+              t("{active} aktif · {blocked} engelli · {backlog} backlog'da", { active: p.active, blocked: p.blocked, backlog: p.backlog }),
+              t('Tıkla: panoyu bu faza süz'),
+            ].join('\n')}
           >
             <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden>
               <circle cx="10" cy="10" r={R} className="pt-ring-bg" />

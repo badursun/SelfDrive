@@ -1,4 +1,4 @@
-import { langMiddleware } from './i18n.ts'; // first: sets the language source for t()
+import { langMiddleware, locale, t } from './i18n.ts'; // first: sets the language source for t()
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -133,14 +133,14 @@ authApi.get('/status', (req, res) => {
 });
 authApi.post('/setup', (req, res) => {
   // First-run only, and only from this Mac: nobody on a tunnel can claim the app.
-  if (auth.isConfigured()) return res.status(409).json({ error: 'Parola zaten belirlenmiş' });
-  if (!auth.isLocal(req)) return res.status(403).json({ error: 'İlk parola yalnızca bu bilgisayardan (127.0.0.1) belirlenebilir' });
+  if (auth.isConfigured()) return res.status(409).json({ error: t('Parola zaten belirlenmiş') });
+  if (!auth.isLocal(req)) return res.status(403).json({ error: t('İlk parola yalnızca bu bilgisayardan (127.0.0.1) belirlenebilir') });
   const ip = auth.clientIp(req);
   const wait = auth.lockedFor(ip);
-  if (wait) return res.status(429).json({ error: `Çok fazla hatalı deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.` });
+  if (wait) return res.status(429).json({ error: t('Çok fazla hatalı deneme. {n} sn sonra tekrar deneyin.', { n: Math.ceil(wait / 1000) }) });
   if (!auth.checkSetupCode(req.body?.code)) {
     auth.recordFailure(ip);
-    return res.status(403).json({ error: 'Kurulum kodu hatalı. Bağlantıyı terminalde görmek için: selfdrive setup-link' });
+    return res.status(403).json({ error: t('Kurulum kodu hatalı. Bağlantıyı terminalde görmek için: selfdrive setup-link') });
   }
   try {
     auth.setPassword(String(req.body?.password ?? ''));
@@ -156,13 +156,13 @@ authApi.post('/login', async (req, res) => {
     return res.status(429).json({
       error:
         auth.lockReason(ip) === 'global'
-          ? `Son 10 dakikada farklı adreslerden çok sayıda hatalı parola denendi; güvenlik için girişler herkese ${Math.ceil(wait / 60_000)} dk kapalı. Bu sen değilsen tünel adresin başkasının elinde olabilir.`
-          : `Çok fazla hatalı deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.`,
+          ? t('Son 10 dakikada farklı adreslerden çok sayıda hatalı parola denendi; güvenlik için girişler herkese {n} dk kapalı. Bu sen değilsen tünel adresin başkasının elinde olabilir.', { n: Math.ceil(wait / 60_000) })
+          : t('Çok fazla hatalı deneme. {n} sn sonra tekrar deneyin.', { n: Math.ceil(wait / 1000) }),
     });
   if (!(await auth.verifyPassword(String(req.body?.password ?? '')))) {
     auth.recordFailure(ip);
     console.warn(`[auth] failed login from ${ip}`);
-    return res.status(401).json({ error: 'Parola hatalı' });
+    return res.status(401).json({ error: t('Parola hatalı') });
   }
   auth.recordSuccess(ip);
   res.set('Set-Cookie', auth.sessionCookie(req)).json({ ok: true });
@@ -187,7 +187,7 @@ api.use((req: Request, res: Response, next: NextFunction) => {
 
 api.post('/auth/password', async (req, res) => {
   const { current, next } = (req.body ?? {}) as { current?: string; next?: string };
-  if (!(await auth.verifyPassword(String(current ?? '')))) return res.status(400).json({ error: 'Mevcut parola hatalı' });
+  if (!(await auth.verifyPassword(String(current ?? '')))) return res.status(400).json({ error: t('Mevcut parola hatalı') });
   try {
     auth.setPassword(String(next ?? ''));
   } catch (e: any) {
@@ -290,10 +290,10 @@ api.post(
   '/tools/:id/:action',
   wrap((req) => {
     const action = req.params.action === 'uninstall' ? 'uninstall' : req.params.action === 'install' ? 'install' : null;
-    if (!action) throw new Error('bilinmeyen işlem');
+    if (!action) throw new Error(t('bilinmeyen işlem'));
     const id = String(req.params.id);
     if (action === 'uninstall' && !tools.isManaged(resolveBin(getAdapter(id)?.command ?? '')))
-      throw new Error('Yalnızca SelfDrive\'ın kurduğu araçlar buradan kaldırılabilir');
+      throw new Error(t('Yalnızca SelfDrive\'ın kurduğu araçlar buradan kaldırılabilir'));
     loginCache = null;
     const job = tools.runTool(id, action, () => bus.send({ type: 'tools', id, state: tools.toolJob(id)!.state }));
     return { job };
@@ -342,7 +342,7 @@ api.post(
   '/projects/clone',
   wrap(async (req) => {
     const { url, name } = (req.body ?? {}) as { url?: string; name?: string };
-    if (!url?.trim()) throw new Error('git adresi gerekli');
+    if (!url?.trim()) throw new Error(t('git adresi gerekli'));
     const folder = (name?.trim() || gitClone.nameFromUrl(url)).replace(/[^\w.-]+/g, '-');
     const base = projectsDir();
     mkdirSync(base, { recursive: true });
@@ -390,11 +390,11 @@ api.post(
     if (!p) throw new Error('project not found');
     const { peerId, peerProjectId, main } = (req.body ?? {}) as { peerId?: string; peerProjectId?: string; main?: 'here' | 'peer' };
     const peer = mesh.peer(String(peerId));
-    if (!peer?.url || !peer.token) throw new Error('Bu makineye ulaşılamıyor');
+    if (!peer?.url || !peer.token) throw new Error(t('Bu makineye ulaşılamıyor'));
     const theirs = (await mesh.call<any[]>(peer.url, '/mesh/api/git-identities', { token: peer.token })).find((x) => x.projectId === peerProjectId);
-    if (!theirs) throw new Error('O makinede bu proje bulunamadı');
+    if (!theirs) throw new Error(t('O makinede bu proje bulunamadı'));
     const mine = await shared.gitIdentity(p.path);
-    if (!shared.sameRepo(mine, theirs)) throw new Error('İki proje aynı git deposu değil (uzak adres ve ilk commit farklı)');
+    if (!shared.sameRepo(mine, theirs)) throw new Error(t('İki proje aynı git deposu değil (uzak adres ve ilk commit farklı)'));
     const link: shared.Link = {
       id: randomUUID(),
       peerId: peer.id,
@@ -419,9 +419,9 @@ api.get('/projects/:id/mail', wrap((req) => ({ threads: mail.threads(pid(req), {
 api.get(
   '/projects/:id/mail/thread/:tid',
   wrap((req) => {
-    const t = mail.thread(String(req.params.tid));
-    if (!t || t.projectId !== pid(req)) throw new Error('konu bulunamadı');
-    return t;
+    const thread = mail.thread(String(req.params.tid));
+    if (!thread || thread.projectId !== pid(req)) throw new Error(t('konu bulunamadı'));
+    return thread;
   }),
 );
 api.post(
@@ -430,9 +430,9 @@ api.post(
     if ((req as any).meshPeer) throw new Error('a paired machine writes through mail/mirror');
     const b = (req.body ?? {}) as { threadId?: string; subject?: string; toRole?: Role | null; text?: string; kind?: string };
     const kind = (['message', 'request', 'reply', 'close', 'reopen'] as const).find((k) => k === b.kind) ?? 'message';
-    if (!b.text?.trim() && kind !== 'close' && kind !== 'reopen') throw new Error('boş mesaj');
+    if (!b.text?.trim() && kind !== 'close' && kind !== 'reopen') throw new Error(t('boş mesaj'));
     const toRole = b.toRole && ROLES.includes(b.toRole) ? b.toRole : null;
-    return mail.write(pid(req), { from: 'user', toRole, kind, text: b.text?.trim() || (kind === 'close' ? 'Konu kapatıldı.' : 'Konu yeniden açıldı.'), threadId: b.threadId, subject: b.subject });
+    return mail.write(pid(req), { from: 'user', toRole, kind, text: b.text?.trim() || (kind === 'close' ? t('Konu kapatıldı.') : t('Konu yeniden açıldı.')), threadId: b.threadId, subject: b.subject });
   }),
 );
 api.post(
@@ -529,8 +529,10 @@ api.get(
           kind: 'hold',
           projectId: p.id,
           projectName: p.name,
-          title: p.hold.reason === 'limit' ? 'Kullanım limiti: duraklatıldı' : 'Bellek baskısı: duraklatıldı',
-          detail: p.hold.resumeAt ? `${new Date(p.hold.resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de kendiliğinden devam eder` : p.hold.note ?? undefined,
+          title: p.hold.reason === 'limit' ? t('Kullanım limiti: duraklatıldı') : t('Bellek baskısı: duraklatıldı'),
+          detail: p.hold.resumeAt
+            ? t('{time}\'de kendiliğinden devam eder', { time: new Date(p.hold.resumeAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
+            : (p.hold.note ?? undefined),
           at: p.hold.since,
         });
       const blocked = db.tasks.list(p.id).filter((t) => t.status === 'blocked');
@@ -539,7 +541,7 @@ api.get(
           kind: 'blocked',
           projectId: p.id,
           projectName: p.name,
-          title: `${blocked.length} engelli görev`,
+          title: t('{n} engelli görev', { n: blocked.length }),
           detail: blocked
             .slice(0, 3)
             .map((t) => `#${t.id} ${t.title}`)
@@ -553,14 +555,17 @@ api.get(
       loginCache = { at: Date.now(), v };
     }
     for (const [id, st] of Object.entries(loginCache.v))
-      if (st.loggedIn === false) items.push({ kind: 'login', title: `${getAdapter(id)?.name ?? id}: giriş yapılmamış`, detail: 'Kurulu ama giriş yapılmadığı için ajan bu araçla çalışamaz.', at: 0 });
+      if (st.loggedIn === false) items.push({ kind: 'login', title: t('{tool}: giriş yapılmamış', { tool: getAdapter(id)?.name ?? id }), detail: t('Kurulu ama giriş yapılmadığı için ajan bu araçla çalışamaz.'), at: 0 });
     const s = auth.sprayView();
     if (s) {
-      const hm = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      const hm = (ts: number) => new Date(ts).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
       items.push({
         kind: 'security',
-        title: s.until > Date.now() ? 'Parola saldırısı: girişler geçici olarak kapalı' : 'Parola saldırısı oldu',
-        detail: `${hm(s.from)}–${hm(s.until)} arasında farklı adreslerden ${s.count} hatalı parola denendi; girişler ${hm(s.until)}'e kadar herkese (sana da) kapatıldı. Sen değilsen tünel adresin başkasının elinde: tüneli kapat ya da adresini değiştir, parolan kısaysa değiştir.`,
+        title: s.until > Date.now() ? t('Parola saldırısı: girişler geçici olarak kapalı') : t('Parola saldırısı oldu'),
+        detail: t(
+          '{from}–{until} arasında farklı adreslerden {n} hatalı parola denendi; girişler {until}\'e kadar herkese (sana da) kapatıldı. Sen değilsen tünel adresin başkasının elinde: tüneli kapat ya da adresini değiştir, parolan kısaysa değiştir.',
+          { from: hm(s.from), until: hm(s.until), n: s.count },
+        ),
         at: s.from,
       });
     }
@@ -579,7 +584,7 @@ api.post(
     if (!path) throw new Error('path is required');
     const full = resolve(path.replace(/^~(?=$|\/)/, homedir()));
     if (!existsSync(full)) {
-      if (!create) throw new Error(`Bu makinede böyle bir klasör yok: ${full} ("Klasör yoksa oluştur"u işaretle)`);
+      if (!create) throw new Error(t('Bu makinede böyle bir klasör yok: {path} ("Klasör yoksa oluştur"u işaretle)', { path: full }));
       mkdirSync(full, { recursive: true });
     } else if (!statSync(full).isDirectory()) throw new Error('not a folder');
     const p = db.projects.create(name?.trim() || full.split('/').pop()!, full, defaultSettings());
@@ -712,7 +717,7 @@ api.post(
   '/projects/:id/points/:taskId/revert',
   wrap(async (req) => {
     const rt = runtime(pid(req));
-    if (rt.agents.developer?.state === 'working') throw new Error('Yazılımcı çalışırken geri alınmaz; önce projeyi duraklat');
+    if (rt.agents.developer?.state === 'working') throw new Error(t('Yazılımcı çalışırken geri alınmaz; önce projeyi duraklat'));
     const r = await revertPoint(pid(req), rt.project.path, Number(req.params.taskId));
     rt.event('task', `user reverted #${req.params.taskId} (${r.reverted} commit)`);
     rt.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: Number(req.params.taskId), text: `I reverted the ${r.reverted} commit(s) of task #${req.params.taskId} (git revert). Its changes are no longer in the code.` });
@@ -804,9 +809,9 @@ api.post(
   wrap((req) => {
     const target = Number(req.params.pid);
     // Only processes that run under this project's own agents can be stopped from here.
-    if (!Number.isInteger(target) || processOwner(target) !== pid(req)) throw new Error('bu süreç bu projenin ajanlarına ait değil');
+    if (!Number.isInteger(target) || processOwner(target) !== pid(req)) throw new Error(t('bu süreç bu projenin ajanlarına ait değil'));
     const rt = runtime(pid(req));
-    if (Object.values(rt.agents).some((a) => a?.pid() === target)) throw new Error('ajanın kendisini buradan değil, ajan çubuğundaki Kapat ile durdur');
+    if (Object.values(rt.agents).some((a) => a?.pid() === target)) throw new Error(t('ajanın kendisini buradan değil, ajan çubuğundaki Kapat ile durdur'));
     process.kill(target, req.body?.force ? 'SIGKILL' : 'SIGTERM');
     rt.event('control', `user stopped process ${target}${req.body?.force ? ' (SIGKILL)' : ''}`);
   }),
@@ -1045,7 +1050,7 @@ api.delete(
 // ---------------- machines (mesh) — this machine's own list; a peer may not manage it ----------------
 
 const ownerOnly = (req: Request) => {
-  if ((req as any).meshPeer) throw new Error('Makine listesi yalnızca o makinenin kendisinden yönetilir');
+  if ((req as any).meshPeer) throw new Error(t('Makine listesi yalnızca o makinenin kendisinden yönetilir'));
 };
 const meshState = async () => {
   const n = mesh.node();
@@ -1113,7 +1118,7 @@ api.post(
   wrap(async (req) => {
     ownerOnly(req);
     const p = mesh.peer(String(req.params.peer));
-    if (!p?.url || !p.token) throw new Error('Bu makineye ulaşılamıyor');
+    if (!p?.url || !p.token) throw new Error(t('Bu makineye ulaşılamıyor'));
     const inv = mesh.createInvite();
     return mesh.call(p.url, '/mesh/api/system/self-update', { token: p.token, body: { from: inv.from }, timeoutMs: 15_000 });
   }),
@@ -1121,7 +1126,7 @@ api.post(
 api.get('/mesh/peers/:peer/update', wrap(async (req) => {
   ownerOnly(req);
   const p = mesh.peer(String(req.params.peer));
-  if (!p?.url || !p.token) throw new Error('Bu makineye ulaşılamıyor');
+  if (!p?.url || !p.token) throw new Error(t('Bu makineye ulaşılamıyor'));
   return mesh.call(p.url, '/mesh/api/system/self-update', { token: p.token, timeoutMs: 8000 });
 }));
 // This machine updating itself: asked by a paired machine (it sends the release URL) or by the local user.
@@ -1129,13 +1134,13 @@ api.post(
   '/system/self-update',
   wrap((req) => {
     const from = String((req.body ?? {}).from ?? '');
-    if (!/^https?:\/\//.test(from)) throw new Error('kaynak adres gerekli');
+    if (!/^https?:\/\//.test(from)) throw new Error(t('kaynak adres gerekli'));
     mesh.checkUrl(from, 'tailscale'); // plain http only inside the tailnet: the bundle is code
     const busy = db.projects.list().flatMap((p) => runtime(p.id).busyRoles().map((r) => `${p.name}/${r}`));
     // a sign-in waiting for the user's approval would be cut off by the restart
-    for (const t of tools.TOOL_SPECS) if (tools.loginTerm(t.id)?.running) busy.push(`${t.id} girişi`);
+    for (const spec of tools.TOOL_SPECS) if (tools.loginTerm(spec.id)?.running) busy.push(t('{tool} girişi', { tool: spec.id }));
     const openShells = shells.list().filter((x) => x.running).length;
-    if (openShells && !(req.body ?? {}).force) busy.push(`${openShells} açık terminal`);
+    if (openShells && !(req.body ?? {}).force) busy.push(t('{n} açık terminal', { n: openShells }));
     return selfUpdate(from, () => busy, () => process.kill(process.pid, 'SIGTERM'));
   }),
 );
@@ -1275,7 +1280,7 @@ server.listen(PORT, HOST, () => {
   const uiPort = IS_PROD ? PORT : WEB_DEV_PORT;
   console.log(`\n  SelfDrive daemon on ${BASE_URL}`);
   const firstRun = auth.setupCode();
-  if (firstRun) console.log(`  İlk kurulum (parolayı belirlemek için, yalnızca bu makinede aç): ${BASE_URL}/#setup=${firstRun}`);
+  if (firstRun) console.log(`  ${t('İlk kurulum (parolayı belirlemek için, yalnızca bu makinede aç):')} ${BASE_URL}/#setup=${firstRun}`);
   console.log(`  Open: http://127.0.0.1:${uiPort}/${auth.isConfigured() ? '' : '  (first visit: set the password)'}\n`);
   updateCaffeinate();
   writeLocalFiles(PORT);

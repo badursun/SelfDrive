@@ -11,6 +11,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { WebSocket } from 'ws';
 import { DATA_DIR, PORT, ROOT } from './config.ts';
 import { build } from './selfUpdate.ts';
+import { t } from './i18n.ts';
 
 /**
  * Several machines, one screen.
@@ -78,7 +79,7 @@ export function node(): NodeInfo {
 }
 export function saveNode(patch: Partial<Pick<NodeInfo, 'name' | 'enabled' | 'publicUrl'>>) {
   const n = { ...node(), ...patch };
-  if (typeof n.name !== 'string' || !n.name.trim()) throw new Error('Makine adı boş olamaz');
+  if (typeof n.name !== 'string' || !n.name.trim()) throw new Error(t('Makine adı boş olamaz'));
   n.name = n.name.trim().slice(0, 40);
   if (n.publicUrl) n.publicUrl = checkUrl(n.publicUrl, 'internet');
   writeFileSync(NODE_FILE, JSON.stringify(n, null, 2), { mode: 0o600 });
@@ -115,10 +116,10 @@ export function checkUrl(raw: string, via: Via): string {
   try {
     u = new URL(/^https?:\/\//.test(raw.trim()) ? raw.trim() : `${via === 'internet' ? 'https' : 'http'}://${raw.trim()}`);
   } catch {
-    throw new Error('Adres anlaşılamadı');
+    throw new Error(t('Adres anlaşılamadı'));
   }
   if (u.protocol === 'http:' && !isTailnetHost(u.hostname) && !isLoopback(u.hostname))
-    throw new Error('İnternet üzerinden yalnızca https adresi kullanılabilir (parola ve belirteç düz metin gitmesin)');
+    throw new Error(t('İnternet üzerinden yalnızca https adresi kullanılabilir (parola ve belirteç düz metin gitmesin)'));
   if (!u.port && u.protocol === 'http:' && !isLoopback(u.hostname) && isTailnetHost(u.hostname)) u.port = String(PORT);
   return u.origin;
 }
@@ -182,7 +183,7 @@ export async function myUrls() {
 
 export async function call<T = any>(url: string, path: string, opts: { method?: string; token?: string | null; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 8000);
+  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 8000);
   try {
     const res = await fetch(url + path, {
       method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
@@ -194,11 +195,11 @@ export async function call<T = any>(url: string, path: string, opts: { method?: 
     if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
     return data as T;
   } catch (e: any) {
-    if (e.name === 'AbortError') throw new Error('Makine yanıt vermedi');
-    if (e.cause?.code === 'ECONNREFUSED') throw new Error('Bağlantı reddedildi (SelfDrive kapalı ya da makineler arası bağlantısı açık değil)');
-    throw e.cause?.code ? new Error(`Ulaşılamadı (${e.cause.code})`) : e;
+    if (e.name === 'AbortError') throw new Error(t('Makine yanıt vermedi'));
+    if (e.cause?.code === 'ECONNREFUSED') throw new Error(t('Bağlantı reddedildi (SelfDrive kapalı ya da makineler arası bağlantısı açık değil)'));
+    throw e.cause?.code ? new Error(t('Ulaşılamadı ({code})', { code: e.cause.code })) : e;
   } finally {
-    clearTimeout(t);
+    clearTimeout(timer);
   }
 }
 
@@ -225,10 +226,10 @@ export const peerStatus = (id: string) => status.get(id) ?? { online: false, che
 export async function checkPeers() {
   await Promise.all(
     peers().map(async (p) => {
-      if (!p.url) return status.set(p.id, { online: false, checked: Date.now(), error: 'Bu makineden ulaşılabilir adresi yok' });
+      if (!p.url) return status.set(p.id, { online: false, checked: Date.now(), error: t('Bu makineden ulaşılabilir adresi yok') });
       try {
         const h = await call<Hello>(p.url, '/mesh/hello', { timeoutMs: 4000, token: p.token });
-        if (h.id !== p.id) throw new Error('Bu adreste başka bir SelfDrive var');
+        if (h.id !== p.id) throw new Error(t('Bu adreste başka bir SelfDrive var'));
         status.set(p.id, { online: true, checked: Date.now(), version: h.version, name: h.name, build: h.build ?? null, installed: !!h.installed });
       } catch (e: any) {
         status.set(p.id, { online: false, checked: Date.now(), error: e.message });
@@ -289,26 +290,26 @@ const norm = (s: string) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, 
 /** Their side of pairing: a peer presents our code and its own token for us. */
 function acceptPair(body: any, ip = '?', fromHere = false): { id: string; name: string; version: string; token: string } {
   const c = activeCode();
-  if (!c) throw Object.assign(new Error('Bu makinede geçerli bir eşleme kodu yok (süresi dolmuş olabilir)'), { status: 403 });
+  if (!c) throw Object.assign(new Error(t('Bu makinede geçerli bir eşleme kodu yok (süresi dolmuş olabilir)')), { status: 403 });
   const mine = c.byIp.get(ip) ?? 0;
-  if (mine >= PER_IP) throw Object.assign(new Error('Bu adresten çok fazla hatalı deneme; yeni bir kod oluşturun'), { status: 429 });
+  if (mine >= PER_IP) throw Object.assign(new Error(t('Bu adresten çok fazla hatalı deneme; yeni bir kod oluşturun')), { status: 429 });
   const a = Buffer.from(norm(body?.code)),
     b = Buffer.from(norm(c.value));
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     c.tries++;
     c.byIp.set(ip, mine + 1);
-    throw Object.assign(new Error(`Kod hatalı (${Math.max(0, PER_IP - mine - 1)} deneme kaldı)`), { status: 403 });
+    throw Object.assign(new Error(t('Kod hatalı ({n} deneme kaldı)', { n: Math.max(0, PER_IP - mine - 1) })), { status: 403 });
   }
   code = null; // one use
   const from = body?.from ?? {};
-  if (typeof from.id !== 'string' || typeof from.name !== 'string') throw Object.assign(new Error('Eksik bilgi'), { status: 400 });
-  if (from.id === node().id) throw Object.assign(new Error('Bir makine kendisiyle eşlenemez'), { status: 400 });
+  if (typeof from.id !== 'string' || typeof from.name !== 'string') throw Object.assign(new Error(t('Eksik bilgi')), { status: 400 });
+  if (from.id === node().id) throw Object.assign(new Error(t('Bir makine kendisiyle eşlenemez')), { status: 400 });
   const via: Via = ['tailscale', 'internet', 'local'].includes(from.via) ? from.via : 'internet';
   let url: string | null = null;
   try {
     url = from.url ? checkUrl(String(from.url), via) : null;
     // a machine elsewhere cannot point us at this machine's own ports
-    if (url && !fromHere && isLoopback(new URL(url).hostname)) throw Object.assign(new Error('Geçersiz geri dönüş adresi'), { status: 400 });
+    if (url && !fromHere && isLoopback(new URL(url).hostname)) throw Object.assign(new Error(t('Geçersiz geri dönüş adresi')), { status: 400 });
   } catch {
     url = null;
   }
@@ -333,12 +334,12 @@ function acceptPair(body: any, ip = '?', fromHere = false): { id: string; name: 
 /** Our side: send the code shown on the other machine, with a token for it to call us back. */
 export async function pairWith(rawUrl: string, codeText: string, via: Via) {
   const n = node();
-  if (!n.enabled) throw new Error('Önce bu makinede "Makineler arası bağlantı"yı aç');
+  if (!n.enabled) throw new Error(t('Önce bu makinede "Makineler arası bağlantı"yı aç'));
   const url = checkUrl(rawUrl, via);
   const h = await call<Hello>(url, '/mesh/hello', { timeoutMs: 5000 });
-  if (!h.selfdrive) throw new Error('Bu adreste SelfDrive yok');
-  if (h.proto !== MESH_PROTO) throw new Error(`Sürümler uyumsuz (o makine ${h.version}, bu makine ${VERSION}); ikisini de güncelle`);
-  if (h.id === n.id) throw new Error('Bu adres bu makinenin kendisi');
+  if (!h.selfdrive) throw new Error(t('Bu adreste SelfDrive yok'));
+  if (h.proto !== MESH_PROTO) throw new Error(t('Sürümler uyumsuz (o makine {theirs}, bu makine {mine}); ikisini de güncelle', { theirs: h.version, mine: VERSION }));
+  if (h.id === n.id) throw new Error(t('Bu adres bu makinenin kendisi'));
   const mine = await myUrls();
   const back = via === 'tailscale' ? mine.tailscale ?? mine.internet : via === 'local' ? `http://127.0.0.1:${PORT}` : mine.internet ?? mine.tailscale;
   const token = randomBytes(32).toString('base64url');
@@ -399,11 +400,11 @@ const invites = new Map<string, { expires: number; code: string; url: string }>(
 const INVITE_MS = 30 * 60_000;
 export function createInvite() {
   const n = node();
-  if (!n.enabled) throw new Error('Önce "Makineler arası bağlantı"yı aç');
+  if (!n.enabled) throw new Error(t('Önce "Makineler arası bağlantı"yı aç'));
   const rel = latestRelease();
-  if (!rel) throw new Error('Bu makinede hazır sürüm paketi yok (pnpm release)');
+  if (!rel) throw new Error(t('Bu makinede hazır sürüm paketi yok (pnpm release)'));
   const base = listening ? `http://${listening}:${PORT}` : n.publicUrl;
-  if (!base) throw new Error('Bu makineye başka makineden ulaşılamıyor: Tailscale\'i aç ya da bir internet adresi gir');
+  if (!base) throw new Error(t('Bu makineye başka makineden ulaşılamıyor: Tailscale\'i aç ya da bir internet adresi gir'));
   for (const [k, v] of invites) if (v.expires < Date.now()) invites.delete(k);
   const token = randomBytes(18).toString('base64url');
   const { code: c } = newCode(INVITE_MS);
@@ -428,13 +429,13 @@ const invite = (token: string) => {
 export function meshRouter(api: express.Router) {
   const r = express.Router();
   r.get('/hello', (req, res) => {
-    if (!node().enabled) return res.status(404).json({ error: 'makineler arası bağlantı kapalı' });
+    if (!node().enabled) return res.status(404).json({ error: t('makineler arası bağlantı kapalı') });
     // the exact build is for paired machines only (it tells which fixes a machine lacks)
     const h = hello();
     res.json(peerOf(req) ? h : { ...h, build: null, installed: false });
   });
   r.post('/pair', express.json(), (req, res) => {
-    if (!node().enabled) return res.status(404).json({ error: 'makineler arası bağlantı kapalı' });
+    if (!node().enabled) return res.status(404).json({ error: t('makineler arası bağlantı kapalı') });
     try {
       const addr = req.socket.remoteAddress ?? '?';
       const h = req.headers;
@@ -460,7 +461,7 @@ export function meshRouter(api: express.Router) {
   r.get('/install/:token', (req, res) => {
     const inv = node().enabled ? invite(req.params.token) : null;
     const rel = latestRelease();
-    if (!inv || !rel) return res.status(404).type('text/plain').send('echo "SelfDrive: bu kurulum bağlantısı geçersiz ya da süresi dolmuş." >&2; exit 1\n');
+    if (!inv || !rel) return res.status(404).type('text/plain').send(`echo "SelfDrive: ${t('bu kurulum bağlantısı geçersiz ya da süresi dolmuş.').replace(/["$`\\]/g, '')}" >&2; exit 1\n`);
     const script = readFileSync(join(rel.dir, 'install.sh'), 'utf8')
       .replace('__SELFDRIVE_FROM__', `${inv.url}/mesh/release/${req.params.token}`)
       .replace('__SELFDRIVE_PAIR_URL__', inv.url)
@@ -469,10 +470,10 @@ export function meshRouter(api: express.Router) {
   });
   r.get('/release/:token/:file', (req, res) => {
     const rel = node().enabled && invite(req.params.token) ? latestRelease() : null;
-    if (!rel) return res.status(404).json({ error: 'geçersiz ya da süresi dolmuş bağlantı' });
+    if (!rel) return res.status(404).json({ error: t('geçersiz ya da süresi dolmuş bağlantı') });
     const f = req.params.file;
     const ok = f === 'manifest.json' || f === 'manifest.env' || Object.values(rel.manifest.bundles).some((b) => b.file === f);
-    if (!ok) return res.status(404).json({ error: 'yok' });
+    if (!ok) return res.status(404).json({ error: t('yok') });
     res.sendFile(join(rel.dir, f));
   });
   return r;
@@ -489,8 +490,8 @@ export function forward(req: IncomingMessage, res: ServerResponse, peerId: strin
     if (res.headersSent) return res.end();
     res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify({ error }));
   };
-  if (!p) return fail(404, 'Bu makine artık eşli değil');
-  if (!p.url || !p.token) return fail(502, 'Bu makineye buradan ulaşılamıyor (adresi yok)');
+  if (!p) return fail(404, t('Bu makine artık eşli değil'));
+  if (!p.url || !p.token) return fail(502, t('Bu makineye buradan ulaşılamıyor (adresi yok)'));
   const target = new URL(p.url + '/mesh/api' + rest);
   const headers: Record<string, string | string[]> = {};
   for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !HOP.has(k)) headers[k] = v;
@@ -501,7 +502,7 @@ export function forward(req: IncomingMessage, res: ServerResponse, peerId: strin
     // Their 401 means our pairing is gone; never let it look like the local session expired.
     if (r.statusCode === 401) {
       r.resume();
-      return fail(409, 'Bu makineyle eşleşme artık geçerli değil; Makineler penceresinden yeniden eşle');
+      return fail(409, t('Bu makineyle eşleşme artık geçerli değil; Makineler penceresinden yeniden eşle'));
     }
     const h: Record<string, string | string[]> = {};
     for (const [k, v] of Object.entries(r.headers)) if (v !== undefined && !['set-cookie', 'connection', 'transfer-encoding'].includes(k)) h[k] = v;
@@ -512,7 +513,7 @@ export function forward(req: IncomingMessage, res: ServerResponse, peerId: strin
     r.pipe(res);
   });
   up.on('timeout', () => up.destroy(new Error('timeout')));
-  up.on('error', (e: any) => fail(502, `${p.name} makinesine ulaşılamıyor (${e.code ?? e.message})`));
+  up.on('error', (e: any) => fail(502, t('{name} makinesine ulaşılamıyor ({error})', { name: p.name, error: e.code ?? e.message })));
   req.pipe(up);
 }
 

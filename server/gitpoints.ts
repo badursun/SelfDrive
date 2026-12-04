@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { bus } from './bus.ts';
 import * as db from './db.ts';
 import type { Task } from './types.ts';
+import { t } from './i18n.ts';
 
 const run = promisify(execFile);
 const git = async (cwd: string, args: string[], maxBuffer = 8 * 1024 * 1024) => (await run('git', ['-C', cwd, ...args], { maxBuffer, timeout: 30_000 })).stdout;
@@ -96,16 +97,16 @@ export async function pointDiff(projectId: string, path: string, taskId: number)
 /** Undo the task's commits with revert commits (history is kept). Needs a clean working tree. */
 export async function revertPoint(projectId: string, path: string, taskId: number) {
   const p = taskPoints(projectId).find((x) => x.taskId === taskId);
-  if (!p) throw new Error('kontrol noktası yok');
-  if (p.reverted) throw new Error('zaten geri alındı');
-  if (!p.headBefore || !p.commits.length) throw new Error('bu görevin commit’i yok; geri alınacak bir şey yok');
+  if (!p) throw new Error(t('kontrol noktası yok'));
+  if (p.reverted) throw new Error(t('zaten geri alındı'));
+  if (!p.headBefore || !p.commits.length) throw new Error(t('bu görevin commit’i yok; geri alınacak bir şey yok'));
   const dirty = (await git(path, ['status', '--porcelain'])).trim();
-  if (dirty) throw new Error('çalışma alanında commit edilmemiş değişiklik var; önce onları commit et ya da kaldır');
+  if (dirty) throw new Error(t('çalışma alanında commit edilmemiş değişiklik var; önce onları commit et ya da kaldır'));
   try {
     await git(path, ['revert', '--no-edit', `${p.headBefore}..${p.headAfter}`]);
   } catch (e: any) {
     await git(path, ['revert', '--abort']).catch(() => {});
-    throw new Error(`geri alma çakıştı ve iptal edildi (sonraki işler aynı yerleri değiştirmiş olabilir): ${String(e.stderr ?? e.message).slice(0, 300)}`);
+    throw new Error(t('geri alma çakıştı ve iptal edildi (sonraki işler aynı yerleri değiştirmiş olabilir): {error}', { error: String(e.stderr ?? e.message).slice(0, 300) }));
   }
   savePoint(projectId, { ...p, reverted: { at: Date.now(), commits: p.commits.length } });
   return { reverted: p.commits.length };

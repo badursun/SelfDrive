@@ -489,7 +489,7 @@ export type ServerMessage =
   | { type: 'report'; projectId: string; id: string; title: string; summary: string }
   | { type: 'watchdog'; state: import('./watchdog.ts').WatchdogState }
   | { type: 'usage'; usage: import('./usage.ts').ProviderUsage[] }
-  | { type: 'update'; state: { phase: 'idle' | 'pausing' | 'restarting' | 'resuming'; detail: string; waiting: string[]; since: number | null } }
+  | { type: 'update'; state: { phase: 'idle' | 'pausing' | 'restarting' | 'resuming'; detail: string; waiting: string[]; since: number | null; done?: boolean } }
   | { type: 'attention'; projectId: string; attention: Attention }
   | { type: 'processes'; projectId: string; agents: AgentProcesses[] }
   | { type: 'evidence'; projectId: string; evidence: Evidence }

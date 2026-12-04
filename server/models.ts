@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DATA_DIR } from './config.ts';
 import * as db from './db.ts';
 import { adapterInfo } from './adapters/registry.ts';
+import { t } from './i18n.ts';
 
 /**
  * Model facts for the picker: the models each CLI offers here, joined with the public models.dev catalog
@@ -88,7 +89,7 @@ function find(cat: Catalog, adapter: string, id: string): { provider: string; m:
 
 export async function modelsFor(adapterId: string): Promise<ModelRow[]> {
   const info = (await adapterInfo()).find((a) => a.id === adapterId);
-  if (!info) throw new Error('bilinmeyen araç');
+  if (!info) throw new Error(t('bilinmeyen araç'));
   const cat = await catalog();
   const lim = db.kv.get<Record<string, number[]>>('modelLimits') ?? {};
   const now = Date.now();

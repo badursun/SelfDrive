@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ROLE_LABEL_TR, type AgentStatus, type ChatItem, type Project, type Role } from '../../../server/types.ts';
+import { type AgentStatus, type ChatItem, type Project, type Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Markdown, timeOf } from './bits.tsx';
 import { useAlert } from './ui.tsx';
+import { t } from '../i18n.tsx';
 import {
   ArrowUp,
   Brain,
@@ -19,13 +20,15 @@ import {
 } from 'lucide-react';
 
 const FROM_LABEL: Record<string, string> = {
-  user: 'Sen',
+  user: t('Sen'),
   system: 'SelfDrive',
   heartbeat: 'Heartbeat',
-  developer: 'Yazılımcı',
-  trigger: 'Tetikleyici',
-  manager: 'Yönetici',
+  developer: t('Yazılımcı'),
+  trigger: t('Tetikleyici'),
+  manager: t('Yönetici'),
 };
+const ROLE_NAME: Record<Role, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi') };
+const WRITE_TO: Record<Role, string> = { manager: t('Yöneticiye yaz…'), developer: t('Yazılımcıya yaz…'), auditor: t('Denetçiye yaz…') };
 
 export function ChatList({ items }: { items: ChatItem[] }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -43,7 +46,7 @@ export function ChatList({ items }: { items: ChatItem[] }) {
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       }}
     >
-      {items.length === 0 && <div className="muted center">Henüz mesaj yok.</div>}
+      {items.length === 0 && <div className="muted center">{t('Henüz mesaj yok.')}</div>}
       {items.map((it) => (
         <ChatRow key={it.id} item={it} />
       ))}
@@ -78,7 +81,7 @@ function ChatRow({ item }: { item: ChatItem }) {
             {timeOf(item.ts)}
             {item.status === 'pending' && (
               <span className="warn-text">
-                <Clock /> sırada — yönetici turunu bitirince iletilecek
+                <Clock /> {t('sırada — yönetici turunu bitirince iletilecek')}
               </span>
             )}
           </div>
@@ -96,7 +99,7 @@ function ChatRow({ item }: { item: ChatItem }) {
         <details className="step reasoning">
           <summary>
             <Brain />
-            <span>Düşünce</span>
+            <span>{t('Düşünce')}</span>
             <ChevronDown className="chev" />
           </summary>
           <div className="step-body">
@@ -116,9 +119,9 @@ function ChatRow({ item }: { item: ChatItem }) {
           <summary>
             <Icon />
             <span className="step-title">{item.title ?? item.kind}</span>
-            <span className={`step-badge ${running ? 'run' : cut ? 'cut' : bad ? 'bad' : 'ok'}`} title={cut ? 'Ajan bu çağrı bitmeden durdu (duraklatma, kapatma ya da çökme)' : undefined}>
+            <span className={`step-badge ${running ? 'run' : cut ? 'cut' : bad ? 'bad' : 'ok'}`} title={cut ? t('Ajan bu çağrı bitmeden durdu (duraklatma, kapatma ya da çökme)') : undefined}>
               {running ? <Loader2 className="spin" /> : cut ? <CircleSlash /> : bad ? <CircleX /> : <CircleCheck />}
-              {running ? 'çalışıyor' : cut ? 'kesildi' : bad ? (item.status === 'error' ? 'hata' : item.status) : 'tamam'}
+              {running ? t('çalışıyor') : cut ? t('kesildi') : bad ? (item.status === 'error' ? t('hata') : item.status) : t('tamam')}
             </span>
             <ChevronDown className="chev" />
           </summary>
@@ -144,7 +147,7 @@ export function Composer({
   disabled,
   hint,
 }: {
-  onSend: (t: string) => Promise<unknown>;
+  onSend: (text: string) => Promise<unknown>;
   placeholder: string;
   disabled?: boolean;
   hint?: string;
@@ -163,16 +166,16 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   }, [text]);
   const send = async () => {
-    const t = text.trim();
-    if (!t || busy) return;
+    const msg = text.trim();
+    if (!msg || busy) return;
     setBusy(true);
     try {
-      await onSend(t);
-      history.current = [...history.current.filter((h) => h !== t), t].slice(-30);
+      await onSend(msg);
+      history.current = [...history.current.filter((h) => h !== msg), msg].slice(-30);
       pos.current = null;
       setText('');
     } catch (e: any) {
-      alert('Gönderilemedi', e.message);
+      alert(t('Gönderilemedi'), e.message);
     } finally {
       setBusy(false);
       ref.current?.focus();
@@ -216,10 +219,13 @@ export function Composer({
             }
           }}
         />
-        <button className="prompt-send" disabled={busy || !text.trim()} onClick={send} title="Gönder (Enter)">
+        <button className="prompt-send" disabled={busy || !text.trim()} onClick={send} title={t('Gönder (Enter)')}>
           {busy ? <Loader2 className="spin" /> : <ArrowUp />}
         </button>
-        <span className="prompt-hint">{hint ? `${hint} · ` : ''}Enter gönder · Shift+Enter satır · ↑ önceki mesaj</span>
+        <span className="prompt-hint">
+          {hint ? `${hint} · ` : ''}
+          {t('Enter gönder · Shift+Enter satır · ↑ önceki mesaj')}
+        </span>
       </div>
     </div>
   );
@@ -231,13 +237,13 @@ export function ManagerChat({ project, items, status }: { project: Project; item
 
 /** Chat transcript + prompt box for any chat-view agent (manager, auditor). */
 export function ChatPanel({ project, role, items, status }: { project: Project; role: Role; items: ChatItem[]; status: AgentStatus }) {
-  const name = ROLE_LABEL_TR[role];
+  const name = ROLE_NAME[role];
   return (
     <div className="chat">
       <ChatList items={items} />
       <Composer
-        placeholder={`${name}e yaz…`.replace('ie yaz', 'iye yaz')}
-        hint={status.state === 'working' ? `${name} çalışıyor — mesajın çalışan tura eklenir` : undefined}
+        placeholder={WRITE_TO[role]}
+        hint={status.state === 'working' ? t('{name} çalışıyor — mesajın çalışan tura eklenir', { name }) : undefined}
         onSend={(text) => api('POST', `/projects/${project.id}/agents/${role}/message`, { text })}
       />
     </div>

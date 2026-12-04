@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { CheckResult, Observation } from './types.ts';
 import { agentEnv } from './env.ts';
+import { t } from './i18n.ts';
 
 const run = promisify(execFile);
 
@@ -72,25 +73,25 @@ export async function observe(cwd: string, cp: Checkpoint | null, tools: ToolEnt
   // --- claim checks (plain heuristics; the verifier still has to look for itself) ---
   const ranTests = shell.some((t) => TEST_CMD.test(t.detail));
   if (CLAIMS_TESTS.test(claim) && !ranTests)
-    flags.push({ level: 'warn', text: 'Rapor testlerin geçtiğini söylüyor, ama bu görev sırasında hiçbir test komutu çalıştırılmadı.' });
+    flags.push({ level: 'warn', text: t('Rapor testlerin geçtiğini söylüyor, ama bu görev sırasında hiçbir test komutu çalıştırılmadı.') });
   const failedTests = shell.filter((t) => TEST_CMD.test(t.detail) && t.ok === false);
   if (failedTests.length && CLAIMS_TESTS.test(claim))
-    flags.push({ level: 'warn', text: `Rapor testlerin geçtiğini söylüyor, ama çalışan test komutlarından ${failedTests.length} tanesi hata verdi.` });
+    flags.push({ level: 'warn', text: t('Rapor testlerin geçtiğini söylüyor, ama çalışan test komutlarından {n} tanesi hata verdi.', { n: failedTests.length }) });
   if (isGit && CLAIMS_COMMIT.test(claim) && !/commit (yok|atılmadı|yapılmadı)|no commit|commit YOK/i.test(claim) && cp?.head === headAfter)
-    flags.push({ level: 'warn', text: 'Rapor commit atıldığını söylüyor, ama HEAD değişmemiş.' });
+    flags.push({ level: 'warn', text: t('Rapor commit atıldığını söylüyor, ama HEAD değişmemiş.') });
   if (isGit && CLAIMS_NO_CHANGE.test(claim) && files.length)
-    flags.push({ level: 'warn', text: `Rapor değişiklik olmadığını söylüyor, ama git'te ${files.length} değişen dosya var.` });
+    flags.push({ level: 'warn', text: t('Rapor değişiklik olmadığını söylüyor, ama git\'te {n} değişen dosya var.', { n: files.length }) });
   if (isGit && !cp?.head)
-    flags.push({ level: 'info', text: 'Bu görev için başlangıç kontrol noktası yok (SelfDrive gönderilmeden önce başlamış); değişiklikler karşılaştırılamadı.' });
+    flags.push({ level: 'info', text: t('Bu görev için başlangıç kontrol noktası yok (SelfDrive gönderilmeden önce başlamış); değişiklikler karşılaştırılamadı.') });
   else if (isGit && !CLAIMS_NO_CHANGE.test(claim) && !files.length && !commits.length && edited.size === 0)
-    flags.push({ level: 'info', text: 'Bu görev sırasında git\'te hiçbir değişiklik görülmedi.' });
+    flags.push({ level: 'info', text: t('Bu görev sırasında git\'te hiçbir değişiklik görülmedi.') });
   const mentioned = [...claim.matchAll(PATH_TOKEN)].map((m) => m[1]);
   const changedPaths = new Set([...files.map((f) => f.path), ...edited]);
   const ghost = [...new Set(mentioned)].filter((p) => ![...changedPaths].some((c) => c.endsWith(p) || p.endsWith(c)));
   if (isGit && ghost.length && files.length)
-    flags.push({ level: 'info', text: `Raporda geçen ama bu görevde değişmeyen dosyalar: ${ghost.slice(0, 6).join(', ')}` });
-  if (!isGit) flags.push({ level: 'info', text: 'Proje bir git deposu değil; değişiklikler dosya bazında izlenemedi.' });
-  if (!shell.length) flags.push({ level: 'info', text: 'Bu görev sırasında hiç kabuk komutu çalıştırılmadı.' });
+    flags.push({ level: 'info', text: t('Raporda geçen ama bu görevde değişmeyen dosyalar: {files}', { files: ghost.slice(0, 6).join(', ') }) });
+  if (!isGit) flags.push({ level: 'info', text: t('Proje bir git deposu değil; değişiklikler dosya bazında izlenemedi.') });
+  if (!shell.length) flags.push({ level: 'info', text: t('Bu görev sırasında hiç kabuk komutu çalıştırılmadı.') });
 
   return { headBefore: cp?.head ?? null, headAfter, commits, files, commands, flags, claim, git: isGit };
 }

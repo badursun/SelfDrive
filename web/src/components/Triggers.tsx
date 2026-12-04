@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { TRIGGER_EVENTS, type Role, type Trigger, type TriggerEvent } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Trash2 } from 'lucide-react';
+import { t, tx } from '../i18n.tsx';
 
 const EVENT_LABEL: Record<TriggerEvent, string> = {
-  developer_turn_end: 'Yazılımcı turu bitirince',
-  developer_report: 'Yazılımcı rapor verince',
-  developer_question: 'Yazılımcı soru sorunca',
-  manager_turn_end: 'Yönetici turu bitirince',
-  task_status: 'Görev durumu değişince',
-  heartbeat: 'Her heartbeat’te',
-  compact: 'Context sıkıştırılınca',
+  developer_turn_end: t('Yazılımcı turu bitirince'),
+  developer_report: t('Yazılımcı rapor verince'),
+  developer_question: t('Yazılımcı soru sorunca'),
+  manager_turn_end: t('Yönetici turu bitirince'),
+  task_status: t('Görev durumu değişince'),
+  heartbeat: t('Her heartbeat’te'),
+  compact: t('Context sıkıştırılınca'),
 };
 
 export function Triggers({ projectId, triggers }: { projectId: string; triggers: Trigger[] }) {
@@ -28,27 +29,29 @@ export function Triggers({ projectId, triggers }: { projectId: string; triggers:
   return (
     <div className="triggers">
       <p className="muted">
-        Tetikleyiciler kalıcı kurallardır: olay olunca seçilen ajana mesaj gönderilir. Yönetici de MCP üzerinden (<code>trigger_add</code>) kendi kurallarını
-        yazabilir. Yalnızca otopilot açıkken çalışırlar.
+        {tx(
+          'Tetikleyiciler kalıcı kurallardır: olay olunca seçilen ajana mesaj gönderilir. Yönetici de MCP üzerinden (<code>{tool}</code>) kendi kurallarını yazabilir. Yalnızca otopilot açıkken çalışırlar.',
+          { tool: 'trigger_add' },
+        )}
       </p>
-      {triggers.map((t) => (
-        <div key={t.id} className={`trigger ${t.enabled ? '' : 'off'}`}>
+      {triggers.map((tg) => (
+        <div key={tg.id} className={`trigger ${tg.enabled ? '' : 'off'}`}>
           <label className="check">
-            <input type="checkbox" checked={t.enabled} onChange={(e) => api('PATCH', `/projects/${projectId}/triggers/${t.id}`, { enabled: e.target.checked })} />#
-            {t.id}
+            <input type="checkbox" checked={tg.enabled} onChange={(e) => api('PATCH', `/projects/${projectId}/triggers/${tg.id}`, { enabled: e.target.checked })} />#
+            {tg.id}
           </label>
           <span>
-            <b>{EVENT_LABEL[t.event]}</b>
-            {t.match && (
-              <>
-                {' '}
-                eşleşirse <code>/{t.match}/</code>
-              </>
-            )}{' '}
-            → <b>{t.target === 'manager' ? 'yöneticiye' : 'yazılımcıya'}</b>: {t.message}
+            {tg.match
+              ? tx('<b>{event}</b> eşleşirse <code>/{match}/</code> → <b>{target}</b>:', {
+                  event: EVENT_LABEL[tg.event],
+                  match: tg.match,
+                  target: tg.target === 'manager' ? t('yöneticiye') : t('yazılımcıya'),
+                })
+              : tx('<b>{event}</b> → <b>{target}</b>:', { event: EVENT_LABEL[tg.event], target: tg.target === 'manager' ? t('yöneticiye') : t('yazılımcıya') })}{' '}
+            {tg.message}
           </span>
-          <span className="muted">{t.createdBy === 'manager' ? 'yönetici yazdı' : 'sen'}</span>
-          <button className="ghost danger" onClick={() => api('DELETE', `/projects/${projectId}/triggers/${t.id}`)}>
+          <span className="muted">{tg.createdBy === 'manager' ? t('yönetici yazdı') : t('sen')}</span>
+          <button className="ghost danger" onClick={() => api('DELETE', `/projects/${projectId}/triggers/${tg.id}`)}>
             <Trash2 />
           </button>
         </div>
@@ -61,14 +64,14 @@ export function Triggers({ projectId, triggers }: { projectId: string; triggers:
             </option>
           ))}
         </select>
-        <input value={match} onChange={(e) => setMatch(e.target.value)} placeholder="eşleşme (regex, isteğe bağlı)" />
+        <input value={match} onChange={(e) => setMatch(e.target.value)} placeholder={t('eşleşme (regex, isteğe bağlı)')} />
         <select value={target} onChange={(e) => setTarget(e.target.value as Role)}>
-          <option value="developer">yazılımcıya</option>
-          <option value="manager">yöneticiye</option>
+          <option value="developer">{t('yazılımcıya')}</option>
+          <option value="manager">{t('yöneticiye')}</option>
         </select>
-        <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="gönderilecek mesaj" style={{ flex: 2 }} />
+        <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t('gönderilecek mesaj')} style={{ flex: 2 }} />
         <button className="primary" disabled={!message.trim()} onClick={add}>
-          Ekle
+          {t('Ekle')}
         </button>
       </div>
     </div>

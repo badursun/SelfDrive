@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import logo from '../assets/self-drive-logo.png';
 import { CREDITS } from '../credits.ts';
+import { t, tx } from '../i18n.tsx';
 
 /** Start-up screen: logo, a short progress bar, a small credits line; fades out after ~1.6 s. */
 export function Splash() {
@@ -18,7 +19,7 @@ export function Splash() {
   }, []);
   if (phase === 'gone') return null;
   return (
-    <div className={`splash ${phase === 'fade' ? 'out' : ''}`} onClick={() => setPhase('fade')} role="status" aria-label="SelfDrive yükleniyor">
+    <div className={`splash ${phase === 'fade' ? 'out' : ''}`} onClick={() => setPhase('fade')} role="status" aria-label={t('SelfDrive yükleniyor')}>
       <div className="splash-center">
         <img src={logo} alt="SelfDrive" className="splash-logo" draggable={false} />
         <div className="splash-bar">
@@ -31,9 +32,7 @@ export function Splash() {
             {CREDITS.repo.replace(/^https?:\/\//, '')}
           </a>
         )}
-        <span>
-          crafted by <b>{CREDITS.author}</b>
-        </span>
+        <span>{tx('crafted by <b>{author}</b>', { author: CREDITS.author })}</span>
       </div>
     </div>
   );

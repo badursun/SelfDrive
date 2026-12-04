@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { t } from './i18n.ts';
 
 /**
  * The folder explorer of the new-project dialog, on the machine on screen: entries with a few hints (git, stack),
@@ -59,7 +60,7 @@ export function listDir(asked: string, opts: { hidden: boolean; projects: Map<st
   // a path that is not on this machine (e.g. typed for another one): show the nearest folder that exists
   let base = asked;
   while (!existsSync(base) && dirname(base) !== base) base = dirname(base);
-  let note: string | null = base !== asked ? `${asked} bu makinede yok; en yakın üst klasör gösteriliyor.` : null;
+  let note: string | null = base !== asked ? t('{path} bu makinede yok; en yakın üst klasör gösteriliyor.', { path: asked }) : null;
   let entries: Entry[] = [];
   let truncated = false;
   try {
@@ -84,7 +85,7 @@ export function listDir(asked: string, opts: { hidden: boolean; projects: Map<st
     });
     entries.sort((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : a.name.localeCompare(b.name, 'tr', { numeric: true })));
   } catch (e: any) {
-    note = e.code === 'EACCES' ? `${base} klasörünü okuma iznin yok.` : `${base} okunamadı (${e.code ?? e.message}).`;
+    note = e.code === 'EACCES' ? t('{path} klasörünü okuma iznin yok.', { path: base }) : t('{path} okunamadı ({error}).', { path: base, error: e.code ?? e.message });
   }
   return { path: base, parent: dirname(base), entries, truncated, note };
 }
@@ -104,7 +105,7 @@ function head(file: string, bytes = 4000) {
 export function peek(path: string, projects: Map<string, string>) {
   const full = expand(path);
   const st = statSync(full);
-  if (!st.isDirectory()) throw new Error('klasör değil');
+  if (!st.isDirectory()) throw new Error(t('klasör değil'));
   const names = safeEntries(full);
   const visible = names.filter((d) => !d.name.startsWith('.'));
   let branch: string | null = null;
@@ -145,9 +146,9 @@ export function peek(path: string, projects: Map<string, string>) {
 
 export function makeDir(parent: string, name: string) {
   const n = String(name ?? '').trim();
-  if (!n || n === '.' || n === '..' || /[/\\\0]/.test(n)) throw new Error('Geçersiz klasör adı');
+  if (!n || n === '.' || n === '..' || /[/\\\0]/.test(n)) throw new Error(t('Geçersiz klasör adı'));
   const full = join(expand(parent), n);
-  if (existsSync(full)) throw new Error('Bu adla bir şey zaten var');
+  if (existsSync(full)) throw new Error(t('Bu adla bir şey zaten var'));
   mkdirSync(full);
   return { path: full };
 }

@@ -10,7 +10,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DIRS = ['web/src', 'server'];
+const DIRS = ['web/src', 'server', 'menubar'];
 const LANGS = ['en', 'de', 'es', 'ru'];
 const check = process.argv.includes('--check');
 
@@ -19,7 +19,7 @@ const walk = (d) => {
   for (const n of readdirSync(d)) {
     const f = join(d, n);
     if (statSync(f).isDirectory()) walk(f);
-    else if (/\.(ts|tsx)$/.test(n) && !n.endsWith('.d.ts') && !/(^|\/)i18n\.tsx?$/.test(n)) files.push(f);
+    else if (/\.(ts|tsx|swift)$/.test(n) && !n.endsWith('.d.ts') && !/(^|\/)i18n\.tsx?$/.test(n)) files.push(f);
   }
 };
 DIRS.forEach((d) => walk(join(ROOT, d)));
@@ -33,6 +33,14 @@ const unescape = (body, q) => JSON.parse('"' + body.replace(/\\(['`])/g, '$1').r
 for (const f of files) {
   const text = readFileSync(f, 'utf8');
   const line = (i) => text.slice(0, i).split('\n').length;
+  if (f.endsWith('.swift')) {
+    // the menu bar app: L("…") with a plain string (variables in a dictionary)
+    for (const m of text.matchAll(/(?<![\w.])L\(\s*"((?:[^"\\\n]|\\.)*)"/g)) {
+      const key = JSON.parse(`"${m[1]}"`);
+      if (!keys.has(key)) keys.set(key, `${relative(ROOT, f)}:${line(m.index)}`);
+    }
+    continue;
+  }
   for (const m of text.matchAll(CALL)) {
     const key = m[1] !== undefined ? unescape(m[1]) : m[2] !== undefined ? unescape(m[2]) : unescape(m[3]);
     if (!keys.has(key)) keys.set(key, `${relative(ROOT, f)}:${line(m.index)}`);

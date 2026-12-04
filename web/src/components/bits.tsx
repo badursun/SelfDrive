@@ -2,14 +2,15 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentState } from '../../../server/types.ts';
 import { X } from 'lucide-react';
+import { fmtTime, t } from '../i18n.tsx';
 
 export const STATE_LABEL: Record<AgentState, string> = {
-  stopped: 'kapalı',
-  starting: 'açılıyor',
-  idle: 'boşta',
-  working: 'çalışıyor',
-  waiting: 'onay bekliyor',
-  error: 'hata',
+  stopped: t('kapalı'),
+  starting: t('açılıyor'),
+  idle: t('boşta'),
+  working: t('çalışıyor'),
+  waiting: t('onay bekliyor'),
+  error: t('hata'),
 };
 
 export function StateDot({ state, title }: { state: AgentState; title?: string }) {
@@ -23,7 +24,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       <div className={`modal ${wide ? 'wide' : ''}`}>
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="ghost icon" onClick={onClose} title="Kapat">
+          <button className="ghost icon" onClick={onClose} title={t('Kapat')}>
             <X />
           </button>
         </div>
@@ -34,7 +35,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   );
 }
 
-export const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export const timeOf = (ts: number) => fmtTime(ts, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /** Tiny markdown: fenced code, inline code, bold, links as text. Enough for agent replies. */
 function inline(text: string, key: string | number) {

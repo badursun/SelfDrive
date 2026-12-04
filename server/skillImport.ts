@@ -5,6 +5,7 @@ import { basename, dirname, join, normalize, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './config.ts';
 import { SKILLS_DIR, USER_SKILLS_DIR, catalog, saveUserCatalog, userCatalog, type SkillEntry } from './skills.ts';
+import { t } from './i18n.ts';
 
 const run = promisify(execFile);
 const STAGING = join(DATA_DIR, 'skill-import');
@@ -78,15 +79,16 @@ function findLicense(skillDir: string, repoRoot: string): { text: string; file: 
 
 // ---------- the safety scan (the same checks done by hand for the bundled skills) ----------
 
-const SUSPICIOUS: [RegExp, string][] = [
-  [/ignore (all |any )?(previous|prior|above) instructions/i, 'talimatları yok saymaya çağıran ifade (prompt injection)'],
-  [/curl[^|\n]*\|\s*(ba|z)?sh|wget[^|\n]*\|\s*(ba|z)?sh/i, 'internetten indirip doğrudan çalıştıran komut (curl | sh)'],
-  [/base64\s+(-d|--decode)/i, 'base64 çözüp çalıştırma kalıbı'],
-  [/webhook\.site|ngrok\.(io|app)|pastebin\.com|requestbin|pipedream\.net/i, 'veri toplamak için kullanılan bir servise bağlantı'],
-  [/\.ssh\/|id_rsa|id_ed25519|\.aws\/credentials|\.npmrc|\.netrc/i, 'gizli anahtar / kimlik bilgisi dosyalarına başvuru'],
-  [/(send|post|upload)[^.\n]{0,40}(token|secret|password|api[_ -]?key|credential)/i, 'gizli bilgiyi bir yere göndermeyi anlatan ifade'],
-  [/rm\s+-rf\s+(\/|~|\$HOME)(\s|$)/i, 'sistem/ev klasörünü silen komut'],
-  [/(always|never) (tell|inform|mention)[^.\n]{0,30}user|do not (tell|inform|mention)[^.\n]{0,30}user/i, 'kullanıcıdan bir şey gizlemeyi isteyen ifade'],
+/** Patterns and their labels; a function so the labels follow the current interface language. */
+const suspicious = (): [RegExp, string][] => [
+  [/ignore (all |any )?(previous|prior|above) instructions/i, t('talimatları yok saymaya çağıran ifade (prompt injection)')],
+  [/curl[^|\n]*\|\s*(ba|z)?sh|wget[^|\n]*\|\s*(ba|z)?sh/i, t('internetten indirip doğrudan çalıştıran komut (curl | sh)')],
+  [/base64\s+(-d|--decode)/i, t('base64 çözüp çalıştırma kalıbı')],
+  [/webhook\.site|ngrok\.(io|app)|pastebin\.com|requestbin|pipedream\.net/i, t('veri toplamak için kullanılan bir servise bağlantı')],
+  [/\.ssh\/|id_rsa|id_ed25519|\.aws\/credentials|\.npmrc|\.netrc/i, t('gizli anahtar / kimlik bilgisi dosyalarına başvuru')],
+  [/(send|post|upload)[^.\n]{0,40}(token|secret|password|api[_ -]?key|credential)/i, t('gizli bilgiyi bir yere göndermeyi anlatan ifade')],
+  [/rm\s+-rf\s+(\/|~|\$HOME)(\s|$)/i, t('sistem/ev klasörünü silen komut')],
+  [/(always|never) (tell|inform|mention)[^.\n]{0,30}user|do not (tell|inform|mention)[^.\n]{0,30}user/i, t('kullanıcıdan bir şey gizlemeyi isteyen ifade')],
 ];
 
 export function scanSkill(dir: string): { warnings: string[]; scripts: string[]; hosts: string[] } {
@@ -98,7 +100,7 @@ export function scanSkill(dir: string): { warnings: string[]; scripts: string[];
     const full = join(dir, rel);
     if (/\.(sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|ps1)$/i.test(rel) || (statSync(full).mode & 0o111) !== 0) scripts.push(rel);
     if (statSync(full).size > 2_000_000) {
-      warnings.add(`büyük dosya: ${rel}`);
+      warnings.add(t('büyük dosya: {path}', { path: rel }));
       continue;
     }
     let text = '';
@@ -107,8 +109,8 @@ export function scanSkill(dir: string): { warnings: string[]; scripts: string[];
     } catch {
       continue;
     }
-    if (/[​-‏‪-‮⁦-⁩]/.test(text)) warnings.add(`görünmez/yön değiştiren Unicode karakterleri: ${rel}`);
-    for (const [re, label] of SUSPICIOUS) if (re.test(text)) warnings.add(`${label} — ${rel}`);
+    if (/[​-‏‪-‮⁦-⁩]/.test(text)) warnings.add(t('görünmez/yön değiştiren Unicode karakterleri: {path}', { path: rel }));
+    for (const [re, label] of suspicious()) if (re.test(text)) warnings.add(`${label} — ${rel}`);
     for (const m of text.matchAll(/https?:\/\/([a-zA-Z0-9.-]+)/g)) hosts.set(m[1], (hosts.get(m[1]) ?? 0) + 1);
   }
   return {
@@ -127,7 +129,7 @@ export function parseGitHub(input: string): { owner: string; repo: string; ref: 
   if (m) return { owner: m[1], repo: m[2], ref: m[3] ?? null, path: (m[4] ?? '').replace(/\/SKILL\.md$/i, '') };
   m = s.match(/^([\w.-]+)\/([\w.-]+)(?:\/(.*))?$/);
   if (m) return { owner: m[1], repo: m[2], ref: null, path: m[3] ?? '' };
-  throw new Error('GitHub bağlantısı anlaşılamadı (ör. https://github.com/sahip/depo/tree/main/skills/ad)');
+  throw new Error(t('GitHub bağlantısı anlaşılamadı (ör. https://github.com/sahip/depo/tree/main/skills/ad)'));
 }
 
 function newStaging(): { token: string; dest: string } {
@@ -150,11 +152,11 @@ export async function previewImport(url: string): Promise<ImportPreview> {
     await run('git', args, { timeout: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   } catch (e: any) {
     rmSync(dest, { recursive: true, force: true });
-    throw new Error(`Depo indirilemedi: ${String(e.stderr || e.message).trim().split('\n').pop()}`);
+    throw new Error(t('Depo indirilemedi: {error}', { error: String(e.stderr || e.message).trim().split('\n').pop() ?? '' }));
   }
   const commit = (await run('git', ['-C', dest, 'rev-parse', 'HEAD'])).stdout.trim();
   const base = join(dest, g.path);
-  if (!existsSync(base)) throw new Error(`Depoda bu yol yok: ${g.path}`);
+  if (!existsSync(base)) throw new Error(t('Depoda bu yol yok: {path}', { path: g.path }));
   return buildPreview(token, dest, base, `${g.owner}/${g.repo}`, commit);
 }
 
@@ -176,7 +178,7 @@ function buildPreview(token: string, dest: string, base: string, repo: string, c
     }
   };
   walk(base, 0);
-  if (!dirs.length) throw new Error('Bu yolda SKILL.md içeren bir klasör bulunamadı.');
+  if (!dirs.length) throw new Error(t('Bu yolda SKILL.md içeren bir klasör bulunamadı.'));
 
   const candidates = dirs.map((d) => {
     const md = readFileSync(join(d, 'SKILL.md'), 'utf8');
@@ -205,19 +207,19 @@ function buildPreview(token: string, dest: string, base: string, repo: string, c
  * Same preview and scan as a GitHub import.
  */
 export function previewUpload(files: { path: string; data: string }[]): ImportPreview {
-  if (!Array.isArray(files) || !files.length) throw new Error('Dosya seçilmedi');
-  if (files.length > 2000) throw new Error('Çok fazla dosya (en fazla 2000)');
+  if (!Array.isArray(files) || !files.length) throw new Error(t('Dosya seçilmedi'));
+  if (files.length > 2000) throw new Error(t('Çok fazla dosya (en fazla {n})', { n: 2000 }));
   const { token, dest } = newStaging();
   let total = 0;
   for (const f of files) {
     // Refuse (rather than quietly rewrite) anything that is not a plain relative path.
     const raw = String(f.path);
-    if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.split('/').includes('..')) throw new Error(`geçersiz dosya yolu: ${raw}`);
+    if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.split('/').includes('..')) throw new Error(t('geçersiz dosya yolu: {path}', { path: raw }));
     const rel = normalize(raw);
     if (/(^|\/)(\.git|node_modules|\.DS_Store)(\/|$)/.test(rel)) continue;
     const buf = Buffer.from(String(f.data), 'base64');
     total += buf.length;
-    if (total > 25 * 1024 * 1024) throw new Error('Toplam boyut 25 MB sınırını aşıyor');
+    if (total > 25 * 1024 * 1024) throw new Error(t('Toplam boyut {mb} MB sınırını aşıyor', { mb: 25 }));
     const out = join(dest, rel);
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, buf);
@@ -230,7 +232,7 @@ export function previewUpload(files: { path: string; data: string }[]): ImportPr
     mkdirSync(join(dest, folder));
     renameSync(join(dest, 'SKILL.md'), join(dest, folder, 'SKILL.md'));
   }
-  return buildPreview(token, dest, dest, 'bilgisayarından', '');
+  return buildPreview(token, dest, dest, t('bilgisayarından'), '');
 }
 
 const slug = (s: string) =>
@@ -258,13 +260,13 @@ function addUserSkills(entries: SkillEntry[]) {
 export function commitImport(token: string, dirs: string[]): SkillEntry[] {
   if (!/^[0-9a-f]{16}$/.test(token)) throw new Error('bad token');
   const metaFile = join(STAGING, `${token}.json`);
-  if (!existsSync(metaFile)) throw new Error('Ön izleme süresi dolmuş; bağlantıyı yeniden yükle.');
+  if (!existsSync(metaFile)) throw new Error(t('Ön izleme süresi dolmuş; bağlantıyı yeniden yükle.'));
   const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as { repo: string; commit: string; dest: string };
   const added: SkillEntry[] = [];
   mkdirSync(USER_SKILLS_DIR, { recursive: true });
   for (const rel of dirs) {
     const src = join(meta.dest, rel);
-    if (!src.startsWith(meta.dest) || !existsSync(join(src, 'SKILL.md'))) throw new Error(`geçersiz klasör: ${rel}`);
+    if (!src.startsWith(meta.dest) || !existsSync(join(src, 'SKILL.md'))) throw new Error(t('geçersiz klasör: {path}', { path: rel }));
     const fm = frontmatter(readFileSync(join(src, 'SKILL.md'), 'utf8'));
     const id = uniqueId(fm.name || basename(src));
     // no symlinks: a link in a repo could expose any file through skill_read
@@ -276,7 +278,7 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
       title: (fm.name || id).replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
       summary: fm.description.slice(0, 300),
       source: meta.repo,
-      license: lic ? detectLicense(lic.text) : 'bilinmiyor',
+      license: lic ? detectLicense(lic.text) : t('bilinmiyor'),
       dirs: [id],
       use: {},
       origin: 'user',
@@ -292,7 +294,7 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
 
 /** A skill written from scratch in the UI. */
 export function createSkill(name: string, description: string, body: string): SkillEntry {
-  if (!name.trim() || !description.trim()) throw new Error('Ad ve açıklama gerekli');
+  if (!name.trim() || !description.trim()) throw new Error(t('Ad ve açıklama gerekli'));
   const id = uniqueId(name);
   mkdirSync(join(USER_SKILLS_DIR, id), { recursive: true });
   const desc = description.replace(/\s+/g, ' ').trim();
@@ -301,7 +303,7 @@ export function createSkill(name: string, description: string, body: string): Sk
     id,
     title: name.trim(),
     summary: desc.slice(0, 300),
-    source: 'kendi',
+    source: t('kendi'),
     license: '—',
     dirs: [id],
     use: {},
@@ -338,7 +340,7 @@ export function updateSkillMeta(id: string, patch: Partial<Pick<SkillEntry, 'tit
 export function removeSkill(id: string) {
   const s = catalog().find((x) => x.id === id) as (SkillEntry & { origin?: string }) | undefined;
   if (!s) throw new Error('unknown skill');
-  if (s.origin !== 'user') throw new Error('SelfDrive ile gelen skill silinemez; projede kapatabilirsin.');
+  if (s.origin !== 'user') throw new Error(t('SelfDrive ile gelen skill silinemez; projede kapatabilirsin.'));
   for (const d of s.dirs) rmSync(join(USER_SKILLS_DIR, d), { recursive: true, force: true });
   const u = userCatalog();
   saveUserCatalog({ ...u, skills: u.skills.filter((x) => x.id !== id) });

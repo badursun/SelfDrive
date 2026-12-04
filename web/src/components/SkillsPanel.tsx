@@ -5,8 +5,11 @@ import type { Project, SkillView } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { useAlert, useConfirm } from './ui.tsx';
+import { t } from '../i18n.tsx';
 
-const ROLE: Record<string, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi' };
+const ROLE: Record<string, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi') };
+/** Priority values are stored as-is ('kritik', 'yüksek', 'normal'); only their labels are translated. */
+const PRIO: Record<string, string> = { kritik: t('kritik'), yüksek: t('yüksek'), normal: t('normal') };
 
 /** Per-project skill switches; click a skill to read or edit it. */
 export function SkillsPanel({ project }: { project: Project }) {
@@ -18,12 +21,12 @@ export function SkillsPanel({ project }: { project: Project }) {
   const enabledKey = project.settings.skills.join(',');
 
   useEffect(() => {
-    api<SkillView[]>('GET', `/projects/${project.id}/skills`).then(setSkills).catch((e) => alert('Skill listesi alınamadı', e.message));
+    api<SkillView[]>('GET', `/projects/${project.id}/skills`).then(setSkills).catch((e) => alert(t('Skill listesi alınamadı'), e.message));
   }, [project.id, enabledKey, rev]);
 
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...new Set([...project.settings.skills, id])] : project.settings.skills.filter((x) => x !== id);
-    void api('PATCH', `/projects/${project.id}`, { settings: { ...project.settings, skills: next } }).catch((e) => alert('Kaydedilemedi', e.message));
+    void api('PATCH', `/projects/${project.id}`, { settings: { ...project.settings, skills: next } }).catch((e) => alert(t('Kaydedilemedi'), e.message));
   };
 
   const count = project.settings.skills.length;
@@ -31,27 +34,28 @@ export function SkillsPanel({ project }: { project: Project }) {
     <div className="side-panel">
       <div className="sp-head">
         <Library />
-        <b>Skill'ler</b>
-        <span className="muted small">{count} açık</span>
+        <b>{t("Skill'ler")}</b>
+        <span className="muted small">{t('{n} açık', { n: count })}</span>
         <span className="spacer" />
-        <button className="ghost icon" onClick={() => setAdding(true)} title="Skill ekle (GitHub'dan ya da kendin yaz)">
+        <button className="ghost icon" onClick={() => setAdding(true)} title={t("Skill ekle (GitHub'dan ya da kendin yaz)")}>
           <Plus />
         </button>
       </div>
       <div className="sp-note muted small">
-        Açık skill'leri bu projedeki ajanlar ve alt ajanları kullanır. Her skill'in hangi rolde ne zaman kullanılacağı ajanların talimatına yazılır.
-        Değişiklik, ajan turunu bitirince uygulanır.
+        {t(
+          "Açık skill'leri bu projedeki ajanlar ve alt ajanları kullanır. Her skill'in hangi rolde ne zaman kullanılacağı ajanların talimatına yazılır. Değişiklik, ajan turunu bitirince uygulanır.",
+        )}
       </div>
       <div className="sp-list">
-        {!skills && <div className="muted small sp-empty">Yükleniyor…</div>}
+        {!skills && <div className="muted small sp-empty">{t('Yükleniyor…')}</div>}
         {skills?.map((s) => (
           <div key={s.id} className={`skill ${s.enabled ? 'on' : ''}`}>
             <div className="skill-row">
-              <button className="skill-title" onClick={() => setOpen(s)} title="Oku / düzenle">
+              <button className="skill-title" onClick={() => setOpen(s)} title={t('Oku / düzenle')}>
                 {s.title}
               </button>
-              {s.origin === 'user' && <span className="chip">eklediğin</span>}
-              {s.priority && s.priority !== 'normal' && <span className={`prio prio-${s.priority === 'kritik' ? 'k' : 'y'}`}>{s.priority}</span>}
+              {s.origin === 'user' && <span className="chip">{t('eklediğin')}</span>}
+              {s.priority && s.priority !== 'normal' && <span className={`prio prio-${s.priority === 'kritik' ? 'k' : 'y'}`}>{PRIO[s.priority] ?? s.priority}</span>}
               <label className="sp-switch mini">
                 <input type="checkbox" checked={s.enabled} onChange={(e) => toggle(s.id, e.target.checked)} />
                 <span className="sp-switch-ui" />
@@ -59,16 +63,16 @@ export function SkillsPanel({ project }: { project: Project }) {
             </div>
             <div className="skill-summary">{s.summary}</div>
             <div className="skill-meta">
-              <span className="skill-meta-label">Kullanan:</span>
+              <span className="skill-meta-label">{t('Kullanan:')}</span>
               {Object.entries(s.use).map(([role, rule]) => (
-                <span key={role} className={`chip use ${/MANDATORY/.test(rule ?? '') ? 'must' : ''}`} title={`Ne zaman: ${rule}`}>
+                <span key={role} className={`chip use ${/MANDATORY/.test(rule ?? '') ? 'must' : ''}`} title={t('Ne zaman: {when}', { when: rule ?? '' })}>
                   {ROLE[role] ?? role}
-                  {/MANDATORY/.test(rule ?? '') ? ' · zorunlu' : ''}
+                  {/MANDATORY/.test(rule ?? '') ? ` · ${t('zorunlu')}` : ''}
                 </span>
               ))}
               {s.files.filter((f) => f.endsWith('/SKILL.md')).length > 1 && (
                 <span className="chip" title={s.files.filter((f) => f.endsWith('/SKILL.md')).map((f) => f.split('/')[0]).join(', ')}>
-                  {s.files.filter((f) => f.endsWith('/SKILL.md')).length} skill birlikte
+                  {t('{n} skill birlikte', { n: s.files.filter((f) => f.endsWith('/SKILL.md')).length })}
                 </span>
               )}
             </div>
@@ -93,9 +97,9 @@ export function SkillsPanel({ project }: { project: Project }) {
 }
 
 const ROLES = [
-  ['manager', 'Yönetici'],
-  ['developer', 'Yazılımcı'],
-  ['auditor', 'Denetçi'],
+  ['manager', t('Yönetici')],
+  ['developer', t('Yazılımcı')],
+  ['auditor', t('Denetçi')],
 ] as const;
 
 /** Who uses the skill and when: one line per role; "zorunlu" marks it MANDATORY in the agent's prompt. */
@@ -114,18 +118,18 @@ function UsageEditor({ skill, onChanged }: { skill: SkillView; onChanged: () => 
       setSaved(true);
       onChanged();
     } catch (e: any) {
-      alert('Kaydedilemedi', e.message);
+      alert(t('Kaydedilemedi'), e.message);
     }
   };
   return (
     <div className="usage">
-      <div className="muted small">Kim, ne zaman kullansın? Boş bırakılan rol bu skill için kural almaz. Ajanlar bir sonraki başlangıçta okur.</div>
+      <div className="muted small">{t('Kim, ne zaman kullansın? Boş bırakılan rol bu skill için kural almaz. Ajanlar bir sonraki başlangıçta okur.')}</div>
       {ROLES.map(([r, label]) => (
         <div key={r} className="usage-row">
           <span className="usage-role">{label}</span>
           <input
             value={rows[r].text}
-            placeholder="ör. Use when changing HTTP handlers"
+            placeholder={t('ör. {example}', { example: 'Use when changing HTTP handlers' })}
             onChange={(e) => {
               setSaved(false);
               setRows({ ...rows, [r]: { ...rows[r], text: e.target.value } });
@@ -140,21 +144,21 @@ function UsageEditor({ skill, onChanged }: { skill: SkillView; onChanged: () => 
                 setRows({ ...rows, [r]: { ...rows[r], must: e.target.checked } });
               }}
             />
-            zorunlu
+            {t('zorunlu')}
           </label>
         </div>
       ))}
       <div className="row">
-        <span className="usage-role">Öncelik</span>
+        <span className="usage-role">{t('Öncelik')}</span>
         <select value={priority} onChange={(e) => (setSaved(false), setPriority(e.target.value))}>
-          <option value="kritik">kritik</option>
-          <option value="yüksek">yüksek</option>
-          <option value="normal">normal</option>
+          <option value="kritik">{PRIO.kritik}</option>
+          <option value="yüksek">{PRIO.yüksek}</option>
+          <option value="normal">{PRIO.normal}</option>
         </select>
         <span className="spacer" />
-        {saved && <span className="muted small">kaydedildi</span>}
+        {saved && <span className="muted small">{t('kaydedildi')}</span>}
         <button className="primary" onClick={save}>
-          Kaydet
+          {t('Kaydet')}
         </button>
       </div>
     </div>
@@ -177,21 +181,21 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
         setText(r.content);
         setOrig(r.content);
       })
-      .catch((e) => setText(`(okunamadı: ${e.message})`));
+      .catch((e) => setText(t('(okunamadı: {error})', { error: e.message })));
   }, [skill.id, file]);
 
   const dirty = text !== null && text !== orig;
   const pick = async (f: string) => {
-    if (dirty && !(await confirm({ title: 'Kaydedilmemiş değişiklik var', description: 'Bu dosyadaki değişiklikler kaybolacak.', confirmLabel: 'Değişiklikleri at', destructive: true })))
+    if (dirty && !(await confirm({ title: t('Kaydedilmemiş değişiklik var'), description: t('Bu dosyadaki değişiklikler kaybolacak.'), confirmLabel: t('Değişiklikleri at'), destructive: true })))
       return;
     setFile(f);
   };
   const save = async () => {
     if (skill.license.startsWith('CC-BY-SA')) {
       const ok = await confirm({
-        title: 'Bu skill CC BY-SA 4.0 lisanslı',
-        description: 'Yaptığın değişiklikler de aynı lisansla kalır ve Trail of Bits atfı korunmalıdır. Kendi kullanımın için sorun yok.',
-        confirmLabel: 'Kaydet',
+        title: t('Bu skill CC BY-SA 4.0 lisanslı'),
+        description: t('Yaptığın değişiklikler de aynı lisansla kalır ve Trail of Bits atfı korunmalıdır. Kendi kullanımın için sorun yok.'),
+        confirmLabel: t('Kaydet'),
       });
       if (!ok) return;
     }
@@ -200,7 +204,7 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
       await api('PUT', `/skills/${skill.id}/file`, { path: file, content: text });
       setOrig(text ?? '');
     } catch (e: any) {
-      alert('Kaydedilemedi', e.message);
+      alert(t('Kaydedilemedi'), e.message);
     } finally {
       setSaving(false);
     }
@@ -209,9 +213,9 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
   const [tab, setTab] = useState<'files' | 'usage'>('files');
   const remove = async () => {
     const ok = await confirm({
-      title: `"${skill.title}" kütüphaneden silinsin mi?`,
-      description: 'Skill dosyaları silinir ve açık olduğu tüm projelerde kapatılır. Geri alınamaz.',
-      confirmLabel: 'Sil',
+      title: t('"{title}" kütüphaneden silinsin mi?', { title: skill.title }),
+      description: t('Skill dosyaları silinir ve açık olduğu tüm projelerde kapatılır. Geri alınamaz.'),
+      confirmLabel: t('Sil'),
       destructive: true,
     });
     if (!ok) return;
@@ -220,7 +224,7 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
       onChanged();
       onClose();
     } catch (e: any) {
-      alert('Silinemedi', e.message);
+      alert(t('Silinemedi'), e.message);
     }
   };
   return (
@@ -228,21 +232,21 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
       <div className="row" style={{ marginBottom: 8 }}>
         <div className="seg" style={{ padding: 0, flex: 1, maxWidth: 360 }}>
           <button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}>
-            Dosyalar
+            {t('Dosyalar')}
           </button>
           <button className={tab === 'usage' ? 'active' : ''} onClick={() => setTab('usage')}>
-            Kullanım kuralları
+            {t('Kullanım kuralları')}
           </button>
         </div>
         <span className="spacer" />
         {skill.url && (
           <a className="muted small" href={skill.url} target="_blank" rel="noreferrer">
-            kaynak
+            {t('kaynak')}
           </a>
         )}
         {skill.origin === 'user' && (
           <button className="ghost danger with-icon" onClick={remove}>
-            <Trash2 /> Sil
+            <Trash2 /> {t('Sil')}
           </button>
         )}
       </div>
@@ -260,12 +264,12 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
           <div className="skill-editor-bar">
             <code>{file}</code>
             <span className="spacer" />
-            {dirty && <span className="warn-text small">kaydedilmedi</span>}
+            {dirty && <span className="warn-text small">{t('kaydedilmedi')}</span>}
             <button className="primary with-icon" disabled={!dirty || saving} onClick={save}>
-              <Save /> Kaydet
+              <Save /> {t('Kaydet')}
             </button>
           </div>
-          <textarea spellCheck={false} value={text ?? 'Yükleniyor…'} disabled={text === null} onChange={(e) => setText(e.target.value)} />
+          <textarea spellCheck={false} value={text ?? t('Yükleniyor…')} disabled={text === null} onChange={(e) => setText(e.target.value)} />
         </div>
       </div>
     </Modal>

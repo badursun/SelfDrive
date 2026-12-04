@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { bus } from './bus.ts';
 import * as db from './db.ts';
+import { t } from './i18n.ts';
 import { usageView } from './usage.ts';
 
 const run = promisify(execFile);
@@ -59,30 +60,30 @@ async function gitSince(path: string, since: number) {
   }
 }
 
-/** Internal event lines (English) as short Turkish sentences for the report; null = not worth a line. */
-function incidentTr(t: string): string | null {
+/** Internal event lines (English) as short sentences (interface language) for the report; null = not worth a line. */
+function incidentTr(line: string): string | null {
   const rules: [RegExp, string | ((m: RegExpMatchArray) => string) | null][] = [
     [/^paused: every agent stopped at a safe point/, null],
     [/^project resumed$/, null],
-    [/^resumed by the user after (.+)$/, (m) => `Sen devam ettirdin (${m[1]} duraklamadan sonra)`],
-    [/^resumed automatically after (.+)$/, (m) => `Kendiliğinden devam etti (${m[1]} sonra)`],
+    [/^resumed by the user after (.+)$/, (m) => t('Sen devam ettirdin ({duration} duraklamadan sonra)', { duration: m[1] })],
+    [/^resumed automatically after (.+)$/, (m) => t('Kendiliğinden devam etti ({duration} sonra)', { duration: m[1] })],
     [/^automatic resume/, null],
-    [/^resumed after a safe restart/, 'Güvenli yeniden başlatmadan sonra devam etti'],
-    [/^paused \(user\)|^paused by the user/, 'Sen duraklattın'],
-    [/^paused \((limit|memory)\)(?:.*?— (.*))?/, (m) => m[2] ?? (m[1] === 'limit' ? 'Kullanım limiti: duraklatıldı' : 'Bellek baskısı: duraklatıldı')],
-    [/^pause forced/, 'Duraklatma zorlandı (turlar kesildi)'],
-    [/^project paused; pending messages are kept/, 'Ajanlar kapatıldı'],
-    [/^autopilot paused: (\d+) automatic wake-ups.*fuse (\d+)/, (m) => `Sigorta attı: ${m[1]} otomatik uyandırma (sınır ${m[2]}), otopilot kapandı`],
-    [/^user reset the fuse/, 'Sigortayı sıfırladın'],
-    [/^user removed the fuse/, 'Sigorta sınırını kaldırdın'],
+    [/^resumed after a safe restart/, t('Güvenli yeniden başlatmadan sonra devam etti')],
+    [/^paused \(user\)|^paused by the user/, t('Sen duraklattın')],
+    [/^paused \((limit|memory)\)(?:.*?— (.*))?/, (m) => m[2] ?? (m[1] === 'limit' ? t('Kullanım limiti: duraklatıldı') : t('Bellek baskısı: duraklatıldı'))],
+    [/^pause forced/, t('Duraklatma zorlandı (turlar kesildi)')],
+    [/^project paused; pending messages are kept/, t('Ajanlar kapatıldı')],
+    [/^autopilot paused: (\d+) automatic wake-ups.*fuse (\d+)/, (m) => t('Sigorta attı: {n} otomatik uyandırma (sınır {limit}), otopilot kapandı', { n: m[1], limit: m[2] })],
+    [/^user reset the fuse/, t('Sigortayı sıfırladın')],
+    [/^user removed the fuse/, t('Sigorta sınırını kaldırdın')],
     [/^(\w+) needs you: (.*)/, (m) => `${m[2]}`],
     [/^(\w+): (.*) → resume at .*/, (m) => `${m[2]}`],
   ];
   for (const [re, out] of rules) {
-    const m = t.match(re);
+    const m = line.match(re);
     if (m) return out === null ? null : typeof out === 'string' ? out : out(m);
   }
-  return t.slice(0, 220);
+  return line.slice(0, 220);
 }
 
 export async function buildReport(projectId: string, since: number, until = Date.now()): Promise<ProjectReport> {
@@ -184,7 +185,7 @@ async function daily() {
     // Nothing happened: no report (an idle project should not nag every morning).
     if (!r.done.length && !r.rejected.length && !r.moved && !r.incidents.length && !r.commits.length) continue;
     db.kv.set(key(p.id), [{ id: stamp, at: Date.now(), seen: false, report: r }, ...list].slice(0, 14));
-    bus.send({ type: 'report', projectId: p.id, id: stamp, title: `${p.name}: sabah raporu hazır`, summary: `${r.done.length} görev bitti · ${r.blocked.length} engelli · ${r.asks.length} karar bekliyor` });
+    bus.send({ type: 'report', projectId: p.id, id: stamp, title: t('{project}: sabah raporu hazır', { project: p.name }), summary: t('{done} görev bitti · {blocked} engelli · {asks} karar bekliyor', { done: r.done.length, blocked: r.blocked.length, asks: r.asks.length }) });
   }
 }
 

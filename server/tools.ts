@@ -7,6 +7,7 @@ import { agentEnv } from './env.ts';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DATA_DIR } from './config.ts';
+import { t } from './i18n.ts';
 
 /**
  * Agent CLIs SelfDrive can install on this machine (and so on any paired machine, through it).
@@ -110,8 +111,8 @@ function npmBin() {
 
 export function runTool(id: string, action: 'install' | 'uninstall', onDone?: () => void): ToolJob {
   const spec = TOOL_SPECS.find((t) => t.id === id);
-  if (!spec) throw new Error('Bu ajan SelfDrive üzerinden kurulamıyor');
-  if (jobs.get(id)?.state === 'running') throw new Error('Bu araç için bir işlem zaten sürüyor');
+  if (!spec) throw new Error(t('Bu ajan SelfDrive üzerinden kurulamıyor'));
+  if (jobs.get(id)?.state === 'running') throw new Error(t('Bu araç için bir işlem zaten sürüyor'));
   mkdirSync(TOOLS_DIR, { recursive: true });
   const job: ToolJob = { id, action, state: 'running', startedAt: Date.now(), log: [] };
   jobs.set(id, job);
@@ -154,7 +155,7 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
     child.on('close', (code) => {
       clearTimeout(timer);
       if (!last) return next(i + 1);
-      finish(code === 0, code === 0 ? undefined : `npm ${code} koduyla bitti`);
+      finish(code === 0, code === 0 ? undefined : t('npm {code} koduyla bitti', { code: String(code) }));
     });
   };
   if (action === 'uninstall') {
@@ -170,12 +171,12 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
         env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ''}` },
       });
       const v = JSON.parse(stdout || '{}');
-      job.log.push(`npm: ${spec.pkg} en son ${v.version ?? '?'} (${String(v['time.modified'] ?? '?').slice(0, 10)})`);
-      if (v.deprecated) return finish(false, `${spec.pkg} npm'de kullanımdan kaldırılmış: ${String(v.deprecated).slice(0, 200)}`);
+      job.log.push(t('npm: {pkg} en son {version} ({date})', { pkg: spec.pkg, version: v.version ?? '?', date: String(v['time.modified'] ?? '?').slice(0, 10) }));
+      if (v.deprecated) return finish(false, t('{pkg} npm\'de kullanımdan kaldırılmış: {reason}', { pkg: spec.pkg, reason: String(v.deprecated).slice(0, 200) }));
       const age = Date.now() - Date.parse(v['time.modified'] ?? '');
-      if (age > 90 * 86400_000) job.log.push(`UYARI: ${spec.pkg} 90 günden uzun süredir yayınlanmamış; paket adı değişmiş olabilir.`);
+      if (age > 90 * 86400_000) job.log.push(t('UYARI: {pkg} {n} günden uzun süredir yayınlanmamış; paket adı değişmiş olabilir.', { pkg: spec.pkg, n: 90 }));
     } catch (e: any) {
-      return finish(false, `npm kayıt defterine ulaşılamadı: ${e.message.slice(0, 160)}`);
+      return finish(false, t('npm kayıt defterine ulaşılamadı: {error}', { error: e.message.slice(0, 160) }));
     }
     next(0);
   })();
@@ -205,8 +206,8 @@ export function loginTerm(id: string) {
 
 export function startLogin(id: string, bin: string | null, cols = 100, rows = 28) {
   const spec = TOOL_SPECS.find((t) => t.id === id);
-  if (!spec) throw new Error('Bu araç için giriş tanımlı değil');
-  if (!bin) throw new Error('Önce aracı kur');
+  if (!spec) throw new Error(t('Bu araç için giriş tanımlı değil'));
+  if (!bin) throw new Error(t('Önce aracı kur'));
   stopLogin(id);
   const p = pty.spawn(bin, spec.login, {
     name: 'xterm-256color',
@@ -215,18 +216,18 @@ export function startLogin(id: string, bin: string | null, cols = 100, rows = 28
     cwd: homedir(),
     env: agentEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', PATH: PATH_WITH_TOOLS(), BROWSER: 'echo' }),
   });
-  const t: LoginTerm = { p, buf: '', exit: null };
-  terms.set(id, t);
+  const term: LoginTerm = { p, buf: '', exit: null };
+  terms.set(id, term);
   p.onData((data) => {
-    t.buf = (t.buf + data).slice(-200_000);
+    term.buf = (term.buf + data).slice(-200_000);
     bus.send({ type: 'tool-term', id, data });
   });
   p.onExit(({ exitCode }) => {
-    t.exit = exitCode;
+    term.exit = exitCode;
     bus.send({ type: 'tool-term-exit', id, code: exitCode });
   });
   // a sign-in that nobody finishes should not hang around forever
-  setTimeout(() => terms.get(id) === t && t.exit === null && t.p.kill(), 30 * 60_000).unref();
+  setTimeout(() => terms.get(id) === term && term.exit === null && term.p.kill(), 30 * 60_000).unref();
   return loginTerm(id);
 }
 

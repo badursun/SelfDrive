@@ -5,6 +5,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import type { AgentStatus, ChatItem, Project } from '../../../server/types.ts';
 import { api, onMessage, wsSend } from '../api.ts';
 import { ChatList, Composer } from './ManagerChat.tsx';
+import { t } from '../i18n.tsx';
 
 export function DevTerminal({ project, status, chat }: { project: Project; status: AgentStatus; chat: ChatItem[] }) {
   // Adapters without a terminal mode run the developer as chat; show the transcript instead.
@@ -13,8 +14,8 @@ export function DevTerminal({ project, status, chat }: { project: Project; statu
     <div className="devpane">
       {isChat ? <ChatList items={chat} /> : <Xterm projectId={project.id} running={status.state !== 'stopped'} />}
       <Composer
-        placeholder="Yazılımcıya SelfDrive üzerinden yaz…"
-        hint="Meşgulse sıraya alınır · terminale doğrudan da yazabilirsin"
+        placeholder={t('Yazılımcıya SelfDrive üzerinden yaz…')}
+        hint={t('Meşgulse sıraya alınır · terminale doğrudan da yazabilirsin')}
         onSend={(text) => api('POST', `/projects/${project.id}/agents/developer/message`, { text })}
       />
     </div>
@@ -79,7 +80,7 @@ function Xterm({ projectId, running }: { projectId: string; running: boolean }) 
   return (
     <div className="term-wrap">
       <div className="term" ref={host} />
-      {!running && <div className="term-overlay">Yazılımcı kapalı — üstten “Başlat”a bas.</div>}
+      {!running && <div className="term-overlay">{t('Yazılımcı kapalı — üstten “Başlat”a bas.')}</div>}
     </div>
   );
 }

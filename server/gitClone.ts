@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as db from './db.ts';
 import * as mesh from './mesh.ts';
+import { t } from './i18n.ts';
 
 /**
  * A project from a git URL, on the machine on screen: clone into its projects folder. A server usually needs its
@@ -49,18 +50,18 @@ export const nameFromUrl = (url: string) =>
     ?.replace(/[^\w.-]+/g, '-') || 'proje';
 
 export async function clone(url: string, dest: string) {
-  if (url.trim().startsWith('-') || !/^(https?:\/\/|ssh:\/\/|git@|[\w.-]+@[\w.-]+:)/.test(url.trim())) throw new Error('Git adresi anlaşılamadı (https://… ya da git@host:kullanıcı/depo.git)');
-  if (existsSync(dest)) throw new Error(`Bu adla bir klasör zaten var: ${dest}`);
+  if (url.trim().startsWith('-') || !/^(https?:\/\/|ssh:\/\/|git@|[\w.-]+@[\w.-]+:)/.test(url.trim())) throw new Error(t('Git adresi anlaşılamadı (https://… ya da git@host:kullanıcı/depo.git)'));
+  if (existsSync(dest)) throw new Error(t('Bu adla bir klasör zaten var: {path}', { path: dest }));
   try {
     await run('git', ['clone', '--quiet', '--', url.trim(), dest], { timeout: 15 * 60_000, env: GIT_ENV, maxBuffer: 10 * 1024 * 1024 });
   } catch (e: any) {
     const msg = String(e.stderr || e.message);
     if (/Permission denied \(publickey\)|Could not read from remote repository|Authentication failed|could not read Username|terminal prompts disabled|Repository not found/i.test(msg))
       throw new Error(
-        'Depoya erişilemedi: bu makinenin depoya erişim izni yok. Aşağıdaki SSH anahtarını depoya ekle (GitHub: Settings → Deploy keys → Add, "Allow write access" işaretli) ve SSH adresini (git@…) kullan.',
+        t('Depoya erişilemedi: bu makinenin depoya erişim izni yok. Aşağıdaki SSH anahtarını depoya ekle (GitHub: Settings → Deploy keys → Add, "Allow write access" işaretli) ve SSH adresini (git@…) kullan.'),
       );
-    if (/Host key verification failed/i.test(msg)) throw new Error('Sunucunun anahtarı daha önce görülenden farklı (known_hosts); güvenlik için klonlanmadı.');
-    throw new Error(`git clone olmadı: ${msg.trim().split('\n').slice(-2).join(' ')}`);
+    if (/Host key verification failed/i.test(msg)) throw new Error(t('Sunucunun anahtarı daha önce görülenden farklı (known_hosts); güvenlik için klonlanmadı.'));
+    throw new Error(t('git clone olmadı: {error}', { error: msg.trim().split('\n').slice(-2).join(' ') }));
   }
 }
 
@@ -80,7 +81,7 @@ const hostAlias = (o: string, r: string) => `sd-github-${o}-${r}`.replace(/[^\w.
  */
 export async function repoKey(url: string) {
   const gh = githubRepo(url);
-  if (!gh) throw new Error('Otomatik erişim yalnızca GitHub depolarında');
+  if (!gh) throw new Error(t('Otomatik erişim yalnızca GitHub depolarında'));
   mkdirSync(SSH, { recursive: true, mode: 0o700 });
   const key = join(SSH, keyName(gh.owner, gh.repo));
   if (!existsSync(`${key}.pub`))
@@ -108,14 +109,14 @@ export async function ghStatus(): Promise<{ available: boolean; detail: string }
     const { stdout, stderr } = await run('gh', ['auth', 'status', '--hostname', 'github.com'], { timeout: 10_000 });
     return { available: true, detail: `${stdout}${stderr}`.split('\n').find((l) => /Logged in/.test(l))?.trim() ?? '' };
   } catch (e: any) {
-    return { available: false, detail: e.code === 'ENOENT' ? 'gh kurulu değil' : 'gh ile GitHub\'a giriş yapılmamış' };
+    return { available: false, detail: e.code === 'ENOENT' ? t('gh kurulu değil') : t('gh ile GitHub\'a giriş yapılmamış') };
   }
 }
 
 /** Add a write deploy key to owner/repo with this machine's gh login; a key already there counts as done. */
 export async function grant(repo: string, publicKey: string, title: string) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('depo adı anlaşılamadı');
-  if (!/^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+/.test(publicKey)) throw new Error('geçersiz anahtar');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(t('depo adı anlaşılamadı'));
+  if (!/^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+/.test(publicKey)) throw new Error(t('geçersiz anahtar'));
   const tmp = join(tmpdir(), `sd-deploy-key-${process.pid}-${Date.now()}.pub`);
   writeFileSync(tmp, `${publicKey}\n`);
   try {
@@ -124,8 +125,8 @@ export async function grant(repo: string, publicKey: string, title: string) {
   } catch (e: any) {
     const msg = String(e.stderr || e.message);
     if (/already in use|already exists/i.test(msg)) return { added: false };
-    if (/HTTP 404|Could not resolve/i.test(msg)) throw new Error(`${repo} bulunamadı ya da bu GitHub hesabının yönetici izni yok`);
-    if (/HTTP 403|admin/i.test(msg)) throw new Error(`${repo} için deploy key eklemeye iznin yok (depo yöneticisi olmalısın)`);
+    if (/HTTP 404|Could not resolve/i.test(msg)) throw new Error(t('{repo} bulunamadı ya da bu GitHub hesabının yönetici izni yok', { repo }));
+    if (/HTTP 403|admin/i.test(msg)) throw new Error(t('{repo} için deploy key eklemeye iznin yok (depo yöneticisi olmalısın)', { repo }));
     throw new Error(`gh: ${msg.trim().split('\n').slice(-1)[0]}`);
   } finally {
     rmSync(tmp, { force: true });

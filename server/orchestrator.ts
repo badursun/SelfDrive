@@ -12,7 +12,8 @@ import { parseCodexRollout } from './adapters/codexRollout.ts';
 import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
 import { execFileSync } from 'node:child_process';
-import { KIND_TR, MAX_LINKS, RETRY_DELAYS, type Failure } from './fallback.ts';
+import { kindLabel, MAX_LINKS, RETRY_DELAYS, type Failure } from './fallback.ts';
+import { locale, t } from './i18n.ts';
 import * as shared from './shared.ts';
 import * as mail from './mail.ts';
 import { phaseStatus, reworkCount } from './phases.ts';
@@ -37,7 +38,6 @@ import {
   type Task,
   type TaskStatus,
   type TriggerEvent,
-  ROLE_LABEL_TR,
   type PlanningState,
   type StackOption,
 } from './types.ts';
@@ -53,6 +53,8 @@ const ago = (ts: number) => {
   const s = Math.round((Date.now() - ts) / 1000);
   return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
 };
+/** A role's name for the user (interface language). */
+export const roleLabel = (r: Role) => (r === 'manager' ? t('Yönetici') : r === 'developer' ? t('Yazılımcı') : t('Denetçi'));
 const NAME: Record<Party, string> = { manager: 'Manager', developer: 'Developer', auditor: 'Auditor', user: 'User', system: 'SelfDrive' };
 /** Default counterpart: manager <-> developer; the auditor reports to the manager. */
 const other = (r: Role): Role => (r === 'manager' ? 'developer' : 'manager');
@@ -108,6 +110,8 @@ export class ProjectRuntime {
   private toolLog: Record<Role, ToolEntry[]> = { manager: [], developer: [], auditor: [] };
   /** Task -> verification step in progress (observing, running checks, auditing). */
   private verifying = new Map<number, string>();
+  /** Verifications handed to the auditor (step "denetçi inceliyor"). */
+  private auditing = new Set<number>();
 
   constructor(public project: Project) {
     for (const role of ROLES) {
@@ -373,7 +377,7 @@ export class ProjectRuntime {
 
   /** Wizard step 2: the manager proposes stacks (plan_stacks). */
   async planningStacks(brief: PlanningState['brief']) {
-    if (!brief?.goal?.trim()) throw new Error('Projenin ne yapacağını yaz');
+    if (!brief?.goal?.trim()) throw new Error(t('Projenin ne yapacağını yaz'));
     const now = Date.now();
     this.setPlanning({ stage: 'stacks', brief, stackOptions: [], stack: null, round: 0, plan: null, feedback: [], startedAt: this.project.planning?.startedAt ?? now, updatedAt: now });
     this.event('planning', 'stack options requested');
@@ -390,7 +394,7 @@ export class ProjectRuntime {
 
   /** Wizard step 3: the manager plans with the chosen stack. */
   async planningStart(brief: PlanningState['brief'], stack: string | null) {
-    if (!brief?.goal?.trim()) throw new Error('Projenin ne yapacağını yaz');
+    if (!brief?.goal?.trim()) throw new Error(t('Projenin ne yapacağını yaz'));
     const prev = this.project.planning;
     const now = Date.now();
     const p: PlanningState = { stage: 'planning', brief, stackOptions: prev?.stackOptions ?? [], stack: stack?.trim() || null, round: 1, plan: null, feedback: [], startedAt: prev?.startedAt ?? now, updatedAt: now };
@@ -409,8 +413,8 @@ export class ProjectRuntime {
 
   async planningRevise(feedback: string) {
     const p = this.project.planning;
-    if (!p || p.stage !== 'review') throw new Error('Plan incelemede değil');
-    if (!feedback.trim()) throw new Error('Ne değişsin?');
+    if (!p || p.stage !== 'review') throw new Error(t('Plan incelemede değil'));
+    if (!feedback.trim()) throw new Error(t('Ne değişsin?'));
     const next: PlanningState = { ...p, stage: 'planning', round: p.round + 1, feedback: [...p.feedback, feedback.trim()], updatedAt: Date.now() };
     this.setPlanning(next);
     this.event('planning', `user asked for changes (round ${next.round})`);
@@ -419,7 +423,7 @@ export class ProjectRuntime {
 
   async planningAccept() {
     const p = this.project.planning;
-    if (!p || p.stage !== 'review') throw new Error('Kabul edilecek bir plan yok');
+    if (!p || p.stage !== 'review') throw new Error(t('Kabul edilecek bir plan yok'));
     this.setPlanning({ ...p, stage: 'accepted', updatedAt: Date.now() });
     this.event('planning', 'user accepted the plan; execution starts');
     if (!this.settings.autopilot) await this.updateSettings({ ...this.settings, autopilot: true });
@@ -512,8 +516,10 @@ export class ProjectRuntime {
     const resumeAt = (resetsAt ?? Date.now() + 30 * 60_000) + 90_000;
     if (known) markLimited(known, resumeAt);
     const name = info.provider === 'claude' ? 'Claude' : info.provider === 'codex' ? 'Codex' : (getAdapter(info.provider)?.name ?? info.provider);
-    const when = new Date(resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-    const note = `${name} kullanım limiti doldu (${ROLE_LABEL_TR[role]}); ${resetsAt ? '' : 'sıfırlanma saati bilinmiyor, '}${when}'de kendiliğinden devam edecek`;
+    const when = new Date(resumeAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    const note = resetsAt
+      ? t('{name} kullanım limiti doldu ({role}); {time}\'de kendiliğinden devam edecek', { name, role: roleLabel(role), time: when })
+      : t('{name} kullanım limiti doldu ({role}); sıfırlanma saati bilinmiyor, {time}\'de kendiliğinden devam edecek', { name, role: roleLabel(role), time: when });
     this.event('limit', `${role}: ${clip(info.text, 200)} → resume at ${new Date(resumeAt).toISOString()}`);
     const h = this.project.hold;
     if (h && h.reason !== 'limit') return; // the user's own pause wins; they resume by hand
@@ -622,9 +628,11 @@ export class ProjectRuntime {
             const waiting = pending.filter((m) => m.wake).map((m) => `- ${NAME[m.sender]}: ${clip(m.text.split('\n')[0], 140)}`);
             this.requestUser(
               'manager',
-              `Otomatik uyandırma sigortası attı: yönetici sen bir şey yazmadan art arda ${this.autoWakes} kez uyandırıldı (sınır ${max}). ` +
-                `Masrafı ve kontrolsüz döngüyü önlemek için otopilot kapatıldı; yönetici bu yüzden duruyor.\n\nYöneticiyi bekleyenler:\n${waiting.join('\n') || '- (yok)'}`,
-              'Yönetici devam etsin mi?',
+              t(
+                'Otomatik uyandırma sigortası attı: yönetici sen bir şey yazmadan art arda {n} kez uyandırıldı (sınır {limit}). Masrafı ve kontrolsüz döngüyü önlemek için otopilot kapatıldı; yönetici bu yüzden duruyor.\n\nYöneticiyi bekleyenler:\n{waiting}',
+                { n: this.autoWakes, limit: max, waiting: waiting.join('\n') || t('- (yok)') },
+              ),
+              t('Yönetici devam etsin mi?'),
               [],
               true,
               { type: 'fuse', wakes: this.autoWakes, max },
@@ -931,9 +939,11 @@ export class ProjectRuntime {
     return e;
   }
 
-  private setVerifying(taskId: number, step: string | null) {
+  private setVerifying(taskId: number, step: string | null, audit = false) {
     if (step) this.verifying.set(taskId, step);
     else this.verifying.delete(taskId);
+    if (step && audit) this.auditing.add(taskId);
+    else this.auditing.delete(taskId);
     bus.send({ type: 'verifying', projectId: this.project.id, taskId, step });
     for (const r of ROLES) this.broadcastStatus(r);
   }
@@ -946,15 +956,15 @@ export class ProjectRuntime {
   private deferredVerify: [number, string][] = [];
 
   private async verifyPipeline(taskId: number, claim: string) {
-    const t = db.tasks.get(taskId);
-    if (!t) return;
+    const task = db.tasks.get(taskId);
+    if (!task) return;
     if (this.project.hold) {
       this.deferredVerify.push([taskId, claim]);
-      this.setVerifying(taskId, 'duraklatıldı — devam edince doğrulanacak');
+      this.setVerifying(taskId, t('duraklatıldı — devam edince doğrulanacak'));
       return;
     }
     try {
-      this.setVerifying(taskId, 'gözlem çıkarılıyor');
+      this.setVerifying(taskId, t('gözlem çıkarılıyor'));
       const cp = (db.evidence.latest(this.project.id, taskId, 'checkpoint')?.data ?? null) as Checkpoint | null;
       const since = cp?.ts ?? 0;
       const obs = await observe(this.project.path, cp, this.toolLog.developer.filter((x) => x.ts >= since), claim);
@@ -964,13 +974,13 @@ export class ProjectRuntime {
       let checksText = '';
       const cmds = this.settings.doneChecks.filter((c) => c.trim());
       if (cmds.length) {
-        const results = await runChecks(this.project.path, cmds, (i) => this.setVerifying(taskId, `bitti kontrolü ${i + 1}/${cmds.length}: ${clip(cmds[i], 40)}`));
+        const results = await runChecks(this.project.path, cmds, (i) => this.setVerifying(taskId, t('bitti kontrolü {i}/{n}: {cmd}', { i: i + 1, n: cmds.length, cmd: clip(cmds[i], 40) })));
         this.addEvidence(taskId, 'checks', 'system', results);
         this.event('verify', `#${taskId}: done checks ${results.filter((r) => r.ok).length}/${results.length} passed`);
         checksText = results.map((r) => `- ${r.ok ? 'PASS' : 'FAIL'} \`${r.cmd}\` (exit ${r.code ?? '?'}, ${Math.round(r.ms / 1000)}s)${r.ok ? '' : `\n  ${clip(r.output.slice(-800), 800).replace(/\n/g, '\n  ')}`}`).join('\n');
       }
 
-      const criteria = criteriaOf(t.description);
+      const criteria = criteriaOf(task.description);
       const obsText = [
         obs.git ? `Commits during the task: ${obs.commits.length ? obs.commits.join('; ') : 'none'}` : 'Not a git repository.',
         obs.git ? `Changed files (${obs.files.length}): ${obs.files.slice(0, 40).map((f) => `${f.status} ${f.path}`).join(', ') || 'none'}` : '',
@@ -980,13 +990,13 @@ export class ProjectRuntime {
         .filter(Boolean)
         .join('\n');
       const brief =
-        `Task #${t.id}: ${t.title}\n\n` +
-        (criteria.length ? `Acceptance criteria:\n${criteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\n` : `No checklist criteria; judge against the task description:\n${clip(t.description, 2000)}\n\n`) +
+        `Task #${task.id}: ${task.title}\n\n` +
+        (criteria.length ? `Acceptance criteria:\n${criteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\n` : `No checklist criteria; judge against the task description:\n${clip(task.description, 2000)}\n\n`) +
         `The developer's report (UNVERIFIED CLAIMS — check each one yourself):\n${clip(claim, 4000)}\n\n` +
         `What SelfDrive observed (facts):\n${obsText}` +
         (checksText ? `\n\nDefinition-of-done checks SelfDrive ran itself:\n${checksText}` : '');
 
-      this.setVerifying(taskId, this.settings.auditor ? 'denetçi inceliyor' : 'yönetici doğrulamalı');
+      this.setVerifying(taskId, this.settings.auditor ? t('denetçi inceliyor') : t('yönetici doğrulamalı'), !!this.settings.auditor);
       if (this.settings.auditor) {
         this.post({
           sender: 'system',
@@ -1173,8 +1183,8 @@ export class ProjectRuntime {
     const line = (x: { id: string; reason: string }) => `- ${known.get(x.id)!.title}: ${x.reason}`;
     const a = this.requestUser(
       'manager',
-      [enable.length ? `Açılsın:\n${enable.map(line).join('\n')}` : '', disable.length ? `Kapatılsın:\n${disable.map(line).join('\n')}` : ''].filter(Boolean).join('\n\n'),
-      'Yönetici bu skill değişikliği için onayını istiyor.',
+      [enable.length ? t('Açılsın:\n{list}', { list: enable.map(line).join('\n') }) : '', disable.length ? t('Kapatılsın:\n{list}', { list: disable.map(line).join('\n') }) : ''].filter(Boolean).join('\n\n'),
+      t('Yönetici bu skill değişikliği için onayını istiyor.'),
       [],
       false,
       { type: 'skills', enable, disable },
@@ -1237,10 +1247,10 @@ export class ProjectRuntime {
     this.requestUser(
       'manager',
       lastMessage?.trim()
-        ? `Yönetici ${openCount} açık iş varken görev göndermeden durdu. Son sözü:\n\n${clip(lastMessage, 1500)}`
-        : `Yönetici ${openCount} açık iş varken görev göndermeden ve sebep belirtmeden durdu.`,
-      'Nasıl devam etsin?',
-      ['Engeli bekleme, bağımsız görevlere geç', 'Sebebi ve senden ne istediğini açıkça yaz', 'Şimdilik bekle'],
+        ? t('Yönetici {n} açık iş varken görev göndermeden durdu. Son sözü:\n\n{last}', { n: openCount, last: clip(lastMessage, 1500) })
+        : t('Yönetici {n} açık iş varken görev göndermeden ve sebep belirtmeden durdu.', { n: openCount }),
+      t('Nasıl devam etsin?'),
+      [t('Engeli bekleme, bağımsız görevlere geç'), t('Sebebi ve senden ne istediğini açıkça yaz'), t('Şimdilik bekle')],
       true,
     );
   }
@@ -1389,45 +1399,49 @@ export class ProjectRuntime {
     const h = this.project.hold;
     if (h && a) {
       const busy = a.state === 'working' || a.state === 'starting';
-      if (h.state === 'pausing' && busy) return `duraklatılıyor — elindeki işi güvenli bir noktaya getiriyor${a.tool ? ` · ${a.tool.name}` : ''}`;
-      if (!busy) return `duraklatıldı${h.interrupted.includes(role) ? ' — devam edince kaldığı yerden sürdürecek' : ''}`;
+      if (h.state === 'pausing' && busy) return `${t('duraklatılıyor — elindeki işi güvenli bir noktaya getiriyor')}${a.tool ? ` · ${a.tool.name}` : ''}`;
+      if (!busy) return h.interrupted.includes(role) ? t('duraklatıldı — devam edince kaldığı yerden sürdürecek') : t('duraklatıldı');
     }
-    const audits = role === 'auditor' ? [...this.verifying].filter(([, step]) => /denetçi/.test(step)).map(([id]) => `#${id}`) : [];
+    const audits = role === 'auditor' ? [...this.verifying.keys()].filter((id) => this.auditing.has(id)).map((id) => `#${id}`) : [];
     // A stopped agent says nothing: its dot already shows it. Only pending mail (or waiting audits) is worth a line.
     if (!a) {
-      if (audits.length) return `KAPALI — ${audits.join(', ')} doğrulaması onu bekliyor (Başlat ile devam eder)`;
-      return pending.length ? `başlatılınca ${pending.length} mesaj teslim edilecek` : '';
+      if (audits.length) return t('KAPALI — {tasks} doğrulaması onu bekliyor (Başlat ile devam eder)', { tasks: audits.join(', ') });
+      return pending.length ? t('başlatılınca {n} mesaj teslim edilecek', { n: pending.length }) : '';
     }
     const approval = [...a.approvals.values()][0];
-    if (approval) return `onayını bekliyor: ${approval.title}`;
+    if (approval) return t('onayını bekliyor: {title}', { title: approval.title });
     const ask = db.attention.open(this.project.id).find((x) => x.role === role);
     if (role === 'manager' && this.verifying.size && a.state === 'idle')
-      return `doğrulama sürüyor: ${[...this.verifying].map(([id, step]) => `#${id} ${step}`).join(', ')}`;
-    if (ask && a.state !== 'working') return `seni bekliyor: ${clip(ask.need, 140)}`;
-    if (this.pendingRestart[role] && a.state !== 'idle') return 'çalışıyor; tur bitince yeni ayarlarla yeniden başlayacak';
-    if (a.state === 'starting') return 'açılıyor…';
-    if (a.state === 'error') return `hata: ${a.detail ?? 'süreç kapandı'}`;
+      return t('doğrulama sürüyor: {list}', { list: [...this.verifying].map(([id, step]) => `#${id} ${step}`).join(', ') });
+    if (ask && a.state !== 'working') return t('seni bekliyor: {need}', { need: clip(ask.need, 140) });
+    if (this.pendingRestart[role] && a.state !== 'idle') return t('çalışıyor; tur bitince yeni ayarlarla yeniden başlayacak');
+    if (a.state === 'starting') return t('açılıyor…');
+    if (a.state === 'error') return t('hata: {error}', { error: a.detail ?? t('süreç kapandı') });
     const task = db.tasks.list(this.project.id).find((t) => t.status === 'in_progress' && t.id === this.currentTask);
     const runningSubs = db.subagents.list(this.project.id, 50).filter((s) => s.role === role && s.status === 'running').length;
     if (a.state === 'working') {
       const what =
-        role === 'developer' && task ? `#${task.id} ${task.title} üzerinde çalışıyor` : audits.length ? `${audits.join(', ')} denetleniyor` : 'çalışıyor';
+        role === 'developer' && task
+          ? t('#{id} {title} üzerinde çalışıyor', { id: task.id, title: task.title })
+          : audits.length
+            ? t('{tasks} denetleniyor', { tasks: audits.join(', ') })
+            : t('çalışıyor');
       const tool = a.tool ? ` · ${a.tool.name}${a.tool.detail ? `: ${clip(a.tool.detail, 70)}` : ''} (${ago(a.tool.since)})` : '';
       return `${what}${tool}${runningSubs ? ` · ${runningSubs} subagent` : ''}${a.detail ? ` · ${a.detail}` : ''}${since}`;
     }
     // idle
-    if (audits.length) return `${audits.join(', ')} doğrulaması sırada — ${pending.length ? 'mesaj teslim edilecek' : 'tur başlaması bekleniyor'}${since}`;
+    if (audits.length) return `${pending.length ? t('{tasks} doğrulaması sırada — mesaj teslim edilecek', { tasks: audits.join(', ') }) : t('{tasks} doğrulaması sırada — tur başlaması bekleniyor', { tasks: audits.join(', ') })}${since}`;
     if (pending.some((m) => m.wake) && role === 'manager' && !this.settings.autopilot)
-      return `otopilot kapalı — ${pending.length} mesaj seni bekliyor (Uyandır ile teslim et)`;
-    if (pending.length) return `boşta — ${pending.length} not sonraki turda iletilecek`;
-    const said = this.lastWords[role] ? ` · son söz: ${clip(this.lastWords[role], 160)}` : '';
+      return t('otopilot kapalı — {n} mesaj seni bekliyor (Uyandır ile teslim et)', { n: pending.length });
+    if (pending.length) return t('boşta — {n} not sonraki turda iletilecek', { n: pending.length });
+    const said = this.lastWords[role] ? ` · ${t('son söz: {text}', { text: clip(this.lastWords[role], 160) })}` : '';
     if (role === 'developer') {
-      if (this.pendingQuestion) return `yöneticinin cevabını bekliyor: ${clip(this.pendingQuestion, 80)}`;
-      return `boşta — yöneticiden görev bekliyor${since}${said}`;
+      if (this.pendingQuestion) return t('yöneticinin cevabını bekliyor: {question}', { question: clip(this.pendingQuestion, 80) });
+      return `${t('boşta — yöneticiden görev bekliyor')}${since}${said}`;
     }
-    const devQ = this.pendingQuestion ? ` · yazılımcının sorusu cevap bekliyor` : '';
-    const hb = this.nextHeartbeat && this.settings.autopilot ? ` · heartbeat ${Math.max(0, Math.round((this.nextHeartbeat - Date.now()) / 60000))} dk sonra` : '';
-    return `boşta${since}${hb}${devQ}${said}`;
+    const devQ = this.pendingQuestion ? ` · ${t('yazılımcının sorusu cevap bekliyor')}` : '';
+    const hb = this.nextHeartbeat && this.settings.autopilot ? ` · ${t('heartbeat {n} dk sonra', { n: Math.max(0, Math.round((this.nextHeartbeat - Date.now()) / 60000)) })}` : '';
+    return `${t('boşta')}${since}${hb}${devQ}${said}`;
   }
 
   status(role: Role): AgentStatus {
@@ -1512,12 +1526,12 @@ export class ProjectRuntime {
       // the branch's thread in the shared mailbox; a merge closes it and tells the other machine's manager
       const tr =
         e.type === 'new'
-          ? `Yeni dal: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+          ? t('Yeni dal: "{subject}" ({sha})', { subject: e.s.subject, sha: e.s.sha.slice(0, 8) })
           : e.type === 'commits'
-            ? `${e.count} yeni commit · son: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+            ? t('{n} yeni commit · son: "{subject}" ({sha})', { n: e.count, subject: e.s.subject, sha: e.s.sha.slice(0, 8) })
             : e.type === 'merged'
-              ? `main'e birleştirildi (${e.s.sha.slice(0, 8)})`
-              : 'Dal silindi.';
+              ? t('main\'e birleştirildi ({sha})', { sha: e.s.sha.slice(0, 8) })
+              : t('Dal silindi.');
       if (main && shared.links(this.project.id).length)
         void mail.branchEvent(this.project.id, e.branch, tr, e.type === 'merged', e.type === 'merged' ? 'manager' : null).catch((err) => this.event('error', `mail: ${err.message}`));
     }
@@ -1580,7 +1594,7 @@ export class ProjectRuntime {
           });
         }, wait);
         this.retryState[role] = { n, at: Date.now() + wait, timer };
-        this.recordChat(chatItem(role, 'system', `Geçici API hatası (${f.code}). ${Math.round(wait / 1000)} sn sonra yeniden denenecek (${n}/${RETRY_DELAYS.length}).`));
+        this.recordChat(chatItem(role, 'system', t('Geçici API hatası ({code}). {seconds} sn sonra yeniden denenecek ({n}/{max}).', { code: f.code, seconds: Math.round(wait / 1000), n, max: RETRY_DELAYS.length })));
         this.broadcastStatus(role);
         return;
       }
@@ -1598,7 +1612,11 @@ export class ProjectRuntime {
       return;
     }
     this.recordChat(
-      chatItem(role, 'error', `${KIND_TR[f.kind]} (${f.code}) ve deneyecek başka yedek yok. ${f.kind === 'auth' ? 'Aracın girişini yenile (Bana düşenler → Giriş yap).' : 'Bir sonraki mesajda yeniden denenir.'}`),
+      chatItem(
+        role,
+        'error',
+        `${t('{kind} ({code}) ve deneyecek başka yedek yok.', { kind: kindLabel(f.kind), code: f.code })} ${f.kind === 'auth' ? t('Aracın girişini yenile (Bana düşenler → Giriş yap).') : t('Bir sonraki mesajda yeniden denenir.')}`,
+      ),
     );
   }
 
@@ -1616,10 +1634,10 @@ export class ProjectRuntime {
     if (i >= ch.length) return false;
     const from = this.effective(role);
     this.linkIdx[role] = i;
-    this.linkReason[role] = `${KIND_TR[f.kind]} · ${linkLabel(from)}`;
+    this.linkReason[role] = `${kindLabel(f.kind)} · ${linkLabel(from)}`;
     this.event('fallback', `${role}: ${linkLabel(from)} → ${linkLabel(ch[i])} (${f.kind}: ${clip(f.text, 120)})`);
-    this.recordChat(chatItem(role, 'system', `Yedek devrede (${i + 1}/${ch.length}): ${linkLabel(from)} → ${linkLabel(ch[i])} — ${KIND_TR[f.kind]}. Görev bitince ana ajana dönülür.`));
-    void this.switchLink(role, from, ch[i], `the previous agent stopped: ${KIND_TR[f.kind]} (${f.code}: ${clip(f.text, 160)})`);
+    this.recordChat(chatItem(role, 'system', t('Yedek devrede ({i}/{n}): {from} → {to} — {kind}. Görev bitince ana ajana dönülür.', { i: i + 1, n: ch.length, from: linkLabel(from), to: linkLabel(ch[i]), kind: kindLabel(f.kind) })));
+    void this.switchLink(role, from, ch[i], `the previous agent stopped: ${f.kind === 'transient' ? 'temporary API error' : f.kind === 'limit' ? 'usage limit' : f.kind === 'auth' ? 'login / permission error' : 'task error'} (${f.code}: ${clip(f.text, 160)})`);
     return true;
   }
 
@@ -1636,7 +1654,7 @@ export class ProjectRuntime {
     this.linkIdx[role] = 0;
     this.linkReason[role] = null;
     this.event('fallback', `${role}: back to ${linkLabel(primary)} after the task`);
-    this.recordChat(chatItem(role, 'system', `Ana ajana dönüldü: ${linkLabel(from)} → ${linkLabel(primary)}.`));
+    this.recordChat(chatItem(role, 'system', t('Ana ajana dönüldü: {from} → {to}.', { from: linkLabel(from), to: linkLabel(primary) })));
     void this.switchLink(role, from, primary, `the backup (${linkLabel(from)}) finished the task it took over; you are back on this role`, false);
   }
 

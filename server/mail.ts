@@ -6,6 +6,7 @@ import { DATA_DIR } from './config.ts';
 import * as mesh from './mesh.ts';
 import * as shared from './shared.ts';
 import type { Role } from './types.ts';
+import { t } from './i18n.ts';
 
 /**
  * The mailbox of a shared project: threads between machines, each with a subject, who opened it, whom it waits on,
@@ -175,7 +176,7 @@ export const onDeliver = (fn: typeof deliver) => void (deliver = fn);
 function linkFor(projectId: string, peerId?: string) {
   const ls = shared.links(projectId);
   const l = peerId ? ls.find((x) => x.peerId === peerId) : ls[0];
-  if (!l) throw new Error('Bu proje başka bir makineyle bağlı değil (Ortak proje)');
+  if (!l) throw new Error(t('Bu proje başka bir makineyle bağlı değil (Ortak proje)'));
   return l;
 }
 
@@ -210,16 +211,16 @@ export interface Write {
 /** Write here (an agent, the user or SelfDrive) and send it over. */
 export async function write(projectId: string, w: Write): Promise<{ thread: Thread; item: Item; delivered: boolean }> {
   const me = mesh.node();
-  let t: Thread;
+  let th: Thread;
   if (w.threadId) {
     const cur = thread(w.threadId);
-    if (!cur || cur.projectId !== projectId) throw new Error(`konu bulunamadı: ${w.threadId}`);
-    t = cur;
+    if (!cur || cur.projectId !== projectId) throw new Error(t('konu bulunamadı: {id}', { id: w.threadId }));
+    th = cur;
   } else {
     const l = linkFor(projectId, w.peerId);
-    if (!w.subject?.trim()) throw new Error('yeni konu için subject gerekli');
+    if (!w.subject?.trim()) throw new Error(t('yeni konu için subject gerekli'));
     const now = Date.now();
-    t = {
+    th = {
       id: randomUUID(),
       projectId,
       peerId: l.peerId,
@@ -236,20 +237,20 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
       closedBy: null,
     };
   }
-  const item: Item = { id: randomUUID(), threadId: t.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: w.toRole, kind: w.kind, text: w.text.slice(0, 8000), ts: Date.now() };
-  const peerNode = linkFor(projectId, t.peerId).peerId;
+  const item: Item = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: w.toRole, kind: w.kind, text: w.text.slice(0, 8000), ts: Date.now() };
+  const peerNode = linkFor(projectId, th.peerId).peerId;
   // writing into a closed thread (other than reopen/close) reopens it
-  if (t.status === 'closed' && item.kind !== 'close' && item.kind !== 'reopen') t = apply(t, { ...item, kind: 'reopen' }, false, peerNode);
-  t = apply(t, item, false, peerNode);
-  saveThread(t);
+  if (th.status === 'closed' && item.kind !== 'close' && item.kind !== 'reopen') th = apply(th, { ...item, kind: 'reopen' }, false, peerNode);
+  th = apply(th, item, false, peerNode);
+  saveThread(th);
   saveItem(item, projectId);
   bus.send({ type: 'mail', projectId });
   // anything older still waiting for this thread goes along, in order
-  const backlog = (db.prepare('SELECT * FROM mail_items WHERE thread_id = ? AND unsent = 1 AND id != ? ORDER BY ts').all(t.id, item.id) as Row[]).map(toItem);
-  const delivered = await replicate(projectId, t, [...backlog, item]);
+  const backlog = (db.prepare('SELECT * FROM mail_items WHERE thread_id = ? AND unsent = 1 AND id != ? ORDER BY ts').all(th.id, item.id) as Row[]).map(toItem);
+  const delivered = await replicate(projectId, th, [...backlog, item]);
   const ids = [...backlog.map((i) => i.id), item.id];
   db.prepare(`UPDATE mail_items SET unsent = ? WHERE id IN (${ids.map(() => '?').join(',')})`).run(delivered ? 0 : 1, ...ids);
-  return { thread: t, item, delivered };
+  return { thread: th, item, delivered };
 }
 
 /** The other machine wrote: store it and deliver to the addressed agent here. */
@@ -292,10 +293,10 @@ export async function branchEvent(projectId: string, branch: string, text: strin
     kind: 'event',
     text,
     threadId: open?.id,
-    subject: open ? undefined : `Dal sd/${branch}`,
+    subject: open ? undefined : t('Dal {branch}', { branch: `sd/${branch}` }),
     branch,
   });
-  if (merged) await write(projectId, { from: 'system', toRole: null, kind: 'close', text: 'main\'e birleştirildi; konu kapandı.', threadId: r.thread.id });
+  if (merged) await write(projectId, { from: 'system', toRole: null, kind: 'close', text: t('main\'e birleştirildi; konu kapandı.'), threadId: r.thread.id });
 }
 
 /** Resend what the other machine has not accepted yet (it was off); safe to repeat — the receiver ignores known ids. */

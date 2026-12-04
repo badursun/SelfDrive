@@ -1,9 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { BookOpen } from 'lucide-react';
 import { Modal } from './bits.tsx';
+import { lang, t } from '../i18n.tsx';
 
-// The guide lives in docs/help (readable on GitHub too); the app bundles the same files.
-const PAGES = import.meta.glob('../../../docs/help/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+// The guide lives in docs/help (Turkish, the source) and docs/help/<lang>/ (translations, same file names); readable on
+// GitHub too. The app bundles them all and shows the interface language's version of each page, else the Turkish one.
+const PAGES = import.meta.glob('../../../docs/help/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const IMAGES = import.meta.glob('../../../docs/help/img/*', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
 interface Page {
@@ -12,10 +14,17 @@ interface Page {
   text: string;
 }
 
+const BASE = '../../../docs/help/';
 const pages: Page[] = Object.entries(PAGES)
-  .map(([path, text]) => ({ file: path.split('/').pop()!, title: text.match(/^#\s+(.+)$/m)?.[1] ?? path, text }))
+  .filter(([path]) => !path.slice(BASE.length).includes('/'))
+  .map(([path, source]) => {
+    const file = path.split('/').pop()!;
+    const text = (lang !== 'tr' && PAGES[`${BASE}${lang}/${file}`]) || source;
+    return { file, title: text.match(/^#\s+(.+)$/m)?.[1] ?? file, text };
+  })
   .sort((a, b) => a.file.localeCompare(b.file));
-const imageUrl = (src: string) => IMAGES[`../../../docs/help/${src.replace(/^\.\//, '')}`] ?? src;
+// translations point at ../img/…, the Turkish pages at img/…: the file name is what matters
+const imageUrl = (src: string) => IMAGES[`${BASE}img/${src.split('/').pop()}`] ?? src;
 
 /** Inline: `code`, **bold**, [links](…) — links to other help pages switch the page. */
 function inline(text: string, go: (file: string) => void): ReactNode[] {
@@ -77,7 +86,7 @@ function render(md: string, go: (file: string) => void, zoom: (src: string) => v
     if (img) {
       out.push(
         <figure key={k()}>
-          <img src={imageUrl(img[2])} alt={img[1]} loading="lazy" title="Büyütmek için tıkla" onClick={() => zoom(imageUrl(img[2]))} />
+          <img src={imageUrl(img[2])} alt={img[1]} loading="lazy" title={t('Büyütmek için tıkla')} onClick={() => zoom(imageUrl(img[2]))} />
           {img[1] && <figcaption>{img[1]}</figcaption>}
         </figure>,
       );
@@ -151,11 +160,11 @@ export function HelpBook({ onClose, start }: { onClose: () => void; start?: stri
   const [big, setBig] = useState<string | null>(null);
   const body = useMemo(() => (page ? render(page.text, setFile, setBig) : null), [page]);
   return (
-    <Modal title="Kullanım kılavuzu" onClose={onClose} wide>
+    <Modal title={t('Kullanım kılavuzu')} onClose={onClose} wide>
       <div className="help">
         {/* phone: one dropdown instead of the topic list, so the page is visible at once */}
         <div className="help-pick">
-          <select value={page?.file} onChange={(e) => setFile(e.target.value)} aria-label="Konu">
+          <select value={page?.file} onChange={(e) => setFile(e.target.value)} aria-label={t('Konu')}>
             {pages.map((p, i) => (
               <option key={p.file} value={p.file}>
                 {i + 1}. {p.title}
@@ -166,8 +175,8 @@ export function HelpBook({ onClose, start }: { onClose: () => void; start?: stri
             const i = pages.findIndex((p) => p.file === page?.file);
             return (
               <>
-                <button disabled={i <= 0} onClick={() => setFile(pages[i - 1].file)} aria-label="Önceki konu">‹</button>
-                <button disabled={i >= pages.length - 1} onClick={() => setFile(pages[i + 1].file)} aria-label="Sonraki konu">›</button>
+                <button disabled={i <= 0} onClick={() => setFile(pages[i - 1].file)} aria-label={t('Önceki konu')}>‹</button>
+                <button disabled={i >= pages.length - 1} onClick={() => setFile(pages[i + 1].file)} aria-label={t('Sonraki konu')}>›</button>
               </>
             );
           })()}
@@ -186,7 +195,7 @@ export function HelpBook({ onClose, start }: { onClose: () => void; start?: stri
         </article>
       </div>
       {big && (
-        <div className="help-zoom" onClick={() => setBig(null)} title="Kapatmak için tıkla">
+        <div className="help-zoom" onClick={() => setBig(null)} title={t('Kapatmak için tıkla')}>
           <img src={big} alt="" />
         </div>
       )}
