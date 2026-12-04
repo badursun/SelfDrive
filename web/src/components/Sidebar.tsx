@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { AgentBrief, GlobalSettings, Project, Role } from '../../../server/types.ts';
 import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
 import { chime, useEffects } from '../flash.tsx';
 import { StateDot, STATE_LABEL } from './bits.tsx';
-import { Coffee, Pause, Play, Plus, Power } from 'lucide-react';
+import { BellRing, Bot, ChevronRight, Coffee, Lock, Pause, Play, Plus, Power, type LucideIcon } from 'lucide-react';
 
 export function ProjectsView({ active, onSelect, onNew }: { active: string | null; onSelect: (id: string) => void; onNew: () => void }) {
   const projects = useStore((s) => s.projects);
@@ -210,7 +210,7 @@ function EffectsSetting() {
   const [e, set] = useEffects();
   return (
     <div className="field effects">
-      <span>Görsel ve sesli uyarılar (bu tarayıcı için)</span>
+      <span className="muted small">Bu tarayıcıya özel</span>
       <div className="fx-grid">
         <span />
         <b>Parlama</b>
@@ -238,64 +238,105 @@ function EffectsSetting() {
   );
 }
 
+/** A collapsible settings group: icon, title, a one-line summary when closed; open/closed is remembered. */
+function Section({ id, icon: Icon, title, summary, children }: { id: string; icon: LucideIcon; title: string; summary: string; children: ReactNode }) {
+  const key = `selfdrive.settings.${id}`;
+  // Closed by default: the summaries show the current values; a group stays open once the user opens it.
+  const [open, setOpen] = useState(() => localStorage.getItem(key) === 'open');
+  const toggle = () => {
+    localStorage.setItem(key, open ? 'closed' : 'open');
+    setOpen(!open);
+  };
+  return (
+    <section className={`set-section ${open ? 'open' : ''}`}>
+      <button className="set-head" onClick={toggle} aria-expanded={open}>
+        <ChevronRight className="set-chevron" />
+        <Icon className="set-icon" />
+        <span className="set-title">{title}</span>
+        {!open && <span className="set-summary">{summary}</span>}
+      </button>
+      {open && <div className="set-body form">{children}</div>}
+    </section>
+  );
+}
+
+const CAFF_LABEL = { off: 'kapalı', running: 'proje çalışırken', always: 'her zaman' } as const;
+
 export function SettingsView() {
   const global = useStore((s) => s.global);
+  const [fx] = useEffects();
   if (!global) return <div className="side-view muted pad">Yükleniyor…</div>;
   const s = global.settings;
   const save = (patch: Partial<GlobalSettings>) => api('PUT', '/global', patch);
+  const fxSummary =
+    [fx.flashAlert || fx.flashTurn ? 'parlama' : '', fx.soundAlert || fx.soundTurn ? 'ses' : ''].filter(Boolean).join(' + ') || 'kapalı';
   return (
     <div className="side-view">
       <div className="side-head">
         <span>GENEL AYARLAR</span>
       </div>
-      <div className="pad form">
-        <EffectsSetting />
-        <label className="field">
-          Ajanların dili
-          <select value={s.language ?? 'Turkish'} onChange={(e) => save({ language: e.target.value })}>
-            <option value="Turkish">Türkçe</option>
-            <option value="English">English</option>
-          </select>
-          <small className="muted">Sohbet, denetçi kararları, yorumlar ve raporlar bu dilde yazılır (kod İngilizce kalır). Ajanlar bir sonraki başlangıçta okur.</small>
-        </label>
-        <label className="field">
-          Uykuyu engelle (macOS caffeinate)
-          <select value={s.caffeinate} onChange={(e) => save({ caffeinate: e.target.value as GlobalSettings['caffeinate'] })}>
-            <option value="off">Kapalı</option>
-            <option value="running">Bir proje çalışırken</option>
-            <option value="always">SelfDrive açık olduğu sürece</option>
-          </select>
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={s.caffeinateDisplay} onChange={(e) => save({ caffeinateDisplay: e.target.checked })} />
-          Ekranı da açık tut
-        </label>
-        <div className={`chip with-icon ${global.caffeinated ? 'ok' : ''}`}>{global.caffeinated ? (
-            <>
-              <Coffee /> Mac uyanık tutuluyor
-            </>
+      <div className="set-list">
+        <Section id="agents" icon={Bot} title="Ajanlar" summary={s.language === 'English' ? 'English' : 'Türkçe'}>
+          <label className="field">
+            Ajanların dili
+            <select value={s.language ?? 'Turkish'} onChange={(e) => save({ language: e.target.value })}>
+              <option value="Turkish">Türkçe</option>
+              <option value="English">English</option>
+            </select>
+            <small className="muted">Sohbet, denetçi kararları, yorumlar ve raporlar bu dilde yazılır (kod İngilizce kalır). Ajanlar bir sonraki başlangıçta okur.</small>
+          </label>
+        </Section>
+
+        <Section id="alerts" icon={BellRing} title="Bildirimler ve efektler" summary={fxSummary}>
+          <EffectsSetting />
+          {'Notification' in window && Notification.permission !== 'granted' ? (
+            <button onClick={() => Notification.requestPermission()}>Ajan seni beklediğinde masaüstü bildirimi gönder</button>
           ) : (
-            'Uyku engeli şu an kapalı'
-          )}</div>
-        <small className="muted">
-          Kapak kapalıyken macOS yine uyuyabilir; gece çalışması için Mac'i prize takılı ve kapağı açık bırakın (ya da harici ekranla kapalı kapak modu).
-        </small>
-        <label className="check">
-          <input type="checkbox" checked={s.autoResume} onChange={(e) => save({ autoResume: e.target.checked })} />
-          SelfDrive açılınca çalışan projelere otomatik devam et
-        </label>
-        {'Notification' in window && Notification.permission !== 'granted' && (
-          <button onClick={() => Notification.requestPermission()}>Ajan seni beklediğinde masaüstü bildirimi gönder</button>
-        )}
-      </div>
-      <div className="side-head">
-        <span>GÜVENLİK</span>
-      </div>
-      <div className="pad">
-        <PasswordForm />
-        <small className="muted">
-          Parolayı unutursan bu bilgisayarda <code>node scripts/reset-password.mjs</code> çalıştır; ardından 127.0.0.1 üzerinden yenisini belirlersin.
-        </small>
+            <small className="muted">Tarayıcı bildirimleri açık. Menü çubuğu uygulaması da uyarıları macOS bildirimi olarak gösterir.</small>
+          )}
+        </Section>
+
+        <Section id="power" icon={Coffee} title="Güç ve uyku" summary={`${CAFF_LABEL[s.caffeinate]}${global.caffeinated ? ' · uyanık' : ''}`}>
+          <label className="field">
+            Uykuyu engelle (macOS caffeinate)
+            <select value={s.caffeinate} onChange={(e) => save({ caffeinate: e.target.value as GlobalSettings['caffeinate'] })}>
+              <option value="off">Kapalı</option>
+              <option value="running">Bir proje çalışırken</option>
+              <option value="always">SelfDrive açık olduğu sürece</option>
+            </select>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={s.caffeinateDisplay} onChange={(e) => save({ caffeinateDisplay: e.target.checked })} />
+            Ekranı da açık tut
+          </label>
+          <div className={`chip with-icon ${global.caffeinated ? 'ok' : ''}`}>
+            {global.caffeinated ? (
+              <>
+                <Coffee /> Mac uyanık tutuluyor
+              </>
+            ) : (
+              'Uyku engeli şu an kapalı'
+            )}
+          </div>
+          <small className="muted">
+            Kapak kapalıyken macOS yine uyuyabilir; gece çalışması için Mac'i prize takılı ve kapağı açık bırakın (ya da harici ekranla kapalı kapak modu).
+          </small>
+        </Section>
+
+        <Section id="startup" icon={Power} title="Başlangıç" summary={s.autoResume ? 'otomatik devam' : 'elle başlat'}>
+          <label className="check">
+            <input type="checkbox" checked={s.autoResume} onChange={(e) => save({ autoResume: e.target.checked })} />
+            SelfDrive açılınca çalışan projelere otomatik devam et
+          </label>
+          <small className="muted">Kapalıysa SelfDrive açıldığında ajanlar kapalı gelir; projede Aç ile kaldıkları yerden başlarlar.</small>
+        </Section>
+
+        <Section id="security" icon={Lock} title="Güvenlik" summary="parola">
+          <PasswordForm />
+          <small className="muted">
+            Parolayı unutursan bu bilgisayarda <code>node scripts/reset-password.mjs</code> çalıştır; ardından 127.0.0.1 üzerinden yenisini belirlersin.
+          </small>
+        </Section>
       </div>
     </div>
   );

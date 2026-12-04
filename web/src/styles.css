@@ -3968,3 +3968,70 @@ textarea.mono {
 .fx-volume input {
   flex: 1;
 }
+
+/* ---------- settings: collapsible groups ---------- */
+.set-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0 16px;
+}
+.set-section {
+  border-bottom: 1px solid var(--line);
+}
+.set-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.set-head:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.set-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+.set-section.open .set-chevron {
+  transform: rotate(90deg);
+}
+.set-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.set-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.set-summary {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-body {
+  padding: 2px 14px 14px 33px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.set-body button {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
