@@ -54,7 +54,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     pkg: '@openai/codex',
     // device code: a link and a code, no redirect to localhost (works for a machine you are not sitting at)
     login: ['login', '--device-auth'],
-    status: { args: ['login', 'status'], ok: (o) => (/logged in/i.test(o) ? true : /not logged in/i.test(o) ? false : null) },
+    status: { args: ['login', 'status'], ok: (o) => (/not logged in/i.test(o) ? false : /\blogged in\b/i.test(o) ? true : null) },
     home: 'https://github.com/openai/codex',
   },
   {
