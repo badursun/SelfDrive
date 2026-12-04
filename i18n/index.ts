@@ -4,7 +4,9 @@
  * i18n/locales/<lang>.json holds the other languages. `pnpm i18n:extract` collects every key from the code.
  *  - variables: t('{n} görev engelli', { n }) — `{name}` is replaced;
  *  - plurals: a catalog entry may be { "one": "…", "other": "…" } (Russian also "few", "many"), chosen by `n`;
- *  - missing in a language: English, then the Turkish source.
+ *  - missing in a language: English, then the Turkish source;
+ *  - one Turkish word, several meanings: a context prefix tells them apart, "tema::Açık" (light) vs "durum::Açık"
+ *    (on). Turkish shows the part after "::".
  */
 import de from './locales/de.json' with { type: 'json' };
 import en from './locales/en.json' with { type: 'json' };
@@ -52,7 +54,8 @@ const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) 
 
 /** The message in a given language. */
 export function translate(lang: Lang, key: string, vars?: Vars): string {
-  const s = lang === 'tr' ? key : (pick(CATALOGS[lang][key], lang, vars) ?? pick(CATALOGS.en[key], 'en', vars) ?? key);
+  const source = key.includes('::') ? key.slice(key.indexOf('::') + 2) : key;
+  const s = lang === 'tr' ? source : (pick(CATALOGS[lang][key], lang, vars) ?? pick(CATALOGS.en[key], 'en', vars) ?? source);
   return fill(s, vars);
 }
 /** The message in the current language. */

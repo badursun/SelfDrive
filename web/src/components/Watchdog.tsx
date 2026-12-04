@@ -62,7 +62,7 @@ export function WatchdogModal({ onClose }: { onClose: () => void }) {
               <span className="spacer" />
               {cfg && (
                 <label className="wd-switch" title={cfg.enabled ? t('Bekçiyi kapat') : t('Bekçiyi aç')}>
-                  <span className="small">{cfg.enabled ? t('Açık') : t('Kapalı')}</span>
+                  <span className="small">{cfg.enabled ? t('durum::Açık') : t('durum::Kapalı')}</span>
                   <span className="sp-switch">
                     <input type="checkbox" checked={cfg.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
                     <span className="sp-switch-ui" />

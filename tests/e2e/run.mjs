@@ -156,7 +156,7 @@ async function machines() {
   await B.api('PUT', '/api/mesh/node', { name: 'Laptop', enabled: true });
   await A.api('POST', '/api/mesh/code');
   const bad = await B.api('POST', '/api/mesh/pair', { url: A.url, code: 'AAA-AAA', via: 'local' }).catch((e) => e);
-  ok(bad instanceof Error && /Kod hatalı/.test(bad.message), 'yanlış kod reddedildi');
+  ok(bad instanceof Error && /Kod hatalı|wrong code|incorrect code/i.test(bad.message), 'yanlış kod reddedildi');
   const { code } = await A.api('POST', '/api/mesh/code');
   const r = await B.api('POST', '/api/mesh/pair', { url: A.url, code: code.toLowerCase(), via: 'local' });
   ok(r.peer?.name === 'Masaüstü' && r.oneWay === false, 'eşleme iki yönlü kuruldu (küçük harfli kod da geçer)');

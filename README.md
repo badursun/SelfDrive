@@ -30,8 +30,8 @@ The agents are the CLIs you already use: [Claude Code](https://code.claude.com/d
 [Codex](https://github.com/openai/codex), [opencode](https://opencode.ai), or any CLI that speaks the Agent
 Client Protocol. Each role can use a different one.
 
-> The interface is in Turkish. Agent instructions are in English; the language agents write in for you is a
-> setting (Turkish by default).
+**Languages:** the interface, the built-in guide and the menu bar app are available in English, Türkçe, Deutsch,
+Español and Русский (it follows your browser; change it in Settings). Agents write to you in the language you pick.
 
 ## Features
 

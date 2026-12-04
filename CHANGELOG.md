@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Interface languages:** English, Türkçe, Deutsch, Español and Русский for the whole interface, the daemon's
+  messages, the built-in guide (14 pages per language) and the macOS menu bar app. It follows the browser; change it
+  in Settings → Appearance or on the sign-in screen. The first screen's language also becomes the agents' language
+  (now also German, Spanish, Russian). The installer and the `selfdrive` command speak English, or Turkish under a
+  Turkish locale. Translators: `pnpm i18n:extract`, then `node scripts/i18n-validate.mjs`.
+- The first-run setup link is now `…/#setup=CODE` (the old `#kurulum=` still works).
+
 ## 0.1.0 — first public release
 
 SelfDrive runs AI coding agents (Claude Code, Codex, opencode or any ACP agent) as a small team per project —
