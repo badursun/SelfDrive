@@ -72,6 +72,7 @@ export function FolderExplorer({
   const [peek, setPeek] = useState<Peek | null>(null);
   const [newDir, setNewDir] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const crumbRef = useRef<HTMLDivElement>(null);
 
   const open = useCallback(
     (p?: string, h = hidden) =>
@@ -109,6 +110,11 @@ export function FolderExplorer({
     return () => void (stop = true);
   }, [previewPath]);
 
+  // deep paths: keep the folder you are in visible at the end of the breadcrumb
+  useEffect(() => {
+    const el = crumbRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [list?.path]);
   const crumbs = useMemo(() => {
     if (!list) return [];
     const parts = list.path.split('/').filter(Boolean);
@@ -152,7 +158,7 @@ export function FolderExplorer({
         <button className="ghost icon" disabled={!list || list.parent === list.path} onClick={() => list && open(list.parent)} title="Üst klasör (Backspace)">
           <ArrowUp />
         </button>
-        <div className="fx-crumbs">
+        <div className="fx-crumbs" ref={crumbRef}>
           <button className="fx-crumb" onClick={() => open('/')}>
             /
           </button>
