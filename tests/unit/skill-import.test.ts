@@ -9,7 +9,7 @@ const home = mkdtempSync(join(tmpdir(), 'sd-skill-import-'));
 process.env.SELFDRIVE_HOME = home;
 process.env.SELFDRIVE_PORT = '4391';
 
-const { commitImport } = await import('../../server/skillImport.ts');
+const { commitImport, parseGitHub } = await import('../../server/skillImport.ts');
 const { USER_SKILLS_DIR, userCatalog } = await import('../../server/skills.ts');
 const staging = join(home, 'skill-import');
 
@@ -46,4 +46,15 @@ test('commitImport refuses a sibling folder that only shares the staging token p
     false,
     'outside skill must not be copied into the library',
   );
+});
+
+test('parseGitHub refuses traversal segments in a repo path', () => {
+  assert.deepEqual(parseGitHub('https://github.com/acme/repo/tree/main/skills/demo'), {
+    owner: 'acme',
+    repo: 'repo',
+    ref: 'main',
+    path: 'skills/demo',
+  });
+  for (const url of ['https://github.com/acme/repo/tree/main/../../etc', 'acme/repo/../../etc'])
+    assert.throws(() => parseGitHub(url), /geçersiz|invalid/i, `${url} must not parse as a repo path`);
 });

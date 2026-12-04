@@ -122,13 +122,19 @@ export function scanSkill(dir: string): { warnings: string[]; scripts: string[];
 
 // ---------- importing from GitHub ----------
 
+/** A repo path is joined onto the clone's staging folder: never let it climb out. */
+function checkedRepoPath(p: string): string {
+  if (p.split('/').includes('..') || p.includes('\\') || p.startsWith('/')) throw new Error(t('geçersiz dosya yolu: {path}', { path: p }));
+  return p;
+}
+
 /** github.com/owner/repo[/tree/<ref>/<path>] or owner/repo[/path] */
 export function parseGitHub(input: string): { owner: string; repo: string; ref: string | null; path: string } {
   const s = input.trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
   let m = s.match(/^(?:https?:\/\/)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.*))?)?$/i);
-  if (m) return { owner: m[1], repo: m[2], ref: m[3] ?? null, path: (m[4] ?? '').replace(/\/SKILL\.md$/i, '') };
+  if (m) return { owner: m[1], repo: m[2], ref: m[3] ?? null, path: checkedRepoPath((m[4] ?? '').replace(/\/SKILL\.md$/i, '')) };
   m = s.match(/^([\w.-]+)\/([\w.-]+)(?:\/(.*))?$/);
-  if (m) return { owner: m[1], repo: m[2], ref: null, path: m[3] ?? '' };
+  if (m) return { owner: m[1], repo: m[2], ref: null, path: checkedRepoPath(m[3] ?? '') };
   throw new Error(t('GitHub bağlantısı anlaşılamadı (ör. https://github.com/sahip/depo/tree/main/skills/ad)'));
 }
 
