@@ -7153,3 +7153,20 @@ html[data-theme='light'] .wd-hero-img {
 .tool-login {
   line-height: 1.4;
 }
+
+.install-cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cmd-line {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #111;
+  color: #ddd;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, KeyRound, Monitor, Plus, RefreshCw, Search, Trash2, Wrench } from 'lucide-react';
+import { Check, ChevronDown, Download, KeyRound, Monitor, Plus, RefreshCw, Search, Trash2, Wrench } from 'lucide-react';
 import { ToolsModal } from './Tools.tsx';
 import { api, machine, onConnection, switchMachine } from '../api.ts';
 import { Modal } from './bits.tsx';
@@ -435,7 +435,74 @@ export function MachinesModal({ onClose }: { onClose: () => void }) {
             )}
           </section>
         </div>
+
+        <InstallCard enabled={n.enabled} reachable={!!myAddr} />
       </div>
     </Modal>
+  );
+}
+
+/** Install SelfDrive on a machine that has none: a one-line command, the bundle comes from this machine. */
+function InstallCard({ enabled, reachable }: { enabled: boolean; reachable: boolean }) {
+  const [rel, setRel] = useState<{ version: string; commit: string; builtAt: number; targets: string[] } | null | undefined>(undefined);
+  const [inv, setInv] = useState<{ command: string; expires: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    void api<typeof rel>('GET', '/mesh/release').then(setRel).catch(() => setRel(null));
+  }, []);
+  useEffect(() => {
+    if (!inv) return;
+    const id = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, [inv]);
+  const TARGET_TR: Record<string, string> = { darwin: 'macOS', 'linux-x64': 'Linux x64', 'linux-arm64': 'Linux arm64' };
+  const expired = inv && inv.expires < Date.now();
+  return (
+    <section className="mesh-card">
+      <h4>
+        <Download /> Yeni makineye kur
+      </h4>
+      <div className="small muted">
+        SelfDrive olmayan bir makineye tek komutla kurar. Paket ve Node.js bu makineden / nodejs.org'dan iner ve özetleri doğrulanır; SelfDrive
+        sistem servisi olarak açılır ve kurulum bitince bu makineyle kendiliğinden eşlenir. Linux'ta root ile çalıştırılırsa ajanlar ayrı bir{' '}
+        <code>selfdrive</code> kullanıcısıyla çalışır.
+      </div>
+      {rel === undefined ? null : rel ? (
+        <div className="small">
+          Hazır sürüm: <b>{rel.version}</b> <span className="muted">({rel.commit} · {rel.targets.map((t) => TARGET_TR[t] ?? t).join(', ')})</span>
+        </div>
+      ) : (
+        <div className="small warn-text">
+          Bu makinede hazır sürüm paketi yok. SelfDrive klasöründe <code>pnpm release</code> çalıştır (Linux paketleri için Docker gerekir).
+        </div>
+      )}
+      {err && <div className="mesh-err">{err}</div>}
+      {inv && !expired ? (
+        <div className="install-cmd">
+          <div className="small muted">Yeni makinede bir terminalde çalıştır ({left(inv.expires)} geçerli):</div>
+          <div className="mesh-row">
+            <code className="cmd-line">{inv.command}</code>
+            <button onClick={() => void navigator.clipboard?.writeText(inv.command).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>
+              {copied ? 'Kopyalandı' : 'Kopyala'}
+            </button>
+          </div>
+          <div className="small muted">Yeni makine Tailscale ağında olmalı. Bitince "Eşli makineler" listesinde görünür.</div>
+        </div>
+      ) : (
+        <button
+          className="primary with-icon"
+          disabled={!enabled || !reachable || !rel}
+          onClick={() =>
+            void api<{ command: string; expires: number }>('POST', '/mesh/invite')
+              .then((r) => (setErr(null), setInv(r)))
+              .catch((e) => setErr(e.message))
+          }
+        >
+          <Download /> Kurulum komutu oluştur
+        </button>
+      )}
+    </section>
   );
 }

@@ -1,0 +1,258 @@
+#!/bin/sh
+# SelfDrive installer — macOS (launchd) and Linux (systemd), glibc, x64/arm64.
+#
+#   From a paired SelfDrive: Makineler → "Yeni makineye kur" gives a one-line command with everything filled in.
+#   From a release:          SELFDRIVE_FROM=<release base URL> sh install.sh
+#
+# What it does: downloads the bundle and the official Node.js build named in the release manifest, checks both
+# against the sha256 pinned there, installs into ~/.selfdrive (app/, runtime/, bin/), sets up a service that starts
+# at boot, and (when it came from a paired machine) pairs with that machine. Running it again updates SelfDrive and
+# keeps the data. On Linux as root it creates a "selfdrive" system user and runs as that user, never as root:
+# agents with bypass permissions are a shell.
+#
+# Environment: SELFDRIVE_FROM, SELFDRIVE_PORT (1881), SELFDRIVE_HOME, SELFDRIVE_NAME (machine name),
+#              SELFDRIVE_NO_SERVICE=1 (install only, start nothing).
+set -eu
+
+FROM="${SELFDRIVE_FROM:-__SELFDRIVE_FROM__}"
+PAIR_URL="${SELFDRIVE_PAIR_URL:-__SELFDRIVE_PAIR_URL__}"
+PAIR_CODE="${SELFDRIVE_PAIR_CODE:-__SELFDRIVE_PAIR_CODE__}"
+PORT="${SELFDRIVE_PORT:-1881}"
+NAME="${SELFDRIVE_NAME:-}"
+NO_SERVICE="${SELFDRIVE_NO_SERVICE:-}"
+case "$FROM" in __*) FROM="" ;; esac
+case "$PAIR_URL" in __*) PAIR_URL="" ;; esac
+case "$PAIR_CODE" in __*) PAIR_CODE="" ;; esac
+
+if [ -t 1 ]; then B="$(printf '\033[1m')"; D="$(printf '\033[2m')"; R="$(printf '\033[0m')"; else B=""; D=""; R=""; fi
+say() { printf '%s▸ %s%s\n' "$B" "$*" "$R"; }
+note() { printf '  %s%s%s\n' "$D" "$*" "$R"; }
+die() { printf 'SelfDrive kurulumu: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "'$1' gerekli ama bulunamadı"; }
+
+[ -n "$FROM" ] || die "SELFDRIVE_FROM verilmedi (sürümün adresi)"
+need curl
+need tar
+need uname
+if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; elif command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else die "sha256sum ya da shasum gerekli"; fi
+
+# ---------- platform ----------
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+case "$OS-$ARCH" in
+  Darwin-arm64) TARGET=darwin; NODEK=darwin_arm64 ;;
+  Darwin-x86_64) TARGET=darwin; NODEK=darwin_x64 ;;
+  Linux-x86_64 | Linux-amd64) TARGET=linux-x64; NODEK=linux_x64 ;;
+  Linux-aarch64 | Linux-arm64) TARGET=linux-arm64; NODEK=linux_arm64 ;;
+  *) die "bu platform desteklenmiyor: $OS $ARCH" ;;
+esac
+if [ "$OS" = Linux ] && ldd --version 2>&1 | grep -qi musl; then die "musl tabanlı sistemler (Alpine) desteklenmiyor"; fi
+
+# ---------- who runs it ----------
+if [ "$(id -u)" = 0 ]; then
+  [ "$OS" = Linux ] || die "macOS'ta root olarak değil, kendi kullanıcınla çalıştır"
+  RUN_USER=selfdrive
+  if ! id selfdrive >/dev/null 2>&1; then
+    say "Sistem kullanıcısı oluşturuluyor: selfdrive (ajanlar root olarak çalışmasın)"
+    useradd --system --create-home --home-dir /var/lib/selfdrive --shell /bin/bash selfdrive
+  fi
+  HOME_DIR="$(getent passwd selfdrive | cut -d: -f6)"
+  AS() { su -s /bin/sh selfdrive -c "$*"; }
+else
+  RUN_USER="$(id -un)"
+  HOME_DIR="$HOME"
+  AS() { sh -c "$*"; }
+fi
+SD_HOME="${SELFDRIVE_HOME:-$HOME_DIR/.selfdrive}"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+# ---------- manifest ----------
+say "Sürüm bilgisi alınıyor"
+curl -fsSL "$FROM/manifest.env" -o "$TMP/manifest.env" || die "manifest alınamadı: $FROM"
+get() { grep "^$1=" "$TMP/manifest.env" | head -n 1 | cut -d= -f2-; }
+VERSION="$(get VERSION)"
+COMMIT="$(get COMMIT)"
+NODE_VERSION="$(get NODE_VERSION)"
+TK="$(printf '%s' "$TARGET" | tr - _)"
+BUNDLE_FILE="$(get "BUNDLE_${TK}_FILE")"
+BUNDLE_SHA="$(get "BUNDLE_${TK}_SHA")"
+NODE_FILE="$(get "NODE_${NODEK}_FILE")"
+NODE_URL="$(get "NODE_${NODEK}_URL")"
+NODE_SHA="$(get "NODE_${NODEK}_SHA")"
+[ -n "$VERSION" ] && [ -n "$BUNDLE_FILE" ] || die "bu sürümde $TARGET paketi yok"
+note "SelfDrive $VERSION ($COMMIT) · $TARGET · Node $NODE_VERSION"
+
+check() { # file expected-sha
+  got="$($SHA "$1" | cut -d' ' -f1)"
+  [ "$got" = "$2" ] || die "özet tutmuyor: $(basename "$1") (beklenen $2, gelen $got)"
+}
+
+mkdir -p "$SD_HOME/runtime" "$SD_HOME/app" "$SD_HOME/bin"
+
+# ---------- Node.js ----------
+NODE_DIR="$SD_HOME/runtime/node-v$NODE_VERSION"
+if [ -x "$NODE_DIR/bin/node" ]; then
+  note "Node $NODE_VERSION zaten var"
+else
+  say "Node.js $NODE_VERSION indiriliyor (nodejs.org)"
+  curl -fSL --progress-bar "$NODE_URL" -o "$TMP/$NODE_FILE"
+  check "$TMP/$NODE_FILE" "$NODE_SHA"
+  mkdir -p "$TMP/node"
+  tar -xzf "$TMP/$NODE_FILE" -C "$TMP/node"
+  rm -rf "$NODE_DIR"
+  mv "$TMP/node/"node-v* "$NODE_DIR"
+fi
+ln -sfn "$NODE_DIR" "$SD_HOME/runtime/node"
+
+# ---------- SelfDrive ----------
+APP="$SD_HOME/app/$VERSION-$COMMIT"
+say "SelfDrive $VERSION indiriliyor"
+curl -fSL --progress-bar "$FROM/$BUNDLE_FILE" -o "$TMP/$BUNDLE_FILE"
+check "$TMP/$BUNDLE_FILE" "$BUNDLE_SHA"
+mkdir -p "$TMP/app"
+tar -xzf "$TMP/$BUNDLE_FILE" -C "$TMP/app"
+rm -rf "$APP"
+mv "$TMP/app/selfdrive" "$APP"
+PREV="$(readlink "$SD_HOME/app/current" 2>/dev/null || true)"
+ln -sfn "$APP" "$SD_HOME/app/current"
+
+# ---------- the selfdrive command ----------
+cat >"$SD_HOME/install.env" <<EOF
+SD_HOME=$SD_HOME
+PORT=$PORT
+RUN_USER=$RUN_USER
+OS=$OS
+EOF
+sed "s#__SD_HOME__#$SD_HOME#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
+chmod 755 "$SD_HOME/bin/selfdrive"
+LINK=""
+for d in /usr/local/bin "$HOME_DIR/.local/bin"; do
+  if [ -d "$d" ] && [ -w "$d" ]; then ln -sfn "$SD_HOME/bin/selfdrive" "$d/selfdrive" && LINK="$d/selfdrive" && break; fi
+done
+
+if [ "$(id -u)" = 0 ]; then chown -R selfdrive: "$SD_HOME"; fi
+
+# ---------- service ----------
+RUN_PATH="$SD_HOME/tools/bin:$SD_HOME/runtime/node/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+[ "$OS" = Darwin ] && RUN_PATH="$RUN_PATH:/opt/homebrew/bin:$HOME_DIR/.local/bin"
+EXEC="$SD_HOME/runtime/node/bin/node $SD_HOME/app/current/node_modules/tsx/dist/cli.mjs $SD_HOME/app/current/server/index.ts"
+
+up() { curl -fsS -m 2 "http://127.0.0.1:$PORT/api/auth/status" >/dev/null 2>&1; }
+SERVICE=none
+if [ -n "$NO_SERVICE" ]; then
+  note "SELFDRIVE_NO_SERVICE: servis kurulmadı; başlatmak için: selfdrive start"
+elif [ "$OS" = Darwin ]; then
+  SERVICE=launchd
+  PLIST="$HOME_DIR/Library/LaunchAgents/dev.selfdrive.daemon.plist"
+  launchctl bootout "gui/$(id -u)/dev.selfdrive.daemon" 2>/dev/null || true
+  if up; then die "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver."; fi
+  mkdir -p "$(dirname "$PLIST")"
+  cat >"$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.selfdrive.daemon</string>
+  <key>ProgramArguments</key><array>
+    <string>$SD_HOME/runtime/node/bin/node</string>
+    <string>$SD_HOME/app/current/node_modules/tsx/dist/cli.mjs</string>
+    <string>$SD_HOME/app/current/server/index.ts</string>
+  </array>
+  <key>WorkingDirectory</key><string>$SD_HOME/app/current</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>NODE_ENV</key><string>production</string>
+    <key>SELFDRIVE_HOME</key><string>$SD_HOME</string>
+    <key>SELFDRIVE_PORT</key><string>$PORT</string>
+    <key>PATH</key><string>$RUN_PATH</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$SD_HOME/daemon.log</string>
+  <key>StandardErrorPath</key><string>$SD_HOME/daemon.log</string>
+</dict></plist>
+EOF
+  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+elif command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  UNIT="[Unit]
+Description=SelfDrive
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$SD_HOME/app/current
+Environment=NODE_ENV=production
+Environment=SELFDRIVE_HOME=$SD_HOME
+Environment=SELFDRIVE_PORT=$PORT
+Environment=HOME=$HOME_DIR
+Environment=PATH=$RUN_PATH
+ExecStart=$EXEC
+Restart=always
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=60
+StandardOutput=append:$SD_HOME/daemon.log
+StandardError=append:$SD_HOME/daemon.log
+"
+  if [ "$(id -u)" = 0 ]; then
+    SERVICE=systemd-system
+    systemctl stop selfdrive 2>/dev/null || true
+    if up; then die "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). Önce onu durdur ya da SELFDRIVE_PORT ver."; fi
+    printf '%s\nUser=selfdrive\nGroup=selfdrive\n\n[Install]\nWantedBy=multi-user.target\n' "$UNIT" >/etc/systemd/system/selfdrive.service
+    systemctl daemon-reload
+    systemctl enable --now selfdrive >/dev/null 2>&1
+  else
+    SERVICE=systemd-user
+    systemctl --user stop selfdrive 2>/dev/null || true
+    if up; then die "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver."; fi
+    mkdir -p "$HOME_DIR/.config/systemd/user"
+    printf '%s\n[Install]\nWantedBy=default.target\n' "$UNIT" >"$HOME_DIR/.config/systemd/user/selfdrive.service"
+    systemctl --user daemon-reload
+    systemctl --user enable --now selfdrive >/dev/null 2>&1
+    loginctl enable-linger "$RUN_USER" 2>/dev/null || note "Oturum kapanınca da çalışması için bir kez: sudo loginctl enable-linger $RUN_USER"
+  fi
+else
+  SERVICE=none
+  note "systemd yok: SelfDrive arka planda başlatılıyor (yeniden başlatmada kendiliğinden kalkmaz)"
+  if up; then die "127.0.0.1:$PORT kullanımda"; fi
+  AS "cd '$SD_HOME/app/current' && NODE_ENV=production SELFDRIVE_HOME='$SD_HOME' SELFDRIVE_PORT='$PORT' PATH='$RUN_PATH' nohup $EXEC >>'$SD_HOME/daemon.log' 2>&1 &"
+fi
+echo "SERVICE=$SERVICE" >>"$SD_HOME/install.env"
+if [ "$(id -u)" = 0 ]; then chown selfdrive: "$SD_HOME/install.env"; fi
+
+# ---------- wait, then pair ----------
+PAIRED=""
+if [ -z "$NO_SERVICE" ]; then
+  say "SelfDrive başlatılıyor"
+  i=0
+  until up; do
+    i=$((i + 1))
+    [ $i -gt 60 ] && die "SelfDrive 60 saniyede açılmadı; günlük: $SD_HOME/daemon.log"
+    sleep 1
+  done
+  # the previous version is kept for `selfdrive rollback`; older ones are removed
+  for d in "$SD_HOME"/app/*; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    [ "$d" = "$APP" ] || [ "$d" = "$PREV" ] || rm -rf "$d"
+  done
+  if [ -n "$PAIR_URL" ] && [ -n "$PAIR_CODE" ]; then
+    say "Kurulumun geldiği makineyle eşleniyor"
+    i=0
+    while [ ! -s "$SD_HOME/local-token" ] && [ $i -lt 20 ]; do i=$((i + 1)); sleep 1; done
+    TOKEN="$(cat "$SD_HOME/local-token")"
+    BODY="{\"url\":\"$PAIR_URL\",\"code\":\"$PAIR_CODE\"${NAME:+,\"name\":\"$NAME\"}}"
+    if OUT="$(curl -fsS -m 30 -X POST "http://127.0.0.1:$PORT/api/local/mesh/setup" -H "x-selfdrive-local: $TOKEN" -H 'content-type: application/json' -d "$BODY" 2>&1)"; then
+      PAIRED="$(printf '%s' "$OUT" | sed -n 's/.*"paired":"\([^"]*\)".*/\1/p')"
+    else
+      note "Eşleme olmadı: $OUT"
+      note "Makineler penceresinden elle eşleyebilirsin."
+    fi
+  fi
+fi
+
+printf '\n%s✓ SelfDrive %s kuruldu%s\n' "$B" "$VERSION" "$R"
+[ -n "$PAIRED" ] && note "Eşlendi: $PAIRED — bu makineyi oradaki makine seçiciden yönetebilirsin."
+note "Veriler: $SD_HOME   Servis: $SERVICE   Kullanıcı: $RUN_USER"
+note "Komut: ${LINK:-$SD_HOME/bin/selfdrive} status | logs | restart | stop | update | rollback | uninstall"
+note "Bu makinede arayüz: http://127.0.0.1:$PORT (ilk girişte parola belirlenir; yalnızca bu makineden)"

@@ -6,6 +6,7 @@ import * as auth from './auth.ts';
 import { caffeinated } from './caffeinate.ts';
 import { DATA_DIR, ROOT } from './config.ts';
 import * as db from './db.ts';
+import * as mesh from './mesh.ts';
 import { metrics } from './sysmetrics.ts';
 import { usageView } from './usage.ts';
 import { safeRestart, updateState } from './safeRestart.ts';
@@ -64,6 +65,18 @@ const STATE_TR: Record<string, string> = { stopped: 'kapalı', starting: 'açıl
 export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () => void) {
   const r = express.Router();
   r.use(gate);
+  // The installer (scripts/install.sh), on this machine: turn the mesh on and pair with the machine it came from.
+  r.post('/mesh/setup', async (req, res) => {
+    try {
+      const { name, url, code } = (req.body ?? {}) as { name?: string; url?: string; code?: string };
+      mesh.saveNode({ enabled: true, ...(name ? { name: String(name) } : {}) });
+      await mesh.syncListener();
+      const out = url && code ? await mesh.pairWith(String(url), String(code), 'tailscale') : null;
+      res.json({ ok: true, paired: out?.peer.name ?? null, oneWay: out?.oneWay ?? null });
+    } catch (e: any) {
+      res.status(400).json({ error: e.message });
+    }
+  });
   r.get('/summary', (_req, res) => {
     const projects = db.projects.list().map((p) => {
       const rt = runtime(p.id);

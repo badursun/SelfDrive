@@ -747,6 +747,15 @@ api.put(
   }),
 );
 api.post('/mesh/code', wrap((req) => (ownerOnly(req), mesh.newCode())));
+api.post('/mesh/invite', wrap((req) => (ownerOnly(req), mesh.createInvite())));
+api.get(
+  '/mesh/release',
+  wrap((req) => {
+    ownerOnly(req);
+    const r = mesh.latestRelease();
+    return r ? { version: r.manifest.version, commit: r.manifest.commit, builtAt: r.manifest.builtAt, targets: Object.keys(r.manifest.bundles) } : null;
+  }),
+);
 api.delete('/mesh/code', wrap((req) => (ownerOnly(req), mesh.cancelCode())));
 api.post('/mesh/discover', wrap((req) => (ownerOnly(req), mesh.discover())));
 api.post(

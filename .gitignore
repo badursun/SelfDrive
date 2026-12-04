@@ -8,3 +8,6 @@ menubar/build/
 .claude/settings.local.json
 *.pem
 *.key
+
+# release bundles built by scripts/release.mjs
+release/

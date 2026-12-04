@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest, type IncomingMessage, type RequestListener, type Server, type ServerResponse } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { hostname } from 'node:os';
@@ -264,10 +264,10 @@ const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 let code: { value: string; expires: number; tries: number } | null = null;
 const activeCode = () => (code && code.expires > Date.now() && code.tries < 5 ? code : null);
 
-export function newCode() {
+export function newCode(ttlMs = 10 * 60_000) {
   const pick = () => Array.from(randomBytes(6), (b) => ALPHABET[b % ALPHABET.length]).join('');
   const v = pick();
-  code = { value: `${v.slice(0, 3)}-${v.slice(3)}`, expires: Date.now() + 10 * 60_000, tries: 0 };
+  code = { value: `${v.slice(0, 3)}-${v.slice(3)}`, expires: Date.now() + ttlMs, tries: 0 };
   return { code: code.value, expires: code.expires };
 }
 export const cancelCode = () => void (code = null);
@@ -350,6 +350,63 @@ export async function unpair(id: string, tell = true) {
 
 export const view = (p: Peer) => ({ id: p.id, name: p.name, url: p.url, via: p.via, addedAt: p.addedAt, version: peerStatus(p.id).version ?? p.version, canReach: !!(p.url && p.token), ...peerStatus(p.id) });
 
+// ---------------- installing SelfDrive on a new machine from this one ----------------
+
+/**
+ * Release bundles (scripts/release.mjs) this machine can hand out: <repo>/release/<version>-<commit>/ on the
+ * machine where SelfDrive is developed, <data>/releases/… on an installed machine (the installer keeps its bundle).
+ */
+export interface Manifest {
+  name: 'selfdrive';
+  version: string;
+  commit: string;
+  builtAt: number;
+  node: { version: string; files: Record<string, { file: string; url: string; sha256: string }> };
+  bundles: Record<string, { file: string; sha256: string; size: number }>;
+}
+const RELEASE_DIRS = () => [join(ROOT, 'release'), join(DATA_DIR, 'releases')];
+export function latestRelease(): { dir: string; manifest: Manifest } | null {
+  let best: { dir: string; manifest: Manifest } | null = null;
+  for (const base of RELEASE_DIRS()) {
+    if (!existsSync(base)) continue;
+    for (const name of readdirSync(base)) {
+      const f = join(base, name, 'manifest.json');
+      if (!existsSync(f)) continue;
+      try {
+        const m = JSON.parse(readFileSync(f, 'utf8')) as Manifest;
+        if (m.name === 'selfdrive' && (!best || m.builtAt > best.manifest.builtAt)) best = { dir: join(base, name), manifest: m };
+      } catch {}
+    }
+  }
+  return best;
+}
+
+/** One-time install invitations: a token for downloading, and a pairing code the new machine uses at the end. */
+const invites = new Map<string, { expires: number; code: string; url: string }>();
+const INVITE_MS = 30 * 60_000;
+export function createInvite() {
+  const n = node();
+  if (!n.enabled) throw new Error('Önce "Makineler arası bağlantı"yı aç');
+  const rel = latestRelease();
+  if (!rel) throw new Error('Bu makinede hazır sürüm paketi yok (pnpm release)');
+  const base = listening ? `http://${listening}:${PORT}` : n.publicUrl;
+  if (!base) throw new Error('Bu makineye başka makineden ulaşılamıyor: Tailscale\'i aç ya da bir internet adresi gir');
+  for (const [k, v] of invites) if (v.expires < Date.now()) invites.delete(k);
+  const token = randomBytes(18).toString('base64url');
+  const { code: c } = newCode(INVITE_MS);
+  invites.set(token, { expires: Date.now() + INVITE_MS, code: c, url: base });
+  return {
+    command: `curl -fsSL ${base}/mesh/install/${token} | sh`,
+    expires: Date.now() + INVITE_MS,
+    version: rel.manifest.version,
+    targets: Object.keys(rel.manifest.bundles),
+  };
+}
+const invite = (token: string) => {
+  const v = invites.get(token);
+  return v && v.expires > Date.now() ? v : null;
+};
+
 // ---------------- the public side: /mesh/* ----------------
 
 /** Routes other machines call. `api` is the app's own API router, reused as-is for an authenticated peer. */
@@ -375,6 +432,26 @@ export function meshRouter(api: express.Router) {
     res.json({ ok: true });
   });
   r.use('/api', gate, api);
+
+  // New machine: the installer script, then the manifest and bundle it names (token-gated, 30 minutes).
+  r.get('/install/:token', (req, res) => {
+    const inv = node().enabled ? invite(req.params.token) : null;
+    const rel = latestRelease();
+    if (!inv || !rel) return res.status(404).type('text/plain').send('echo "SelfDrive: bu kurulum bağlantısı geçersiz ya da süresi dolmuş." >&2; exit 1\n');
+    const script = readFileSync(join(rel.dir, 'install.sh'), 'utf8')
+      .replace('__SELFDRIVE_FROM__', `${inv.url}/mesh/release/${req.params.token}`)
+      .replace('__SELFDRIVE_PAIR_URL__', inv.url)
+      .replace('__SELFDRIVE_PAIR_CODE__', inv.code);
+    res.type('text/plain').send(script);
+  });
+  r.get('/release/:token/:file', (req, res) => {
+    const rel = node().enabled && invite(req.params.token) ? latestRelease() : null;
+    if (!rel) return res.status(404).json({ error: 'geçersiz ya da süresi dolmuş bağlantı' });
+    const f = req.params.file;
+    const ok = f === 'manifest.json' || f === 'manifest.env' || Object.values(rel.manifest.bundles).some((b) => b.file === f);
+    if (!ok) return res.status(404).json({ error: 'yok' });
+    res.sendFile(join(rel.dir, f));
+  });
   return r;
 }
 

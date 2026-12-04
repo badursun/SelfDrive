@@ -1,0 +1,61 @@
+#!/bin/sh
+# `selfdrive` — manage an installed SelfDrive (written by scripts/install.sh into ~/.selfdrive/bin).
+set -eu
+# the installer writes its data folder here when it copies this file
+ENV_FILE="${SELFDRIVE_HOME:-__SD_HOME__}/install.env"
+[ -f "$ENV_FILE" ] || { echo "selfdrive: kurulum bilgisi yok ($ENV_FILE)" >&2; exit 1; }
+get() { grep "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
+SD_HOME="$(get SD_HOME)"
+PORT="$(get PORT)"
+SERVICE="$(get SERVICE)"
+RUN_USER="$(get RUN_USER)"
+
+sysd() { if [ "$SERVICE" = systemd-system ]; then systemctl "$@" selfdrive; else systemctl --user "$@" selfdrive; fi; }
+asroot() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+case "${1:-status}" in
+  status)
+    echo "SelfDrive $(cat "$SD_HOME/app/current/RELEASE" 2>/dev/null || echo '?')  ·  servis: $SERVICE  ·  kullanıcı: $RUN_USER  ·  veriler: $SD_HOME"
+    if curl -fsS -m 2 "http://127.0.0.1:$PORT/api/auth/status" >/dev/null 2>&1; then echo "çalışıyor: http://127.0.0.1:$PORT"; else echo "çalışmıyor"; fi
+    ;;
+  start | stop | restart)
+    case "$SERVICE" in
+      launchd)
+        P="$HOME/Library/LaunchAgents/dev.selfdrive.daemon.plist"
+        [ "$1" != start ] && launchctl bootout "gui/$(id -u)/dev.selfdrive.daemon" 2>/dev/null || true
+        [ "$1" != stop ] && launchctl bootstrap "gui/$(id -u)" "$P"
+        ;;
+      systemd-system) asroot systemctl "$1" selfdrive ;;
+      systemd-user) systemctl --user "$1" selfdrive ;;
+      *) echo "servis yok; elle: cd $SD_HOME/app/current && NODE_ENV=production SELFDRIVE_HOME=$SD_HOME $SD_HOME/runtime/node/bin/node node_modules/tsx/dist/cli.mjs server/index.ts" ;;
+    esac
+    ;;
+  logs) tail -n "${2:-100}" -f "$SD_HOME/daemon.log" ;;
+  version) cat "$SD_HOME/app/current/RELEASE" ;;
+  rollback)
+    CUR="$(readlink "$SD_HOME/app/current")"
+    OTHER="$(for d in "$SD_HOME"/app/*; do [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$CUR" ] && echo "$d"; done | tail -n 1)"
+    [ -n "$OTHER" ] || { echo "geri dönülecek önceki sürüm yok"; exit 1; }
+    ln -sfn "$OTHER" "$SD_HOME/app/current"
+    echo "önceki sürüme dönüldü: $(basename "$OTHER")"
+    "$0" restart
+    ;;
+  update)
+    echo "Güncellemek için: kaynak makinede Makineler → Yeni makineye kur komutunu bu makinede yeniden çalıştır."
+    echo "(Veriler, eşleşmeler ve kurulu ajan araçları korunur.)"
+    ;;
+  uninstall)
+    printf 'SelfDrive bu makineden kaldırılsın mı? Veriler (%s) silinmez. [e/H] ' "$SD_HOME"
+    read -r a
+    [ "$a" = e ] || [ "$a" = E ] || exit 0
+    case "$SERVICE" in
+      launchd) launchctl bootout "gui/$(id -u)/dev.selfdrive.daemon" 2>/dev/null || true; rm -f "$HOME/Library/LaunchAgents/dev.selfdrive.daemon.plist" ;;
+      systemd-system) asroot systemctl disable --now selfdrive || true; asroot rm -f /etc/systemd/system/selfdrive.service; asroot systemctl daemon-reload ;;
+      systemd-user) systemctl --user disable --now selfdrive || true; rm -f "$HOME/.config/systemd/user/selfdrive.service"; systemctl --user daemon-reload ;;
+    esac
+    rm -rf "$SD_HOME/app" "$SD_HOME/runtime"
+    for l in /usr/local/bin/selfdrive "$HOME/.local/bin/selfdrive"; do [ -L "$l" ] && rm -f "$l" 2>/dev/null || true; done
+    echo "Kaldırıldı. Verileri de silmek için: rm -rf $SD_HOME"
+    ;;
+  *) echo "kullanım: selfdrive status | start | stop | restart | logs [n] | version | rollback | update | uninstall" ;;
+esac
