@@ -160,6 +160,10 @@ function reduce(msg: ServerMessage) {
     case 'usage':
       set((s) => ({ ...s, usage: msg.usage }));
       break;
+    case 'tools':
+      // an agent CLI was installed or removed on this machine: refresh what the agent pickers offer
+      if (msg.state !== 'running') void loadAdapters().catch(() => {});
+      break;
     case 'update':
       set((s) => ({ ...s, update: msg.state }));
       break;

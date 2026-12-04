@@ -26,7 +26,8 @@ import * as db from './db.ts';
 import * as mesh from './mesh.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
 import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime } from './orchestrator.ts';
-import { adapterInfo, getAdapter } from './adapters/registry.ts';
+import { adapterInfo, getAdapter, resolveBin } from './adapters/registry.ts';
+import * as tools from './tools.ts';
 import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
@@ -177,6 +178,69 @@ function defaultSettings(): ProjectSettings {
 }
 
 api.get('/adapters', wrap(() => adapterInfo()));
+
+// Agent CLIs on this machine: what is supported, installed, and installing/removing one (server/tools.ts).
+api.get(
+  '/tools',
+  wrap(async () => {
+    const info = await adapterInfo();
+    return info
+      .filter((a) => !a.custom)
+      .map((a) => {
+        const spec = tools.TOOL_SPECS.find((t) => t.id === a.id);
+        const bin = resolveBin(getAdapter(a.id)!.command);
+        return {
+          id: a.id,
+          name: a.name,
+          installed: a.installed,
+          version: a.version,
+          bin,
+          managed: tools.isManaged(bin),
+          installable: !!spec,
+          pkg: spec?.pkg ?? null,
+          canLogin: !!spec,
+          home: spec?.home ?? null,
+          job: tools.toolJob(a.id),
+          term: tools.loginTerm(a.id) ? { running: tools.loginTerm(a.id)!.running } : null,
+        };
+      });
+  }),
+);
+// Sign-in state is slower (each CLI is asked), so it is a separate call.
+api.get(
+  '/tools/login-state',
+  wrap(async () => {
+    const out: Record<string, { loggedIn: boolean | null; detail: string }> = {};
+    await Promise.all(
+      tools.TOOL_SPECS.map(async (t) => {
+        out[t.id] = await tools.loginState(t.id, resolveBin(getAdapter(t.id)?.command ?? t.id));
+      }),
+    );
+    return out;
+  }),
+);
+api.get('/tools/:id/login', wrap((req) => tools.loginTerm(String(req.params.id))));
+api.post(
+  '/tools/:id/login',
+  wrap((req) => {
+    const id = String(req.params.id);
+    const { cols, rows } = (req.body ?? {}) as { cols?: number; rows?: number };
+    return tools.startLogin(id, resolveBin(getAdapter(id)?.command ?? ''), Number(cols) || 100, Number(rows) || 28);
+  }),
+);
+api.delete('/tools/:id/login', wrap((req) => tools.stopLogin(String(req.params.id))));
+api.post(
+  '/tools/:id/:action',
+  wrap((req) => {
+    const action = req.params.action === 'uninstall' ? 'uninstall' : req.params.action === 'install' ? 'install' : null;
+    if (!action) throw new Error('bilinmeyen işlem');
+    const id = String(req.params.id);
+    if (action === 'uninstall' && !tools.isManaged(resolveBin(getAdapter(id)?.command ?? '')))
+      throw new Error('Yalnızca SelfDrive\'ın kurduğu araçlar buradan kaldırılabilir');
+    const job = tools.runTool(id, action, () => bus.send({ type: 'tools', id, state: tools.toolJob(id)!.state }));
+    return { job };
+  }),
+);
 
 api.get(
   '/dirs',
@@ -744,6 +808,8 @@ wss.on('connection', (ws) => {
     } catch {
       return;
     }
+    if (msg.type === 'tool-term-input') return tools.loginInput(String(msg.id), String(msg.data));
+    if (msg.type === 'tool-term-resize') return tools.loginResize(String(msg.id), Number(msg.cols), Number(msg.rows));
     try {
       const rt = runtime(msg.projectId);
       const agent = rt.agents[msg.role];

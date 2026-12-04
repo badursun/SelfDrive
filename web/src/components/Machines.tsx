@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, KeyRound, Monitor, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, KeyRound, Monitor, Plus, RefreshCw, Search, Trash2, Wrench } from 'lucide-react';
+import { ToolsModal } from './Tools.tsx';
 import { api, machine, onConnection, switchMachine } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
@@ -52,6 +53,7 @@ function useMesh() {
 export function MachineSwitcher() {
   const [s, load] = useMesh();
   const [open, setOpen] = useState(false);
+  const [tools, setTools] = useState(false);
   const remote = machine ? s?.peers.find((p) => p.id === machine) : null;
   // The live connection to the shown machine came back or dropped: ask the daemon to re-check now.
   useEffect(
@@ -101,6 +103,9 @@ export function MachineSwitcher() {
             ))}
             {!s?.peers.length && <div className="menu-note">Henüz eşli makine yok. Başka bilgisayarlardaki SelfDrive'ları buradan tek ekrandan yönetebilirsin.</div>}
             <DropdownMenu.Separator className="menu-sep" />
+            <DropdownMenu.Item className="menu-item" onSelect={() => setTools(true)}>
+              <Wrench /> {remote ? `${remote.name}: ajan araçları…` : 'Bu makinenin ajan araçları…'}
+            </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={() => setOpen(true)}>
               <Plus /> Makine ekle ve yönet…
             </DropdownMenu.Item>
@@ -114,6 +119,7 @@ export function MachineSwitcher() {
         </div>
       )}
       {open && <MachinesModal onClose={() => (setOpen(false), void load())} />}
+      {tools && <ToolsModal machineName={label} onClose={() => setTools(false)} />}
     </>
   );
 }

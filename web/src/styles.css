@@ -7043,3 +7043,113 @@ html[data-theme='light'] .wd-hero-img {
   font-size: 12px;
   padding: 2px 10px !important;
 }
+/* ---------- agent tools (per machine) ---------- */
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tools-intro {
+  margin: 0;
+  line-height: 1.5;
+}
+.tool-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--sunken);
+}
+.tool-row.ok {
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--line2));
+}
+.tool-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.tool-head svg {
+  width: 16px;
+  height: 16px;
+}
+.tool-head .ok-ic {
+  color: var(--ok);
+}
+.chip.off {
+  opacity: 0.75;
+}
+.mono-line {
+  font-family: var(--mono, monospace);
+  overflow-wrap: anywhere;
+}
+.tool-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.tool-actions a svg {
+  width: 14px;
+  height: 14px;
+}
+.tool-job .link {
+  padding: 0 !important;
+  border: none !important;
+  background: none !important;
+  color: var(--accent2);
+  cursor: pointer;
+}
+.tool-job.s-error .link {
+  color: var(--bad);
+}
+.tool-job.s-ok .link {
+  color: var(--ok);
+}
+.tool-log {
+  margin: 6px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  background: #111;
+  color: #ccc;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 860px) {
+  .tool-row {
+    flex-direction: column;
+  }
+}
+
+.login-term {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.login-term p {
+  margin: 0;
+  line-height: 1.5;
+}
+.login-term-box {
+  height: min(420px, 55vh);
+  background: #141414;
+  border-radius: 6px;
+  padding: 6px;
+  overflow: hidden;
+}
+.tool-login {
+  line-height: 1.4;
+}

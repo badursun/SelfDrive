@@ -444,6 +444,9 @@ export interface AgentBrief {
 
 /** Server -> browser WebSocket messages. */
 export type ServerMessage =
+  | { type: 'tools'; id: string; state: 'running' | 'ok' | 'error' }
+  | { type: 'tool-term'; id: string; data: string }
+  | { type: 'tool-term-exit'; id: string; code: number }
   | { type: 'projects'; projects: Project[] }
   | { type: 'agent'; projectId: string; status: AgentStatus }
   | { type: 'pty'; projectId: string; role: Role; data: string }
@@ -471,4 +474,6 @@ export type ServerMessage =
 export type ClientMessage =
   | { type: 'pty-input'; projectId: string; role: Role; data: string }
   | { type: 'pty-resize'; projectId: string; role: Role; cols: number; rows: number }
-  | { type: 'pty-attach'; projectId: string; role: Role };
+  | { type: 'pty-attach'; projectId: string; role: Role }
+  | { type: 'tool-term-input'; id: string; data: string }
+  | { type: 'tool-term-resize'; id: string; cols: number; rows: number };

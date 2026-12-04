@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { ADAPTERS_FILE, HOOK_DIR } from '../config.ts';
+import { TOOLS_BIN } from '../tools.ts';
 import { AcpAgent } from '../agents/acp.ts';
 import type { AgentHost, AgentRuntime } from '../agents/base.ts';
 import { ClaudeStreamAgent } from '../agents/claudeStream.ts';
@@ -36,7 +37,8 @@ export interface AdapterDef {
 
 // ---------- binary lookup ----------
 
-const EXTRA_PATHS = [join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.bun/bin'), join(homedir(), '.opencode/bin')];
+// SelfDrive's own tools folder first among the extras (server/tools.ts installs agent CLIs there).
+const EXTRA_PATHS = [TOOLS_BIN, join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.bun/bin'), join(homedir(), '.opencode/bin')];
 
 export function resolveBin(command: string): string | null {
   if (command.includes('/')) return existsSync(command) ? command : null;
