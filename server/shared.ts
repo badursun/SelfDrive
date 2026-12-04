@@ -31,7 +31,8 @@ export function normalizeRemote(url: string | null): string | null {
   const scp = u.match(/^[^@/]+@([^:/]+):(.+)$/); // git@host:path
   if (scp) u = `${scp[1]}/${scp[2]}`;
   else u = u.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '');
-  return u.toLowerCase();
+  // SelfDrive's per-repository ssh alias (gitClone.ts) is github.com
+  return u.toLowerCase().replace(/^sd-github-[^/]+\//, 'github.com/');
 }
 
 export async function gitIdentity(path: string): Promise<GitIdentity> {

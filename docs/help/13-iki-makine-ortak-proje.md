@@ -30,20 +30,27 @@ Makine seçiciden sunucuya geç (ekran ona döner) → makine seçici → **<sun
 Giriş bitince araçlar penceresinde **Giriş yapılmış** yazar. Yapılmamış bir araç **Bana düşenler**'de (sol alttaki zil)
 **Giriş yap** düğmesiyle görünür.
 
-## 3. Sunucuya depo erişimi ver
+## 3. Depoyu sunucuda proje olarak aç (erişim kendiliğinden)
 
-Sunucudaki ajanlar dallarını GitHub'a gönderebilmeli. Ekran sunucudayken **Yeni proje** → **Git adresinden**:
+Ekran sunucudayken **Yeni proje** → **Git adresinden** → deponun adresini yapıştır (`git@github.com:kullanici/depo.git`
+ya da `https://github.com/kullanici/depo`) → **Klonla ve ekle**.
 
-1. **Bu makinenin SSH anahtarı** bölümünde anahtar yoksa **Anahtar oluştur**, sonra **Kopyala**.
-2. GitHub'da depo → **Settings → Deploy keys → Add deploy key**: anahtarı yapıştır, **Allow write access**'i işaretle.
+Mac'inde GitHub CLI girişliyse (`gh auth status`; değilse bir kez `gh auth login`) pencerede **Erişim: otomatik** yazar ve
+SelfDrive şunları kendisi yapar:
 
-## 4. Depoyu sunucuda proje olarak aç
+1. Sunucu bu depo için kendine ayrı bir SSH anahtarı üretir (yalnızca bu depoya erişir).
+2. Mac, senin GitHub girişinle bu anahtarı depoya **yazma izinli deploy key** olarak ekler ("SelfDrive · <sunucu>").
+3. Sunucu depoyu kendi proje klasörüne (`/var/lib/selfdrive/selfdrive-projects/<depo>`) klonlar; ajanlar dallarını buradan
+   gönderebilir.
 
-Aynı pencerede (ekran sunucudayken) **Git adresi**'ne deponun SSH adresini yaz (`git@github.com:kullanici/depo.git`) →
-**Klonla ve ekle**. Depo sunucunun proje klasörüne klonlanır (`/var/lib/selfdrive/selfdrive-projects/<depo>`).
-Projelendirme sihirbazı işaretliyse kapat: proje zaten Mac'te planlı.
+GitHub'a girmen, anahtar kopyalaman gerekmez. Projelendirme sihirbazı işaretliyse kapat: proje zaten Mac'te planlı.
 
-## 5. İki projeyi bağla
+- Depoda yönetici iznin olmalı (deploy key eklemek için).
+- gh oturumunu kapatırsan (ya da gh'nin yetkisini kaldırırsan) gh'nin eklediği deploy key'ler GitHub'dan da silinir.
+- **GitHub dışı depolar / gh yoksa:** aynı penceredeki **Bu makinenin SSH anahtarı** bölümünden anahtarı kopyala ve depoya
+  kendin ekle (GitHub: Settings → Deploy keys → Add, "Allow write access"), sonra klonla.
+
+## 4. İki projeyi bağla
 
 Makine seçiciden **Mac'e dön** → Mac'teki projeyi aç → **⋯** → **Ortak proje…**
 
@@ -53,7 +60,7 @@ Makine seçiciden **Mac'e dön** → Mac'teki projeyi aç → **⋯** → **Orta
 İki tarafın araç çubuğunda rozet çıkar. Sunucudaki ajanlar artık yalnızca `sd/<sunucu>/…` dallarında çalışır; main'e
 push etmeleri bir git kancasıyla engellenir.
 
-## 6. Günlük akış
+## 5. Günlük akış
 
 - **İş vermek:** Sunucuda çalışacak işi, ekranı sunucuya çevirip oradaki yöneticiye yaz (ya da oradaki kanbana ekle).
   Sunucunun yazılımcısı görev başına bir `sd/<sunucu>/<konu>` dalı açar, commit'ler ve dalı gönderir.
@@ -73,7 +80,8 @@ projenin **⋯** menüsü → **Bu projede terminal**.
 ## Sorun olursa
 
 - **Sunucu listede yok / ulaşılamıyor:** iki makinede Tailscale açık mı, sunucuda `selfdrive status`.
-- **Klonlama "Depoya erişilemedi":** deploy key eklenmedi, ya da https adresi kullanıldı (SSH adresini kullan).
+- **Klonlama "Depoya erişilemedi":** otomatik erişim çalışmadıysa (gh girişi yok, depoda yönetici değilsin) anahtarı elle ekle.
+- **"deploy key eklemeye iznin yok":** depo başkasınınsa sahibinden yönetici izni ya da anahtarı eklemesini iste.
 - **"Diğer makinelerde aynı depo" boş:** sunucuda depo proje olarak açılmamış, ya da iki taraf farklı depoya bakıyor.
 - **Sunucunun yazılımcısı main'e push edemiyor:** beklenen davranış; dalını göndermesi yeterli.
 - **Giriş yaptım ama araç hâlâ "giriş yapılmamış":** araçlar penceresini kapatıp aç (durum yeniden okunur).

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as mesh from './mesh.ts';
@@ -60,5 +60,73 @@ export async function clone(url: string, dest: string) {
       );
     if (/Host key verification failed/i.test(msg)) throw new Error('Sunucunun anahtarı daha önce görülenden farklı (known_hosts); güvenlik için klonlanmadı.');
     throw new Error(`git clone olmadı: ${msg.trim().split('\n').slice(-2).join(' ')}`);
+  }
+}
+
+// ---------------- access granted by the main machine (GitHub, through its gh login) ----------------
+
+/** owner/repo of a GitHub URL (ssh, scp-like or https), else null. */
+export function githubRepo(url: string): { owner: string; repo: string } | null {
+  const m = url.trim().match(/^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+const keyName = (o: string, r: string) => `sd_github_${o}_${r}`.replace(/[^\w.-]/g, '_').toLowerCase();
+const hostAlias = (o: string, r: string) => `sd-github-${o}-${r}`.replace(/[^\w.-]/g, '-').toLowerCase();
+
+/**
+ * This machine (the one that will clone): its own key for this one repository (GitHub allows a deploy key on one
+ * repository only) and an ssh host alias that uses it. Returns what the granting machine needs.
+ */
+export async function repoKey(url: string) {
+  const gh = githubRepo(url);
+  if (!gh) throw new Error('Otomatik erişim yalnızca GitHub depolarında');
+  mkdirSync(SSH, { recursive: true, mode: 0o700 });
+  const key = join(SSH, keyName(gh.owner, gh.repo));
+  if (!existsSync(`${key}.pub`))
+    await run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', `selfdrive@${mesh.node().name.replace(/[^\w.-]+/g, '-')}:${gh.owner}/${gh.repo}`, '-f', key], { timeout: 20_000 });
+  const alias = hostAlias(gh.owner, gh.repo);
+  const cfg = join(SSH, 'config');
+  const cur = existsSync(cfg) ? readFileSync(cfg, 'utf8') : '';
+  if (!cur.includes(`Host ${alias}\n`))
+    appendFileSync(
+      cfg,
+      `${cur && !cur.endsWith('\n') ? '\n' : ''}\n# selfdrive: ${gh.owner}/${gh.repo}\nHost ${alias}\n  HostName github.com\n  User git\n  IdentityFile ${key}\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n`,
+      { mode: 0o600 },
+    );
+  return {
+    repo: `${gh.owner}/${gh.repo}`,
+    publicKey: readFileSync(`${key}.pub`, 'utf8').trim(),
+    cloneUrl: `git@${alias}:${gh.owner}/${gh.repo}.git`,
+    title: `SelfDrive · ${mesh.node().name}`,
+  };
+}
+
+/** The machine the user sits at: is its gh signed in to GitHub? */
+export async function ghStatus(): Promise<{ available: boolean; detail: string }> {
+  try {
+    const { stdout, stderr } = await run('gh', ['auth', 'status', '--hostname', 'github.com'], { timeout: 10_000 });
+    return { available: true, detail: `${stdout}${stderr}`.split('\n').find((l) => /Logged in/.test(l))?.trim() ?? '' };
+  } catch (e: any) {
+    return { available: false, detail: e.code === 'ENOENT' ? 'gh kurulu değil' : 'gh ile GitHub\'a giriş yapılmamış' };
+  }
+}
+
+/** Add a write deploy key to owner/repo with this machine's gh login; a key already there counts as done. */
+export async function grant(repo: string, publicKey: string, title: string) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('depo adı anlaşılamadı');
+  if (!/^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+/.test(publicKey)) throw new Error('geçersiz anahtar');
+  const tmp = join(tmpdir(), `sd-deploy-key-${process.pid}-${Date.now()}.pub`);
+  writeFileSync(tmp, `${publicKey}\n`);
+  try {
+    await run('gh', ['repo', 'deploy-key', 'add', tmp, '--allow-write', '--title', title.slice(0, 60), '-R', repo], { timeout: 30_000 });
+    return { added: true };
+  } catch (e: any) {
+    const msg = String(e.stderr || e.message);
+    if (/already in use|already exists/i.test(msg)) return { added: false };
+    if (/HTTP 404|Could not resolve/i.test(msg)) throw new Error(`${repo} bulunamadı ya da bu GitHub hesabının yönetici izni yok`);
+    if (/HTTP 403|admin/i.test(msg)) throw new Error(`${repo} için deploy key eklemeye iznin yok (depo yöneticisi olmalısın)`);
+    throw new Error(`gh: ${msg.trim().split('\n').slice(-1)[0]}`);
+  } finally {
+    rmSync(tmp, { force: true });
   }
 }

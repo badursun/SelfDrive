@@ -278,6 +278,18 @@ api.get(
 // ---- a project from a git URL (server/gitClone.ts) ----
 api.get('/git/ssh-key', wrap(() => gitClone.sshKey()));
 api.post('/git/ssh-key', wrap(() => gitClone.createSshKey()));
+// the machine that clones: a key and an ssh alias for one GitHub repository
+api.post('/git/repo-key', wrap((req) => gitClone.repoKey(String((req.body ?? {}).url ?? ''))));
+// the machine the user sits at: its gh login grants that key on GitHub (never for a paired machine's request)
+api.get('/git/gh', wrap((req) => (ownerOnly(req), gitClone.ghStatus())));
+api.post(
+  '/git/grant',
+  wrap((req) => {
+    ownerOnly(req);
+    const { repo, publicKey, title } = (req.body ?? {}) as { repo?: string; publicKey?: string; title?: string };
+    return gitClone.grant(String(repo ?? ''), String(publicKey ?? ''), String(title ?? 'SelfDrive'));
+  }),
+);
 api.post(
   '/projects/clone',
   wrap(async (req) => {

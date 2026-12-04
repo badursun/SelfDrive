@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api.ts';
+import { api, apiAt, machine } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { FolderExplorer } from './FolderExplorer.tsx';
 
@@ -127,20 +127,37 @@ function GitClone({
   const [err, setErr] = useState<string | null>(null);
   const [key, setKey] = useState<{ publicKey: string | null; user: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [gh, setGh] = useState<{ available: boolean; detail: string } | null>(null);
+  const [step, setStep] = useState<string | null>(null);
   useEffect(() => {
     void api<{ publicKey: string | null; user: string }>('GET', '/git/ssh-key').then(setKey).catch(() => {});
+    // the GitHub login of the machine you sit at, which can grant the machine on screen access
+    void apiAt<{ available: boolean; detail: string }>(null, 'GET', '/git/gh').then(setGh).catch(() => setGh({ available: false, detail: '' }));
   }, []);
+  const isGithub = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)[\w.-]+\/[\w.-]+/i.test(url.trim());
+  // another machine on screen + a GitHub repo + gh here: access is arranged without leaving this dialog
+  const auto = !!machine && isGithub && !!gh?.available;
   const guess = url.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop() ?? '';
   const clone = async () => {
     setBusy(true);
     setErr(null);
     try {
-      const p = await api<{ id: string }>('POST', '/projects/clone', { url: url.trim(), name: name.trim() || undefined });
+      let cloneUrl = url.trim();
+      if (auto) {
+        setStep('Anahtar hazırlanıyor (o makinede, yalnızca bu depo için)…');
+        const k = await api<{ repo: string; publicKey: string; cloneUrl: string; title: string }>('POST', '/git/repo-key', { url: cloneUrl });
+        setStep(`GitHub'a deploy key ekleniyor (bu makinedeki gh girişinle: ${k.repo}, yazma izinli)…`);
+        await apiAt(null, 'POST', '/git/grant', { repo: k.repo, publicKey: k.publicKey, title: k.title });
+        cloneUrl = k.cloneUrl;
+      }
+      setStep('Klonlanıyor…');
+      const p = await api<{ id: string }>('POST', '/projects/clone', { url: cloneUrl, name: name.trim() || guess || undefined });
       onCreated(p.id);
     } catch (e: any) {
       setErr(e.message);
     } finally {
       setBusy(false);
+      setStep(null);
     }
   };
   return (
@@ -158,6 +175,27 @@ function GitClone({
           <code>{projects}/{(name.trim() || guess).replace(/[^\w.-]+/g, '-')}</code> klasörüne klonlanır.
         </div>
       )}
+      {auto ? (
+        <section className="mesh-card np-key auto">
+          <h4>Erişim: otomatik</h4>
+          <div className="small muted">
+            Klonlarken o makine bu depo için kendine ayrı bir SSH anahtarı üretir; bu makinedeki GitHub girişin ({gh?.detail.replace(/^✓\s*/, '')}) onu depoya{' '}
+            <b>yazma izinli deploy key</b> olarak ekler. GitHub'da bir şey yapman gerekmez; anahtar yalnızca bu depoya erişir. (gh oturumunu kapatırsan gh'nin
+            eklediği anahtarlar da GitHub'dan silinir.)
+          </div>
+        </section>
+      ) : (
+        isGithub &&
+        machine &&
+        gh &&
+        !gh.available && (
+          <div className="small muted">
+            Otomatik erişim için bu makinede GitHub CLI girişi gerekir: bir terminalde <code>gh auth login</code>. Ya da aşağıdaki anahtarı elle ekle.
+          </div>
+        )
+      )}
+      <details className="np-manual" open={!auto && !!machine}>
+        <summary className="small muted">{auto ? 'Elle (GitHub dışı depolar ya da kendi yönetimin)' : 'Bu makinenin SSH anahtarı'}</summary>
       <section className="mesh-card np-key">
         <h4>Bu makinenin SSH anahtarı</h4>
         <div className="small muted">
@@ -177,6 +215,8 @@ function GitClone({
           </button>
         ) : null}
       </section>
+      </details>
+      {step && <div className="small muted">{step}</div>}
       <label className="check">
         <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} /> Projelendirme sihirbazıyla başla
       </label>

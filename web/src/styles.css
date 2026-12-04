@@ -8508,3 +8508,11 @@ html[data-theme='light'] .wd-hero-img {
     max-height: 120px;
   }
 }
+
+.np-key.auto {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line2));
+}
+.np-manual summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
