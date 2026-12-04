@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { Evidence, Task, TaskComment, TaskHistoryItem, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
+import type { Evidence, ProjectSettings, Task, TaskComment, TaskHistoryItem, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
+import { phaseOf, phaseStatus } from '../../../server/phases.ts';
 import { api } from '../api.ts';
 import { Markdown, Modal, timeOf } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
@@ -26,6 +27,7 @@ export function Kanban({
   verifying = [],
   active = null,
   working = false,
+  settings,
 }: {
   projectId: string;
   tasks: Task[];
@@ -34,6 +36,8 @@ export function Kanban({
   /** The task the developer is on (filled card); `working` while its turn runs. */
   active?: number | null;
   working?: boolean;
+  /** For the phase strip's WIP / phase-advance controls (omitted in places that only show the board). */
+  settings?: ProjectSettings;
 }) {
   // After a daemon restart the dispatch is not remembered: if the developer works and only one task is in progress, it is that one.
   const inProgress = tasks.filter((t) => t.status === 'in_progress');
@@ -51,11 +55,72 @@ export function Kanban({
   const [limit, setLimit] = useState<Record<string, number>>({});
 
   const move = (id: number, status: TaskStatus) => api('PATCH', `/projects/${projectId}/tasks/${id}`, { status });
+  // Sent back by verification (fail / evidence missing), per task.
+  const rework = new Map<number, number>();
+  for (const e of evidence)
+    if (e.taskId != null && e.kind === 'verdict' && ['fail', 'needs_evidence'].includes((e.data as Verdict)?.verdict)) rework.set(e.taskId, (rework.get(e.taskId) ?? 0) + 1);
+  const [phase, setPhase] = useState<string | null>(null);
+  const ph = phaseStatus(tasks);
+  const shown = phase ? tasks.filter((t) => phaseOf(t.title) === phase) : tasks;
+  const wip = settings?.wipLimit ?? 0;
+  const saveSettings = (patch: Partial<ProjectSettings>) =>
+    settings && api('PATCH', `/projects/${projectId}`, { settings: { ...settings, ...patch } });
 
   return (
+    <div className="kanban-wrap">
+      {(ph.phases.length > 0 || settings) && (
+        <div className="phase-strip">
+          {ph.phases.length > 0 && <span className="muted small">Fazlar</span>}
+          {ph.phases.map((p) => {
+            const complete = p.done === p.total;
+            const cur = ph.current?.phase === p.phase;
+            return (
+              <button
+                key={p.phase}
+                className={`phase-pill ${complete ? 'complete' : ''} ${cur ? 'current' : ''} ${phase === p.phase ? 'on' : ''}`}
+                onClick={() => setPhase(phase === p.phase ? null : p.phase)}
+                title={`${p.phase}: ${p.done}/${p.total} bitti · ${p.active} aktif · ${p.blocked} engelli · ${p.backlog} backlog'da${cur ? ' — şu anki faz' : ''}${ph.next?.phase === p.phase ? ' — sıradaki faz' : ''}\nTıkla: panoyu bu faza süz`}
+              >
+                <span>{p.phase}</span>
+                <span className="pp-bar">
+                  <span style={{ width: `${(p.done / Math.max(1, p.total)) * 100}%` }} />
+                </span>
+                {complete ? <span className="pp-num">✓</span> : <span className="pp-num">{Math.round((p.done / Math.max(1, p.total)) * 100)}%</span>}
+              </button>
+            );
+          })}
+          {phase && (
+            <button className="ghost small" onClick={() => setPhase(null)}>
+              süzmeyi kaldır
+            </button>
+          )}
+          <span className="spacer" />
+          {settings && (
+            <>
+              <label className="strip-ctl" title="Yazılımcının aynı anda yapabileceği görev sayısı; yönetici fazlasını gönderemez">
+                WIP
+                <select value={wip} onChange={(e) => saveSettings({ wipLimit: Number(e.target.value) })}>
+                  {[1, 2, 3, 0].map((n) => (
+                    <option key={n} value={n}>
+                      {n || 'sınırsız'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="strip-ctl" title="Mevcut fazda yapılacak iş kalmayınca sıradaki faza nasıl geçilsin">
+                Faz geçişi
+                <select value={settings.phaseAdvance} onChange={(e) => saveSettings({ phaseAdvance: e.target.value as 'ask' | 'auto' })}>
+                  <option value="ask">bana sor</option>
+                  <option value="auto">otomatik</option>
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+      )}
     <div className="kanban">
       {COLUMNS.map((col) => {
-        const list = tasks.filter((t) => t.status === col.id);
+        const list = shown.filter((t) => t.status === col.id);
         return (
           <div
             key={col.id}
@@ -73,7 +138,14 @@ export function Kanban({
           >
             <div className="col-head">
               <span className="col-dot" />
-              {col.label} <span className="muted">{list.length}</span>
+              {col.label}{' '}
+              {col.id === 'in_progress' && wip > 0 ? (
+                <span className={list.length > wip ? 'wip-over' : 'muted'} title={`WIP sınırı ${wip}`}>
+                  {list.length}/{wip}
+                </span>
+              ) : (
+                <span className="muted">{list.length}</span>
+              )}
               {col.id === 'todo' && (
                 <button className="ghost icon" onClick={() => setEditing('new')} title="Görev ekle">
                   <Plus />
@@ -119,6 +191,11 @@ export function Kanban({
                       </>
                     );
                   })()}
+                  {(rework.get(t.id) ?? 0) > 0 && (
+                    <span className={`rework ${(rework.get(t.id) ?? 0) >= 3 ? 'hot' : ''}`} title={`Doğrulamadan ${rework.get(t.id)} kez geri döndü`}>
+                      ↻{rework.get(t.id)}
+                    </span>
+                  )}
                   {t.comments > 0 && (
                     <span className="muted with-icon">
                       <MessageSquare /> {t.comments}
@@ -137,6 +214,7 @@ export function Kanban({
         );
       })}
       {editing && <TaskDialog projectId={projectId} task={editing === 'new' ? null : editing} evidence={evidence} onClose={() => setEditing(null)} />}
+    </div>
     </div>
   );
 }

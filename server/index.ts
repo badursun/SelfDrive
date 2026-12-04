@@ -155,6 +155,8 @@ function defaultSettings(): ProjectSettings {
     auditor: false,
     doneChecks: [],
     skills: defaultSkills(),
+    wipLimit: 1,
+    phaseAdvance: 'ask',
   };
 }
 

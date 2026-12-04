@@ -11,6 +11,7 @@ import { auditorPrompt, developerPrompt, managerPrompt } from './prompts.ts';
 import { parseCodexRollout } from './adapters/codexRollout.ts';
 import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
+import { phaseStatus, reworkCount } from './phases.ts';
 import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolEntry } from './verify.ts';
 import {
   ROLE_VIEW,
@@ -667,8 +668,28 @@ export class ProjectRuntime {
     const idle = (a?: AgentRuntime) => !a || a.state === 'idle';
     if (!idle(m) || !idle(d) || !idle(this.agents.auditor) || this.verifying.size) return this.scheduleDrive();
     if (db.messages.pending(this.project.id, 'manager').some((x) => x.wake) || db.messages.pending(this.project.id, 'developer').length) return;
-    const open = db.tasks.list(this.project.id).filter((t) => ['todo', 'in_progress', 'review'].includes(t.status));
-    if (!open.length) return;
+    const all = db.tasks.list(this.project.id);
+    const open = all.filter((t) => ['todo', 'in_progress', 'review'].includes(t.status));
+    if (!open.length) {
+      // Nothing actionable on the board, but work is parked in backlog: someone has to look at it.
+      const backlog = all.filter((t) => t.status === 'backlog');
+      if (!backlog.length || this.driveStreak >= 3) return;
+      const ph = phaseStatus(all);
+      this.driveStreak++;
+      const where = ph.next ? `phase ${ph.next.phase} (${ph.next.backlog} tasks in backlog)` : `${backlog.length} backlog task(s)`;
+      this.event('drive', `full-auto: nothing actionable; ${where} waiting`);
+      this.post({
+        sender: 'system',
+        recipient: 'manager',
+        kind: 'system',
+        text:
+          `Full-auto: no task is in todo, in progress or review${ph.current ? ` (${ph.current.phase}: ${ph.current.done}/${ph.current.total} done, ${ph.current.blocked} blocked)` : ''}, but ${where} is waiting. ` +
+          (this.settings.phaseAdvance === 'auto'
+            ? 'Review what the current phase left blocked, then promote the next tasks from backlog to todo in dependency order (a few at a time) and dispatch the first.'
+            : 'Do not start the next phase on your own: call request_user with a short summary (what is done, what stays blocked and why) and ask whether to start it. Meanwhile do any unblocked work of the current phase.'),
+      });
+      return;
+    }
     if (this.driveStreak >= 3) {
       this.event('drive', 'full-auto: three nudges changed nothing; asking the user');
       if (!db.attention.open(this.project.id).length) this.raiseStall(this.lastWords.manager, open.length);
@@ -703,6 +724,14 @@ export class ProjectRuntime {
       agentLine('developer'),
       `Board: ${tasks.length ? (['backlog', 'todo', 'in_progress', 'review', 'blocked', 'done'] as TaskStatus[]).map((s) => `${s} ${by(s).length}`).join(', ') : 'empty'}`,
     ];
+    const ph = phaseStatus(tasks);
+    if (ph.current)
+      parts.push(
+        `Phases: current ${ph.current.phase} ${ph.current.done}/${ph.current.total} done (${ph.current.active} active, ${ph.current.blocked} blocked, ${ph.current.backlog} in backlog)` +
+          (ph.next ? `; next ${ph.next.phase}: ${ph.next.backlog} tasks waiting in backlog` : '') +
+          `; phase advance: ${this.settings.phaseAdvance === 'auto' ? 'automatic' : 'ask the user first'}`,
+      );
+    if (this.settings.wipLimit > 0) parts.push(`WIP limit: ${this.settings.wipLimit} task(s) in progress at a time`);
     if (by('in_progress').length) parts.push(`In progress: ${by('in_progress').map(line).join('; ')}`);
     if (by('review').length) parts.push(`In review: ${by('review').map(line).join('; ')}`);
     if (by('blocked').length) parts.push(`Blocked: ${by('blocked').map(line).join('; ')}`);
@@ -721,6 +750,14 @@ export class ProjectRuntime {
     if (taskId != null) {
       const t = db.tasks.get(taskId);
       if (!t || t.projectId !== this.project.id) throw new Error(`task #${taskId} not found`);
+      // One thing at a time: a task left "in progress" while the developer moves on is how boards rot.
+      const wip = this.settings.wipLimit;
+      const others = db.tasks.list(this.project.id).filter((x) => x.status === 'in_progress' && x.id !== taskId);
+      if (by === 'manager' && wip > 0 && others.length >= wip)
+        throw new Error(
+          `WIP limit ${wip}: ${others.map((x) => `#${x.id} "${x.title}"`).join(', ')} ${others.length > 1 ? 'are' : 'is'} still in progress. ` +
+            `Finish it first (report + verification), or move it back to todo/blocked with a comment saying why, then dispatch #${taskId}.`,
+        );
       if (t.status !== 'in_progress') this.setTaskStatus(t, 'in_progress', by);
       instructions = `Task #${t.id}: ${t.title}\n\n${instructions}\n\nWhen finished, call the selfdrive report tool with task_id=${t.id}.`;
     }
@@ -887,17 +924,25 @@ export class ProjectRuntime {
         kind: 'report',
         taskId,
         text:
-          verdict === 'pass'
+          (verdict === 'pass'
             ? `Audit ACCEPTED #${taskId} "${t.title}"${blocker ? ` (but it cannot close yet: ${blocker})` : ' — task moved to done'}.\n${summary}`
             : verdict === 'needs_evidence'
               ? `Audit: EVIDENCE MISSING for #${taskId} "${t.title}". The work may be right but is not proven. Dispatch it again asking for exactly this evidence:\n${summary}`
-              : `Audit: FIX REQUIRED for #${taskId} "${t.title}". Dispatch it again with these findings:\n${summary}${criteria.filter((c) => !c.ok).length ? `\nFailing criteria:\n${criteria.filter((c) => !c.ok).map((c) => `- ${c.item}${c.note ? `: ${c.note}` : ''}`).join('\n')}` : ''}`,
+              : `Audit: FIX REQUIRED for #${taskId} "${t.title}". Dispatch it again with these findings:\n${summary}${criteria.filter((c) => !c.ok).length ? `\nFailing criteria:\n${criteria.filter((c) => !c.ok).map((c) => `- ${c.item}${c.note ? `: ${c.note}` : ''}`).join('\n')}` : ''}`) + (verdict === 'pass' ? '' : this.reworkNote(taskId)),
       });
     return verdict === 'pass'
       ? blocker
         ? `Recorded, but #${taskId} cannot close yet: ${blocker}.`
         : `Recorded. #${taskId} is done.`
       : `Recorded (${LABEL[verdict]}). #${taskId} goes back to in_progress${by === 'manager' ? '; dispatch it again with exactly what to fix or prove.' : '; the manager will re-dispatch it.'}`;
+  }
+
+  /** After repeated rejections the task itself is the problem, not the attempt. */
+  private reworkNote(taskId: number) {
+    const n = reworkCount(db.evidence.forTask(this.project.id, taskId).filter((e) => e.kind === 'verdict').map((e) => e.data));
+    if (n < 3) return n === 2 ? `\n(This task has come back twice; if it fails again it must be split.)` : '';
+    this.event('task', `#${taskId} came back ${n} times`);
+    return `\nThis task has now come back ${n} times. Do NOT dispatch it again as it is: split it into smaller tasks with precise, checkable criteria (kanban_create, then move this one to blocked with a comment linking them), or ask the user (request_user) if the goal itself is unclear.`;
   }
 
   /** The user dragged a task to done in the UI: allowed, but written down as unverified. */

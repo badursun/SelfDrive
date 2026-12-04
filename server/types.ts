@@ -41,6 +41,10 @@ export interface ProjectSettings {
   doneChecks: string[];
   /** Ids of bundled skills (skills/catalog.json) enabled for this project. */
   skills: string[];
+  /** Tasks the developer may have in progress at once (0 = no limit). */
+  wipLimit: number;
+  /** When a phase (P03…) has no actionable work left: ask the user before starting the next one, or go on. */
+  phaseAdvance: 'ask' | 'auto';
 }
 
 export interface SkillView {

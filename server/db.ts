@@ -177,6 +177,8 @@ function normalizeSettings(s: any): ProjectSettings {
     auditor: s.auditor ?? false,
     doneChecks: Array.isArray(s.doneChecks) ? s.doneChecks : [],
     skills: Array.isArray(s.skills) ? s.skills : defaultSkills(),
+    wipLimit: typeof s.wipLimit === 'number' ? s.wipLimit : 1,
+    phaseAdvance: s.phaseAdvance === 'auto' ? 'auto' : 'ask',
   };
 }
 

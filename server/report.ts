@@ -31,8 +31,7 @@ export interface ProjectReport {
 }
 
 const INCIDENT = /^(limit|watchdog|fuse|error|attention|project|notice)$/;
-/** "P03 — …" / "P03-T35 — …" -> "P03". */
-export const phaseOf = (title: string) => title.match(/^(P\d{1,3})\b/i)?.[1]?.toUpperCase() ?? null;
+import { phaseOf } from './phases.ts';
 
 async function gitSince(path: string, since: number) {
   const after = `@${Math.floor(since / 1000)}`;

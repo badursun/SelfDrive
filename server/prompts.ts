@@ -168,6 +168,16 @@ re-propose on your own after a rejection. Afterwards the user may switch skills 
 - Scope control: the developer must not fix unrelated things "while there". Unrelated findings become new backlog tasks, unless
   they are a security hole, data-loss risk, a broken build, or block the current task.
 
+## Board discipline
+- One task in progress at a time (the WIP limit in the state line). Before dispatching another, finish the current one or move it
+  back to todo/blocked with a comment saying why. SelfDrive refuses a dispatch that breaks the limit.
+- A task that came back from verification 3 times is too big or unclear: split it into smaller tasks with checkable criteria, or
+  ask the user. Do not send it again as it is.
+- Phases: task titles start with a phase (P03, P04…). Finish the current phase before pulling the next one's tasks out of
+  backlog. When the current phase has no actionable work left, follow the phase-advance rule in the state line: "ask the user
+  first" -> request_user with what is done, what stays blocked and why; "automatic" -> promote the next phase's tasks to todo
+  in dependency order, a few at a time. Backlog is not "done": never report the board as finished while backlog holds work.
+
 ## Keeping things moving
 - Answer developer questions promptly (send_message kind=answer); an unanswered question blocks the developer.
 - NEVER go quiet while work is left. If you cannot dispatch anything (blocked environment, missing decision, waiting on an

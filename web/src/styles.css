@@ -4456,3 +4456,82 @@ textarea.mono {
   height: 100%;
   background: var(--ok);
 }
+
+/* ---------- phases / WIP / rework ---------- */
+.kanban-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.phase-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px 0;
+  flex-wrap: wrap;
+}
+.phase-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  color: var(--muted);
+}
+.phase-pill.current {
+  color: var(--text);
+  border-color: rgba(204, 167, 0, 0.6);
+}
+.phase-pill.complete {
+  color: var(--ok);
+}
+.phase-pill.on {
+  background: rgba(77, 170, 252, 0.18);
+  border-color: var(--work);
+  color: var(--text);
+}
+.pp-bar {
+  width: 34px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  display: inline-block;
+}
+.pp-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+.pp-num {
+  font-variant-numeric: tabular-nums;
+}
+.strip-ctl {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.strip-ctl select {
+  font-size: 11px;
+  padding: 1px 4px;
+}
+.wip-over {
+  color: #f48771;
+  font-weight: 600;
+}
+.rework {
+  font-size: 11px;
+  color: #e9c46a;
+  font-variant-numeric: tabular-nums;
+}
+.rework.hot {
+  color: #f48771;
+  font-weight: 600;
+}
