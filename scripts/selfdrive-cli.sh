@@ -78,7 +78,7 @@ case "${1:-status}" in
   version) cat "$SD_HOME/app/current/RELEASE" ;;
   setup-link)
     C="$(cat "$SD_HOME/setup-code" 2>/dev/null || true)"
-    if [ -n "$C" ]; then echo "Parolayı belirlemek için bu makinede aç: http://127.0.0.1:$PORT/#kurulum=$C"; else echo "Parola zaten belirlenmiş (unuttuysan: selfdrive reset-password)"; fi
+    if [ -n "$C" ]; then echo "Parolayı belirlemek için bu makinede aç: http://127.0.0.1:$PORT/#setup=$C"; else echo "Parola zaten belirlenmiş (unuttuysan: selfdrive reset-password)"; fi
     ;;
   reset-password)
     printf 'Parola silinsin ve herkesin oturumu kapansın mı? [e/H] '

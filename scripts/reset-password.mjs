@@ -17,4 +17,4 @@ const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const v = Array.from(randomBytes(8), (b) => A[b % A.length]).join('');
 const code = `${v.slice(0, 4)}-${v.slice(4)}`;
 writeFileSync(join(dir, 'setup-code'), code + '\n', { mode: 0o600 });
-console.log(`Parola silindi. Yenisini belirlemek için bu makinede aç: http://127.0.0.1:${port}/#kurulum=${code}`);
+console.log(`Parola silindi. Yenisini belirlemek için bu makinede aç: http://127.0.0.1:${port}/#setup=${code}`);

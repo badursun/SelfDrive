@@ -488,7 +488,8 @@ const GLOBAL_DEFAULTS: GlobalSettings = {
   caffeinate: 'running',
   caffeinateDisplay: false,
   autoResume: false,
-  language: 'Turkish',
+  language: 'English',
+  uiLanguage: 'en',
   watchdog: { enabled: true, toolWarnMin: 20, toolAlertMin: 45, autoKillMin: 90, memoryPause: true },
   report: { enabled: true, time: '08:00' },
 };
@@ -508,7 +509,17 @@ export const kv = {
   },
 };
 
+// Installs from before the interface had languages were Turkish throughout: keep them so (new installs follow the
+// language picked on the first screen).
+if (!db.prepare("SELECT 1 FROM kv WHERE key = 'global'").get() && (db.prepare('SELECT COUNT(*) AS n FROM projects').get() as Row).n > 0)
+  db.prepare("INSERT INTO kv (key, value) VALUES ('global', ?)").run(JSON.stringify({ language: 'Turkish', uiLanguage: 'tr' }));
+
 export const globalSettings = {
+  /** The interface language stored by a browser, or null when nobody chose one yet. */
+  storedUiLanguage(): string | null {
+    const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
+    return r ? (JSON.parse(r.value).uiLanguage ?? null) : null;
+  },
   get(): GlobalSettings {
     const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
     const v = r ? JSON.parse(r.value) : {};

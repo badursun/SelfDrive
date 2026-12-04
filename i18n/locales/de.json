@@ -1,0 +1,14 @@
+{
+  "<b>Kaydet</b> ya da <link>yardım</link>": "",
+  "Giriş": "",
+  "Henüz parola belirlenmemiş. İlk parola güvenlik için yalnızca SelfDrive'ın çalıştığı bilgisayardan, <code>{url}</code> adresiyle belirlenebilir.": "",
+  "İlk kullanım: SelfDrive için bir parola belirle (en az 8 karakter). Tünelden erişirken de bu parola sorulur.": "",
+  "Kod, kurulumun sonunda bağlantıyla birlikte yazıldı. Yeniden görmek için bu makinede terminalde: <code>{cmd}</code> (kaynaktan çalıştırıyorsan <code>{dev}</code> çıktısında).": "",
+  "Kurulum kodu (ABCD-EFGH)": "",
+  "Parola": "",
+  "Parola (tekrar)": "",
+  "Parolalar aynı değil": "",
+  "Parolayı belirle": "",
+  "Terminalde <code>{cmd}</code> çalıştır": "",
+  "Yükleniyor…": ""
+}

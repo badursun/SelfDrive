@@ -1,3 +1,4 @@
+import { langMiddleware } from './i18n.ts'; // first: sets the language source for t()
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -47,6 +48,7 @@ const BIG_BODY = /^(\/mesh)?\/api\/(skills\/upload\/preview|projects\/[^/]+\/doc
 // Another machine's screen: /m/<peer>/api/* goes to that machine with the pairing token (server/mesh.ts).
 // Same gate as /api; registered before body parsing so the body streams through untouched.
 const localUser = (req: Request) => auth.sameOrigin(req) && auth.isAuthenticated(req);
+app.use(langMiddleware);
 app.use(/^\/m\/([^/]+)(\/api\/.*)$/, (req, res) => {
   const [, peerId, rest] = req.originalUrl.match(/^\/m\/([^/]+)(\/api\/.*)$/) ?? [];
   if (!localUser(req) || req.headers['x-selfdrive'] !== '1') return void res.status(401).json({ error: 'unauthorized' });
@@ -127,7 +129,7 @@ app.all('/mcp/:token', async (req, res) => {
 const authApi = express.Router();
 authApi.use((req, res, next) => (auth.sameOrigin(req) ? next() : res.status(403).json({ error: 'cross-origin request' })));
 authApi.get('/status', (req, res) => {
-  res.json({ configured: auth.isConfigured(), authenticated: auth.isAuthenticated(req), canSetup: !auth.isConfigured() && auth.isLocal(req) });
+  res.json({ configured: auth.isConfigured(), authenticated: auth.isAuthenticated(req), canSetup: !auth.isConfigured() && auth.isLocal(req), uiLanguage: db.globalSettings.storedUiLanguage() });
 });
 authApi.post('/setup', (req, res) => {
   // First-run only, and only from this Mac: nobody on a tunnel can claim the app.
@@ -1273,7 +1275,7 @@ server.listen(PORT, HOST, () => {
   const uiPort = IS_PROD ? PORT : WEB_DEV_PORT;
   console.log(`\n  SelfDrive daemon on ${BASE_URL}`);
   const firstRun = auth.setupCode();
-  if (firstRun) console.log(`  İlk kurulum (parolayı belirlemek için, yalnızca bu makinede aç): ${BASE_URL}/#kurulum=${firstRun}`);
+  if (firstRun) console.log(`  İlk kurulum (parolayı belirlemek için, yalnızca bu makinede aç): ${BASE_URL}/#setup=${firstRun}`);
   console.log(`  Open: http://127.0.0.1:${uiPort}/${auth.isConfigured() ? '' : '  (first visit: set the password)'}\n`);
   updateCaffeinate();
   writeLocalFiles(PORT);

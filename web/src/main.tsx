@@ -1,3 +1,4 @@
+import './i18n.tsx';
 import { createRoot } from 'react-dom/client';
 import '@xterm/xterm/css/xterm.css';
 import './styles.css';

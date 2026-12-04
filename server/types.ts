@@ -438,6 +438,8 @@ export interface GlobalSettings {
   autoResume: boolean;
   /** Language of everything a person reads from the agents (chat, verdicts, comments, reports). */
   language: string;
+  /** Interface language last chosen in a browser (i18n/index.ts): messages sent to every screen use it. */
+  uiLanguage: string;
   /** Bekçi (server/watchdog.ts) thresholds, in minutes; autoKillMin 0 = never cut a turn. */
   watchdog: { enabled: boolean; toolWarnMin: number; toolAlertMin: number; autoKillMin: number; memoryPause: boolean };
   /** Daily project report (server/report.ts) at this local time ("08:00"). */

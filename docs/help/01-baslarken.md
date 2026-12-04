@@ -21,7 +21,7 @@ Kurucu platformuna uygun SelfDrive paketini ve resmi Node.js'i indirir, ikisinin
 kalkar). Linux'ta `root` ile çalıştırırsan ayrı bir `selfdrive` kullanıcısı oluşturur, SelfDrive o kullanıcıyla çalışır.
 Aynı komutu sonra yeniden çalıştırmak SelfDrive'ı günceller; veriler korunur.
 
-Kurulum bitince tarayıcı kendiliğinden açılır (Linux'ta bağlantı terminale yazılır): `http://127.0.0.1:1881/#kurulum=ABCD-EFGH`.
+Kurulum bitince tarayıcı kendiliğinden açılır (Linux'ta bağlantı terminale yazılır): `http://127.0.0.1:1881/#setup=ABCD-EFGH`.
 Orada parolanı belirlersin; sonraki girişler (tünel üzerinden de) bu parolayla olur. Bağlantıdaki kod tek kullanımlıktır ve
 yalnızca SelfDrive'ın çalıştığı hesap okuyabilir: böylece parolayı senden önce, o makinedeki başka biri ya da başka bir
 program belirleyemez. Bağlantıyı kaybettiysen: `selfdrive setup-link`. Kaynaktan çalıştırıyorsan bağlantı `pnpm start`

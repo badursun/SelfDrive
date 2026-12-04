@@ -47,7 +47,7 @@ export const isConfigured = () => !!stored();
 /**
  * First-run setup needs more than "the request came from this machine" (another user or service on a server can
  * reach 127.0.0.1 too): a one-time code in the data folder, which only the account SelfDrive runs as can read.
- * The installer and the daemon print it as a link (http://127.0.0.1:1881/#kurulum=CODE); used up by setup.
+ * The installer and the daemon print it as a link (http://127.0.0.1:1881/#setup=CODE); used up by setup.
  */
 export const SETUP_FILE = join(DATA_DIR, 'setup-code');
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';

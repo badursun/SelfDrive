@@ -1,4 +1,5 @@
 import type { ClientMessage, ServerMessage } from '../../server/types.ts';
+import { lang } from './i18n.tsx';
 
 // Old token-based links: drop the ?t= from the address bar; auth is a session cookie now.
 {
@@ -30,7 +31,7 @@ export function switchMachine(id: string | null) {
 export async function apiAt<T = any>(on: string | null, method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${on ? `/m/${encodeURIComponent(on)}` : ''}/api${path}`, {
     method,
-    headers: { 'content-type': 'application/json', 'x-selfdrive': '1' },
+    headers: { 'content-type': 'application/json', 'x-selfdrive': '1', 'x-selfdrive-lang': lang },
     credentials: 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -49,7 +50,7 @@ export function onUnauthorized(l: () => void) {
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${apiBase(path)}${path}`, {
     method,
-    headers: { 'content-type': 'application/json', 'x-selfdrive': '1' },
+    headers: { 'content-type': 'application/json', 'x-selfdrive': '1', 'x-selfdrive-lang': lang },
     credentials: 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body),
   });

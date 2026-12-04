@@ -289,7 +289,7 @@ note "Veriler: $SD_HOME   Servis: $SERVICE   Kullanıcı: $RUN_USER"
 note "Komut: ${LINK:-$SD_HOME/bin/selfdrive} status | logs | restart | stop | update | rollback | uninstall"
 SETUP_CODE="$(cat "$SD_HOME/setup-code" 2>/dev/null || true)"
 if [ -n "$SETUP_CODE" ] && [ -z "$PAIRED" ]; then
-  SETUP_URL="http://127.0.0.1:$PORT/#kurulum=$SETUP_CODE"
+  SETUP_URL="http://127.0.0.1:$PORT/#setup=$SETUP_CODE"
   note "Parolanı belirlemek için bu makinede aç: $SETUP_URL"
   note "(tek kullanımlık; yeniden görmek için: selfdrive setup-link)"
   if [ "$OS" = Darwin ] && [ -z "$NO_SERVICE" ]; then open "$SETUP_URL" 2>/dev/null || true; fi

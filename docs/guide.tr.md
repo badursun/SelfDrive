@@ -11,7 +11,7 @@ pnpm install
 pnpm dev          # daemon (127.0.0.1:1881) + arayüz (127.0.0.1:5317)
 ```
 
-İlk açılışta, **bu bilgisayardan** kurulumun verdiği tek kullanımlık bağlantıyla (`http://127.0.0.1:1881/#kurulum=…`) bir parola belirlersin. Sonraki girişler
+İlk açılışta, **bu bilgisayardan** kurulumun verdiği tek kullanımlık bağlantıyla (`http://127.0.0.1:1881/#setup=…`) bir parola belirlersin. Sonraki girişler
 (tünel üzerinden dahil) bu parolayla olur. Oturum çerezi 30 gün geçerlidir; ⚙ Ayarlar'dan parola değiştirilir/çıkış yapılır.
 Parolayı unutursan: `selfdrive reset-password` (kaynaktan: `node scripts/reset-password.mjs`); yazdığı tek kullanımlık bağlantıyla yenisini belirle.
 
