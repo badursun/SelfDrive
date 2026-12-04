@@ -239,16 +239,22 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
   }
   const item: Item = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: w.toRole, kind: w.kind, text: w.text.slice(0, 8000), ts: Date.now() };
   const peerNode = linkFor(projectId, th.peerId).peerId;
-  // writing into a closed thread (other than reopen/close) reopens it
-  if (th.status === 'closed' && item.kind !== 'close' && item.kind !== 'reopen') th = apply(th, { ...item, kind: 'reopen' }, false, peerNode);
+  // Writing into a closed thread (other than reopen/close) reopens it. This is a real item: both machines must see it.
+  let reopen: Item | null = null;
+  if (th.status === 'closed' && item.kind !== 'close' && item.kind !== 'reopen') {
+    reopen = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: null, kind: 'reopen', text: t('Konu yeniden açıldı'), ts: item.ts - 1 };
+    th = apply(th, reopen, false, peerNode);
+  }
   th = apply(th, item, false, peerNode);
   saveThread(th);
+  if (reopen) saveItem(reopen, projectId);
   saveItem(item, projectId);
   bus.send({ type: 'mail', projectId });
   // anything older still waiting for this thread goes along, in order
   const backlog = (db.prepare('SELECT * FROM mail_items WHERE thread_id = ? AND unsent = 1 AND id != ? ORDER BY ts').all(th.id, item.id) as Row[]).map(toItem);
-  const delivered = await replicate(projectId, th, [...backlog, item]);
-  const ids = [...backlog.map((i) => i.id), item.id];
+  const items = [...(reopen ? [reopen] : []), ...backlog, item];
+  const delivered = await replicate(projectId, th, items);
+  const ids = items.map((i) => i.id);
   db.prepare(`UPDATE mail_items SET unsent = ? WHERE id IN (${ids.map(() => '?').join(',')})`).run(delivered ? 0 : 1, ...ids);
   return { thread: th, item, delivered };
 }
