@@ -60,9 +60,15 @@ function userText(e: any): string | null {
   return text;
 }
 
-/** Claude keeps one JSONL per session in ~/.claude/projects/<folder with / and . turned into ->/. */
+/**
+ * Claude's folder for a project: the path with every character other than a letter or digit (/, ., spaces, ü…)
+ * turned into "-". "/Users/me/My Game Studio" → "-Users-me-My-Game-Studio".
+ */
+export const claudeProjectDir = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
+
+/** Claude keeps one JSONL per session in ~/.claude/projects/<claudeProjectDir(cwd)>/. */
 export function claudeSessions(cwd: string): SessionInfo[] {
-  const dir = join(homedir(), '.claude', 'projects', cwd.replace(/[/.]/g, '-'));
+  const dir = join(homedir(), '.claude', 'projects', claudeProjectDir(cwd));
   if (!existsSync(dir)) return [];
   const out: SessionInfo[] = [];
   for (const name of readdirSync(dir)) {
