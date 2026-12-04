@@ -4,8 +4,9 @@ import type { AgentBrief, GlobalSettings, Project, Role } from '../../../server/
 import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
 import { chime, useEffects } from '../flash.tsx';
+import { THEMES, useTheme } from '../theme.ts';
 import { StateDot, STATE_LABEL } from './bits.tsx';
-import { BellRing, Bot, ChevronRight, Coffee, FileBarChart, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
+import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
 
 export function ProjectsView({ active, onSelect, onNew }: { active: string | null; onSelect: (id: string) => void; onNew: () => void }) {
   const projects = useStore((s) => s.projects);
@@ -294,6 +295,7 @@ const CAFF_LABEL = { off: 'kapalı', running: 'proje çalışırken', always: 'h
 export function SettingsView() {
   const global = useStore((s) => s.global);
   const [fx] = useEffects();
+  const look = useTheme();
   if (!global) return <div className="side-view muted pad">Yükleniyor…</div>;
   const s = global.settings;
   const save = (patch: Partial<GlobalSettings>) => api('PUT', '/global', patch);
@@ -305,6 +307,31 @@ export function SettingsView() {
         <span>GENEL AYARLAR</span>
       </div>
       <div className="set-list">
+        <Section id="look" icon={Palette} title="Görünüm" summary={`${THEMES.find((t) => t.id === look.theme)?.name ?? 'Koyu'} · ${look.fs === '13' ? 'normal' : look.fs + 'px'}`}>
+          <div className="theme-grid">
+            {THEMES.map((t) => (
+              <button key={t.id} className={`theme-card ${look.theme === t.id ? 'on' : ''}`} onClick={() => look.setTheme(t.id)} title={t.hint}>
+                <span className="theme-sw">
+                  {t.swatch.map((c, i) => (
+                    <i key={i} style={{ background: c }} />
+                  ))}
+                </span>
+                <span>{t.name}</span>
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            Arayüz boyutu
+            <select value={look.fs} onChange={(e) => look.setFs(e.target.value)}>
+              <option value="12">Küçük</option>
+              <option value="13">Normal</option>
+              <option value="14">Büyük</option>
+              <option value="15">Daha büyük</option>
+            </select>
+          </label>
+          <small className="muted">Bu tarayıcıya özel. Sıcak/sepya tema mavi ışığı azaltır; gece ve uzun oturumlar için.</small>
+        </Section>
+
         <Section id="agents" icon={Bot} title="Ajanlar" summary={s.language === 'English' ? 'English' : 'Türkçe'}>
           <label className="field">
             Ajanların dili

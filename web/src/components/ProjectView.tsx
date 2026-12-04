@@ -138,7 +138,7 @@ export function ProjectView({ project }: { project: Project }) {
               <Panel id="agents" minSize="20%">
                 <Group orientation="horizontal" className="fill" defaultLayout={hLayout.defaultLayout} onLayoutChanged={hLayout.onLayoutChanged}>
                   <Panel id="manager" defaultSize="38" minSize={300}>
-                    <section className={`pane is-${st.agents.manager.state} ${turnFlash.manager ? `flash-${turnFlash.manager}` : ''}`}>
+                    <section className={`pane role-manager is-${st.agents.manager.state} ${turnFlash.manager ? `flash-${turnFlash.manager}` : ''}`}>
                       <AgentBar project={project} role="manager" status={st.agents.manager} />
                       <Approvals projectId={project.id} status={st.agents.manager} />
                       <ManagerChat project={project} items={st.chat.manager ?? []} status={st.agents.manager} />
@@ -146,7 +146,7 @@ export function ProjectView({ project }: { project: Project }) {
                   </Panel>
                   <Separator className="sep vertical" />
                   <Panel id="developer" minSize={320}>
-                    <section className={`pane is-${st.agents.developer.state} ${turnFlash.developer ? `flash-${turnFlash.developer}` : ''}`}>
+                    <section className={`pane role-developer is-${st.agents.developer.state} ${turnFlash.developer ? `flash-${turnFlash.developer}` : ''}`}>
                       <AgentBar project={project} role="developer" status={st.agents.developer} />
                       <Approvals projectId={project.id} status={st.agents.developer} />
                       <DevTerminal project={project} status={st.agents.developer} chat={st.chat.developer ?? []} />

@@ -36,7 +36,7 @@ export function AuditorPanel({ project, status, items, flash }: { project: Proje
     );
   return (
     <div className="side-panel">
-      <section className={`pane is-${status.state} ${flash ? `flash-${flash}` : ''}`}>
+      <section className={`pane role-auditor is-${status.state} ${flash ? `flash-${flash}` : ''}`}>
         <AgentBar project={project} role="auditor" status={status} />
         {/* The panel is narrow, so the bar's activity text gets squeezed out: say it here in full, always. */}
         <div className={`auditor-state s-${status.state}`}>

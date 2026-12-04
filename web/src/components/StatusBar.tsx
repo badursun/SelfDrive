@@ -35,7 +35,7 @@ export function StatusBar({ online, project }: { online: boolean; project: Proje
               <span key={r} className="sb-agent">
                 <span className="sb-sep" />
                 <StateDot state={a.state} />
-                <b>{r === 'manager' ? 'Yönetici' : r === 'developer' ? 'Yazılımcı' : 'Denetçi'}</b>
+                <b className={`sb-role role-${r}`}>{r === 'manager' ? 'Yönetici' : r === 'developer' ? 'Yazılımcı' : 'Denetçi'}</b>
                 <span className="sb-model">
                   {cfg.adapter === 'claude' ? 'Claude' : cfg.adapter === 'codex' ? 'Codex' : cfg.adapter} {cfg.model ?? 'varsayılan'}
                 </span>

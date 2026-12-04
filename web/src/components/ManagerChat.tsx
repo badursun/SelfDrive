@@ -152,11 +152,14 @@ export function Composer({
   const [busy, setBusy] = useState(false);
   const alert = useAlert();
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Sent messages of this box, newest last; ↑ / ↓ on an empty (or recalled) box walks through them.
+  const history = useRef<string[]>([]);
+  const pos = useRef<number | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   }, [text]);
   const send = async () => {
     const t = text.trim();
@@ -164,6 +167,8 @@ export function Composer({
     setBusy(true);
     try {
       await onSend(t);
+      history.current = [...history.current.filter((h) => h !== t), t].slice(-30);
+      pos.current = null;
       setText('');
     } catch (e: any) {
       alert('Gönderilemedi', e.message);
@@ -172,29 +177,48 @@ export function Composer({
       ref.current?.focus();
     }
   };
+  const recall = (dir: -1 | 1) => {
+    const h = history.current;
+    if (!h.length) return false;
+    const next = pos.current === null ? (dir === -1 ? h.length - 1 : null) : pos.current + dir;
+    if (next === null || next < 0) return false;
+    if (next >= h.length) {
+      pos.current = null;
+      setText('');
+      return true;
+    }
+    pos.current = next;
+    setText(h[next]);
+    return true;
+  };
   return (
     <div className="composer">
-      <div className="prompt">
+      <div className="prompt compact" title={hint ?? undefined}>
         <textarea
           ref={ref}
           value={text}
           placeholder={placeholder}
           disabled={disabled}
-          rows={3}
-          onChange={(e) => setText(e.target.value)}
+          rows={2}
+          onChange={(e) => {
+            pos.current = null;
+            setText(e.target.value);
+          }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && (!e.shiftKey || e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void send();
+            } else if (e.key === 'Escape') {
+              ref.current?.blur();
+            } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && (text === '' || pos.current !== null)) {
+              if (recall(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
             }
           }}
         />
-        <div className="prompt-toolbar">
-          <span className="prompt-hint">{hint ?? 'Enter gönderir · Shift+Enter yeni satır'}</span>
-          <button className="prompt-send" disabled={busy || !text.trim()} onClick={send} title="Gönder (Enter)">
-            {busy ? <Loader2 className="spin" /> : <ArrowUp />}
-          </button>
-        </div>
+        <button className="prompt-send" disabled={busy || !text.trim()} onClick={send} title="Gönder (Enter)">
+          {busy ? <Loader2 className="spin" /> : <ArrowUp />}
+        </button>
+        <span className="prompt-hint">{hint ? `${hint} · ` : ''}Enter gönder · Shift+Enter satır · ↑ önceki mesaj</span>
       </div>
     </div>
   );
