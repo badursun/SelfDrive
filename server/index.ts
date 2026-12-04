@@ -30,6 +30,7 @@ import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime
 import { adapterInfo, getAdapter, resolveBin } from './adapters/registry.ts';
 import * as tools from './tools.ts';
 import * as fsb from './fsBrowse.ts';
+import * as gitClone from './gitClone.ts';
 import * as models from './models.ts';
 import * as shared from './shared.ts';
 import * as mail from './mail.ts';
@@ -271,6 +272,24 @@ api.get(
     const r = fsb.listDir(asked, { hidden: req.query.hidden === '1', projects: known });
     // `dirs` kept for older clients (a newer UI talking to an older machine, or the reverse)
     return { ...r, dirs: r.entries.filter((e) => e.dir).map((e) => e.name), home: homedir(), projects };
+  }),
+);
+// ---- a project from a git URL (server/gitClone.ts) ----
+api.get('/git/ssh-key', wrap(() => gitClone.sshKey()));
+api.post('/git/ssh-key', wrap(() => gitClone.createSshKey()));
+api.post(
+  '/projects/clone',
+  wrap(async (req) => {
+    const { url, name } = (req.body ?? {}) as { url?: string; name?: string };
+    if (!url?.trim()) throw new Error('git adresi gerekli');
+    const folder = (name?.trim() || gitClone.nameFromUrl(url)).replace(/[^\w.-]+/g, '-');
+    const base = projectsDir();
+    mkdirSync(base, { recursive: true });
+    const dest = join(base, folder);
+    await gitClone.clone(url, dest);
+    const p = db.projects.create(name?.trim() || folder, dest, defaultSettings());
+    bus.send({ type: 'projects', projects: db.projects.list() });
+    return p;
   }),
 );
 api.get(

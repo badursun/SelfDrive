@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, statSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -17,7 +17,8 @@ const run = promisify(execFile);
 /** "0.1.0 03abebb3af" of the running code: the release marker of a bundle, else the git HEAD of a checkout. */
 export function build(): { version: string; commit: string | null; installed: boolean } {
   const marker = join(ROOT, 'RELEASE');
-  if (existsSync(marker)) {
+  // a file, not the release/ folder of a checkout (macOS file names ignore case)
+  if (existsSync(marker) && statSync(marker).isFile()) {
     const [version, commit] = readFileSync(marker, 'utf8').trim().split(/\s+/);
     return { version, commit: commit ?? null, installed: ROOT.startsWith(join(DATA_DIR, 'app')) || isInstalled() };
   }

@@ -244,10 +244,11 @@ if [ -z "$NO_SERVICE" ]; then
     while [ ! -s "$SD_HOME/local-token" ] && [ $i -lt 20 ]; do i=$((i + 1)); sleep 1; done
     TOKEN="$(cat "$SD_HOME/local-token")"
     BODY="{\"url\":\"$PAIR_URL\",\"code\":\"$PAIR_CODE\"${NAME:+,\"name\":\"$NAME\"}}"
-    if OUT="$(curl -fsS -m 30 -X POST "http://127.0.0.1:$PORT/api/local/mesh/setup" -H "x-selfdrive-local: $TOKEN" -H 'content-type: application/json' -d "$BODY" 2>&1)"; then
-      PAIRED="$(printf '%s' "$OUT" | sed -n 's/.*"paired":"\([^"]*\)".*/\1/p')"
-    else
-      note "Eşleme olmadı: $OUT"
+    # no -f: on an error the body says why
+    OUT="$(curl -sS -m 30 -X POST "http://127.0.0.1:$PORT/api/local/mesh/setup" -H "x-selfdrive-local: $TOKEN" -H 'content-type: application/json' -d "$BODY" 2>&1 || true)"
+    PAIRED="$(printf '%s' "$OUT" | sed -n 's/.*"paired":"\([^"]*\)".*/\1/p')"
+    if [ -z "$PAIRED" ]; then
+      note "Eşleme olmadı: $(printf '%s' "$OUT" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"
       note "Makineler penceresinden elle eşleyebilirsin."
     fi
   fi

@@ -8378,3 +8378,17 @@ html[data-theme='light'] .wd-hero-img {
     border-bottom: 1px solid var(--line);
   }
 }
+
+.np-mode {
+  margin-bottom: 10px;
+  align-self: flex-start;
+}
+.np-git {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.np-key h4 {
+  margin: 0;
+  font-size: 12.5px;
+}
