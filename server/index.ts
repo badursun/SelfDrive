@@ -10,7 +10,7 @@ import { bus } from './bus.ts';
 import { BASE_URL, HOST, IS_PROD, PORT, ROOT, SKILL_PATH, WEB_DEV_PORT, readSkill } from './config.ts';
 import * as auth from './auth.ts';
 import { claudeSessions, codexSessions } from './sessionList.ts';
-import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from './skills.ts';
+import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile, migrateUserSkills, USER_SKILLS_DIR } from './skills.ts';
 import * as docs from './projectDocs.ts';
 import { localApi, removeLocalFiles, writeLocalFiles } from './localApi.ts';
 import { hasRestartPlan, resumeAfterRestart, safeRestart, updateState } from './safeRestart.ts';
@@ -686,6 +686,10 @@ bus.on('message', (msg: ServerMessage) => {
 // ---------------- boot ----------------
 
 db.subagents.closeStale();
+{
+  const moved = migrateUserSkills();
+  if (moved) console.log(`[skills] moved ${moved} user skill(s) out of the repository into ${USER_SKILLS_DIR}`);
+}
 startProcessWatch();
 startMetrics();
 startUsage();

@@ -1,10 +1,16 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, normalize, relative, sep } from 'node:path';
 import { DATA_DIR, ROOT } from './config.ts';
 import type { Role } from './types.ts';
 
-/** The skill library bundled with SelfDrive (see skills/NOTICE.md for sources and licenses). */
+/** The skill library bundled with SelfDrive (see skills/NOTICE.md for sources and licenses). Read-only at run time. */
 export const SKILLS_DIR = join(ROOT, 'skills');
+/**
+ * The user's own skills (added in the UI) and their edits to bundled ones (usage rules, priority, title) live in the
+ * data folder, never in the repository: they are personal and often project-specific.
+ */
+export const USER_SKILLS_DIR = join(DATA_DIR, 'skills');
+const USER_CATALOG = join(USER_SKILLS_DIR, 'catalog.json');
 
 export interface SkillEntry {
   id: string;
@@ -27,12 +33,73 @@ export interface SkillInfo extends SkillEntry {
   files: string[];
 }
 
-export function catalog(): SkillEntry[] {
+type Overrides = Record<string, Partial<Pick<SkillEntry, 'title' | 'summary' | 'priority' | 'use'>>>;
+export interface UserCatalog {
+  skills: SkillEntry[];
+  /** Edits to bundled skills, by id. */
+  overrides: Overrides;
+}
+
+export function bundledCatalog(): SkillEntry[] {
   try {
-    return JSON.parse(readFileSync(join(SKILLS_DIR, 'catalog.json'), 'utf8')).skills;
+    return (JSON.parse(readFileSync(join(SKILLS_DIR, 'catalog.json'), 'utf8')).skills as SkillEntry[]).filter((s) => s.origin !== 'user');
   } catch {
     return [];
   }
+}
+
+export function userCatalog(): UserCatalog {
+  try {
+    const j = JSON.parse(readFileSync(USER_CATALOG, 'utf8'));
+    return { skills: Array.isArray(j.skills) ? j.skills : [], overrides: j.overrides ?? {} };
+  } catch {
+    return { skills: [], overrides: {} };
+  }
+}
+
+export function saveUserCatalog(c: UserCatalog) {
+  mkdirSync(USER_SKILLS_DIR, { recursive: true });
+  writeFileSync(USER_CATALOG, JSON.stringify(c, null, 2) + '\n');
+}
+
+/** Bundled skills (with the user's edits applied) followed by the user's own. */
+export function catalog(): SkillEntry[] {
+  const u = userCatalog();
+  return [...bundledCatalog().map((s) => ({ ...s, ...(u.overrides[s.id] ?? {}) })), ...u.skills.map((s) => ({ ...s, origin: 'user' as const }))];
+}
+
+/** Folder that holds a skill's directories. */
+export const baseOf = (entry: SkillEntry) => (entry.origin === 'user' ? USER_SKILLS_DIR : SKILLS_DIR);
+
+/**
+ * Earlier versions wrote user skills into the repository's skills/ folder. Move them (folders and catalog entries)
+ * to the data folder once, so they never end up in git.
+ */
+export function migrateUserSkills() {
+  const file = join(SKILLS_DIR, 'catalog.json');
+  let doc: any;
+  try {
+    doc = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return 0;
+  }
+  const mine = (doc.skills as SkillEntry[]).filter((s) => s.origin === 'user');
+  if (!mine.length) return 0;
+  const u = userCatalog();
+  mkdirSync(USER_SKILLS_DIR, { recursive: true });
+  for (const s of mine) {
+    for (const d of s.dirs) {
+      const from = join(SKILLS_DIR, d);
+      const to = join(USER_SKILLS_DIR, d);
+      if (existsSync(from) && !existsSync(to)) cpSync(from, to, { recursive: true });
+      rmSync(from, { recursive: true, force: true });
+    }
+    if (!u.skills.some((x) => x.id === s.id)) u.skills.push(s);
+  }
+  saveUserCatalog(u);
+  doc.skills = (doc.skills as SkillEntry[]).filter((s) => s.origin !== 'user');
+  writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
+  return mine.length;
 }
 
 export const defaultSkills = () => catalog().filter((s) => s.default).map((s) => s.id);
@@ -67,10 +134,11 @@ function walk(dir: string, base: string, out: string[]) {
 export function skillInfo(entry: SkillEntry): SkillInfo {
   const files: string[] = [];
   const descriptions: SkillInfo['descriptions'] = [];
+  const base = baseOf(entry);
   for (const d of entry.dirs) {
-    const dir = join(SKILLS_DIR, d);
+    const dir = join(base, d);
     if (!existsSync(dir)) continue;
-    walk(dir, SKILLS_DIR, files);
+    walk(dir, base, files);
     const md = join(dir, 'SKILL.md');
     if (existsSync(md)) descriptions.push(frontmatter(readFileSync(md, 'utf8')));
   }
@@ -81,8 +149,9 @@ export function skillInfo(entry: SkillEntry): SkillInfo {
 
 /** A file inside one of the skill's own folders; anything else is refused. */
 function resolveSkillFile(entry: SkillEntry, rel: string): string {
-  const full = normalize(join(SKILLS_DIR, rel));
-  const inside = entry.dirs.some((d) => full.startsWith(join(SKILLS_DIR, d) + sep));
+  const base = baseOf(entry);
+  const full = normalize(join(base, rel));
+  const inside = entry.dirs.some((d) => full.startsWith(join(base, d) + sep));
   if (!inside) throw new Error('file is not part of this skill');
   return full;
 }
@@ -115,8 +184,8 @@ export function projectPluginDir(projectId: string, enabled: string[]): string |
   const skillsDir = join(root, 'skills');
   const dirs = catalog()
     .filter((s) => enabled.includes(s.id))
-    .flatMap((s) => s.dirs)
-    .filter((d) => existsSync(join(SKILLS_DIR, d)));
+    .flatMap((s) => s.dirs.map((d) => ({ d, full: join(baseOf(s), d) })))
+    .filter((x) => existsSync(x.full));
   rmSync(root, { recursive: true, force: true });
   if (!dirs.length) return null;
   mkdirSync(join(root, '.claude-plugin'), { recursive: true });
@@ -125,7 +194,7 @@ export function projectPluginDir(projectId: string, enabled: string[]): string |
     join(root, '.claude-plugin', 'plugin.json'),
     JSON.stringify({ name: 'selfdrive-skills', version: '1.0.0', description: 'Skills enabled for this SelfDrive project.' }),
   );
-  for (const d of dirs) symlinkSync(join(SKILLS_DIR, d), join(skillsDir, d), 'dir');
+  for (const { d, full } of dirs) symlinkSync(full, join(skillsDir, d), 'dir');
   return root;
 }
 

@@ -38,7 +38,7 @@ export async function safeRestart(opts: { timeoutMin?: number } = {}) {
   const plan = live.map((rt) => ({ id: rt.project.id, name: rt.project.name, wasHeld: !!rt.project.hold, roles: rt.runningRoles() }));
   set({ phase: 'pausing', detail: live.length ? 'Projeler duraklatılıyor' : 'Çalışan proje yok', waiting: [], since: Date.now() });
   try {
-    for (const rt of live) if (!rt.project.hold) await rt.hold();
+    for (const rt of live) if (!rt.project.hold) await rt.hold(false, { note: 'Güvenli yeniden başlatma için duraklatıldı' });
     const deadline = Date.now() + (opts.timeoutMin ?? 15) * 60_000;
     for (;;) {
       const waiting = live.filter((rt) => rt.project.hold?.state === 'pausing' && rt.isActive()).map((rt) => rt.project.name);

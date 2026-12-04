@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { basename, dirname, join, normalize, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './config.ts';
-import { SKILLS_DIR, catalog, type SkillEntry } from './skills.ts';
+import { SKILLS_DIR, USER_SKILLS_DIR, catalog, saveUserCatalog, userCatalog, type SkillEntry } from './skills.ts';
 
 const run = promisify(execFile);
 const STAGING = join(DATA_DIR, 'skill-import');
@@ -241,17 +241,17 @@ const slug = (s: string) =>
     .slice(0, 60) || 'skill';
 
 function uniqueId(base: string): string {
-  const taken = new Set([...catalog().map((s) => s.id), ...catalog().flatMap((s) => s.dirs), ...readdirSync(SKILLS_DIR)]);
+  const own = existsSync(USER_SKILLS_DIR) ? readdirSync(USER_SKILLS_DIR) : [];
+  const taken = new Set([...catalog().map((s) => s.id), ...catalog().flatMap((s) => s.dirs), ...readdirSync(SKILLS_DIR), ...own]);
   let id = slug(base);
   for (let i = 2; taken.has(id); i++) id = `${slug(base)}-${i}`;
   return id;
 }
 
-function saveCatalog(skills: SkillEntry[]) {
-  const file = join(SKILLS_DIR, 'catalog.json');
-  const doc = JSON.parse(readFileSync(file, 'utf8'));
-  doc.skills = skills;
-  writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
+/** Add user skills to the user's catalog (data folder). */
+function addUserSkills(entries: SkillEntry[]) {
+  const u = userCatalog();
+  saveUserCatalog({ ...u, skills: [...u.skills, ...entries] });
 }
 
 /** Copy the chosen skills from a preview into the library. */
@@ -261,15 +261,15 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
   if (!existsSync(metaFile)) throw new Error('Ön izleme süresi dolmuş; bağlantıyı yeniden yükle.');
   const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as { repo: string; commit: string; dest: string };
   const added: SkillEntry[] = [];
-  const list = catalog();
+  mkdirSync(USER_SKILLS_DIR, { recursive: true });
   for (const rel of dirs) {
     const src = join(meta.dest, rel);
     if (!src.startsWith(meta.dest) || !existsSync(join(src, 'SKILL.md'))) throw new Error(`geçersiz klasör: ${rel}`);
     const fm = frontmatter(readFileSync(join(src, 'SKILL.md'), 'utf8'));
     const id = uniqueId(fm.name || basename(src));
-    cpSync(src, join(SKILLS_DIR, id), { recursive: true, filter: (p) => !/\/(\.git|node_modules|__pycache__)(\/|$)/.test(p) });
+    cpSync(src, join(USER_SKILLS_DIR, id), { recursive: true, filter: (p) => !/\/(\.git|node_modules|__pycache__)(\/|$)/.test(p) });
     const lic = findLicense(src, meta.dest);
-    if (lic && !readdirSync(join(SKILLS_DIR, id)).some((n) => LICENSE_FILE.test(n))) cpSync(lic.file, join(SKILLS_DIR, id, 'LICENSE'));
+    if (lic && !readdirSync(join(USER_SKILLS_DIR, id)).some((n) => LICENSE_FILE.test(n))) cpSync(lic.file, join(USER_SKILLS_DIR, id, 'LICENSE'));
     const entry: SkillEntry & Record<string, unknown> = {
       id,
       title: (fm.name || id).replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
@@ -281,10 +281,9 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
       origin: 'user',
       ...(meta.commit ? { url: `https://github.com/${meta.repo}/tree/${meta.commit}/${rel}`, commit: meta.commit } : {}),
     };
-    list.push(entry);
     added.push(entry);
   }
-  saveCatalog(list);
+  addUserSkills(added);
   rmSync(meta.dest, { recursive: true, force: true });
   rmSync(metaFile, { force: true });
   return added;
@@ -294,9 +293,9 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
 export function createSkill(name: string, description: string, body: string): SkillEntry {
   if (!name.trim() || !description.trim()) throw new Error('Ad ve açıklama gerekli');
   const id = uniqueId(name);
-  mkdirSync(join(SKILLS_DIR, id), { recursive: true });
+  mkdirSync(join(USER_SKILLS_DIR, id), { recursive: true });
   const desc = description.replace(/\s+/g, ' ').trim();
-  writeFileSync(join(SKILLS_DIR, id, 'SKILL.md'), `---\nname: ${id}\ndescription: ${JSON.stringify(desc)}\n---\n\n${body.trim() || `# ${name}\n`}\n`);
+  writeFileSync(join(USER_SKILLS_DIR, id, 'SKILL.md'), `---\nname: ${id}\ndescription: ${JSON.stringify(desc)}\n---\n\n${body.trim() || `# ${name}\n`}\n`);
   const entry: SkillEntry & Record<string, unknown> = {
     id,
     title: name.trim(),
@@ -307,14 +306,13 @@ export function createSkill(name: string, description: string, body: string): Sk
     use: {},
     origin: 'user',
   };
-  saveCatalog([...catalog(), entry]);
+  addUserSkills([entry]);
   return entry;
 }
 
 /** Title, summary, priority and per-role usage rules of any skill. */
 export function updateSkillMeta(id: string, patch: Partial<Pick<SkillEntry, 'title' | 'summary' | 'priority' | 'use'>>) {
-  const list = catalog();
-  const s = list.find((x) => x.id === id);
+  const s = catalog().find((x) => x.id === id);
   if (!s) throw new Error('unknown skill');
   if (patch.title !== undefined) s.title = String(patch.title).slice(0, 120);
   if (patch.summary !== undefined) s.summary = String(patch.summary).slice(0, 600);
@@ -327,16 +325,20 @@ export function updateSkillMeta(id: string, patch: Partial<Pick<SkillEntry, 'tit
     }
     s.use = use;
   }
-  saveCatalog(list);
+  // User skills are edited in place; bundled ones get an override (the repository copy is never written).
+  const u = userCatalog();
+  if (s.origin === 'user') u.skills = u.skills.map((x) => (x.id === id ? { ...x, title: s.title, summary: s.summary, priority: s.priority, use: s.use } : x));
+  else u.overrides[id] = { title: s.title, summary: s.summary, priority: s.priority, use: s.use };
+  saveUserCatalog(u);
   return s;
 }
 
 /** Only skills the user added can be removed; bundled ones stay. */
 export function removeSkill(id: string) {
-  const list = catalog();
-  const s = list.find((x) => x.id === id) as (SkillEntry & { origin?: string }) | undefined;
+  const s = catalog().find((x) => x.id === id) as (SkillEntry & { origin?: string }) | undefined;
   if (!s) throw new Error('unknown skill');
   if (s.origin !== 'user') throw new Error('SelfDrive ile gelen skill silinemez; projede kapatabilirsin.');
-  for (const d of s.dirs) rmSync(join(SKILLS_DIR, d), { recursive: true, force: true });
-  saveCatalog(list.filter((x) => x.id !== id));
+  for (const d of s.dirs) rmSync(join(USER_SKILLS_DIR, d), { recursive: true, force: true });
+  const u = userCatalog();
+  saveUserCatalog({ ...u, skills: u.skills.filter((x) => x.id !== id) });
 }
