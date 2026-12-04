@@ -1044,6 +1044,8 @@ api.post(
     const from = String((req.body ?? {}).from ?? '');
     if (!/^https?:\/\//.test(from)) throw new Error('kaynak adres gerekli');
     const busy = db.projects.list().flatMap((p) => runtime(p.id).busyRoles().map((r) => `${p.name}/${r}`));
+    // a sign-in waiting for the user's approval would be cut off by the restart
+    for (const t of tools.TOOL_SPECS) if (tools.loginTerm(t.id)?.running) busy.push(`${t.id} girişi`);
     return selfUpdate(from, () => busy, () => process.kill(process.pid, 'SIGTERM'));
   }),
 );

@@ -189,6 +189,9 @@ function LoginTerminal({ tool, machineName, onClose }: { tool: Tool; machineName
   const host = useRef<HTMLDivElement>(null);
   const [exit, setExit] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // the terminal lives on that machine; if SelfDrive restarts there, it is gone and nothing waits for the code any more
+  const [lost, setLost] = useState(false);
+  const [run, setRun] = useState(0);
   useEffect(() => {
     const term = new Terminal({
       fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
@@ -215,17 +218,27 @@ function LoginTerminal({ tool, machineName, onClose }: { tool: Tool; machineName
       if (m.type === 'tool-term-exit' && m.id === tool.id) setExit(m.code);
     });
     const input = term.onData((data) => wsSend({ type: 'tool-term-input', id: tool.id, data }));
+    setLost(false);
+    setExit(null);
+    let started = false;
     api('POST', `/tools/${tool.id}/login`, { cols: term.cols, rows: term.rows })
-      .then(() => term.focus())
+      .then(() => ((started = true), term.focus()))
       .catch((e) => setErr(e.message));
+    const watch = setInterval(async () => {
+      if (!started) return;
+      const t = await api<{ running: boolean; exit: number | null } | null>('GET', `/tools/${tool.id}/login`).catch(() => undefined);
+      if (t === undefined) return; // the machine is not answering right now; try again
+      if (!t) setLost(true);
+    }, 3000);
     return () => {
+      clearInterval(watch);
       off();
       input.dispose();
       ro.disconnect();
       term.dispose();
       void api('DELETE', `/tools/${tool.id}/login`).catch(() => {});
     };
-  }, [tool.id]);
+  }, [tool.id, run]);
   return (
     <Modal title={`${tool.name} · giriş · ${machineName}`} onClose={onClose} wide>
       <div className="login-term">
@@ -233,7 +246,16 @@ function LoginTerminal({ tool, machineName, onClose }: { tool: Tool; machineName
           {LOGIN_HINT[tool.id] ?? ''} Bu terminal {machineName} makinesinde çalışıyor; giriş bilgileri o makinede kalır.
         </p>
         {err && <div className="mesh-err">{err}</div>}
-        <div className="login-term-box" ref={host} />
+        {lost && exit === null && (
+          <div className="mesh-err">
+            Giriş terminali {machineName} makinesinde sonlandı (SelfDrive orada yeniden başlamış olabilir); ekrandaki kod artık beklenmiyor. Yeniden başlatıp yeni
+            kodla devam et.{' '}
+            <button className="small-btn" onClick={() => setRun((n) => n + 1)}>
+              Yeniden başlat
+            </button>
+          </div>
+        )}
+        <div className="login-term-box" ref={host} key={run} />
         <div className="row end">
           {exit !== null && <span className={`small ${exit === 0 ? 'ok-text' : 'warn-text'}`}>{exit === 0 ? 'Giriş tamamlandı.' : `Komut ${exit} koduyla bitti.`}</span>}
           <span className="spacer" />
