@@ -13,6 +13,7 @@ import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
 import { execFileSync } from 'node:child_process';
 import { KIND_TR, MAX_LINKS, RETRY_DELAYS, type Failure } from './fallback.ts';
+import * as shared from './shared.ts';
 import { phaseStatus, reworkCount } from './phases.ts';
 import { recordClosure } from './gitpoints.ts';
 import { ACCEPTED_MESSAGE, CANCELLED_MESSAGE, NUDGE_MESSAGE, planMessage, reviseMessage, stacksMessage } from './planning.ts';
@@ -1452,6 +1453,57 @@ export class ProjectRuntime {
       link,
       retry,
     };
+  }
+
+  // ======================= shared project (server/shared.ts) =======================
+
+  /** Linked or unlinked on another machine: guard hook, and the agents get the new rules (system prompt). */
+  onLinksChanged() {
+    const hook = shared.syncHook(this.project);
+    const ls = shared.links(this.project.id);
+    this.event(
+      'shared',
+      ls.length
+        ? `shared with ${ls.map((l) => `${l.peerName} (${l.main === 'here' ? 'main here' : 'main there'})`).join(', ')}; pre-push guard: ${hook}`
+        : `no longer shared; pre-push guard: ${hook}`,
+    );
+    if (hook === 'foreign') this.event('notice', 'shared project: .git/hooks/pre-push already exists and is not SelfDrive\'s; main is not guarded by a hook here');
+    for (const role of ROLES) {
+      const a = this.agents[role];
+      if (!a) continue;
+      if (a.state === 'working') this.pendingRestart[role] = true;
+      else void this.restartAgent(role).catch((e) => this.event('error', `${role}: ${e.message}`));
+    }
+    bus.send({ type: 'shared', projectId: this.project.id });
+  }
+
+  /** Branch changes on the shared remote. */
+  onBranchEvents(ev: shared.BranchEvent[]) {
+    const main = shared.isMain(this.project.id);
+    const lines: string[] = [];
+    let wake = false;
+    for (const e of ev) {
+      const who = e.branch.split('/')[1] ?? '?';
+      const line =
+        e.type === 'new'
+          ? `new branch sd/${e.branch} from ${who}: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+          : e.type === 'commits'
+            ? `sd/${e.branch}: ${e.count} new commit(s), last "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+            : e.type === 'merged'
+              ? `sd/${e.branch} was merged into main (${e.s.sha.slice(0, 8)})`
+              : `sd/${e.branch} was deleted`;
+      this.event('shared', line);
+      lines.push(`- ${line}`);
+      if (main ? e.type === 'new' || e.type === 'commits' : e.type === 'merged') wake = true;
+    }
+    this.post({
+      sender: 'system',
+      recipient: 'manager',
+      kind: 'note',
+      text: `Shared project — changes on origin:\n${lines.join('\n')}${main ? '\nIf a branch is ready, have the auditor verify it before merging into main.' : ''}`,
+      wake,
+    });
+    bus.send({ type: 'shared', projectId: this.project.id });
   }
 
   // ======================= fallback chain (server/fallback.ts) =======================

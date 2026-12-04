@@ -6,6 +6,7 @@ import {
   BellRing,
   CalendarClock,
   Eye,
+  GitMerge,
   Check,
   ChevronDown,
   Copy,
@@ -25,6 +26,7 @@ import {
 import type { Project, ProjectSettings } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { useStore } from '../store.ts';
+import { SharedBadge, SharedProjectModal } from './SharedProject.tsx';
 import { Tip, useAlert, useConfirm } from './ui.tsx';
 
 /**
@@ -155,6 +157,7 @@ export function ProjectToolbar({
   const alert = useAlert();
   const [copied, setCopied] = useState(false);
   const [pill, setPill] = useState<string | null>(null);
+  const [sharedOpen, setSharedOpen] = useState(false);
   const call = (method: string, path: string, body?: unknown) => api(method, path, body).catch((e) => alert('İşlem yapılamadı', e.message));
   const save = (patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${project.id}`, { settings: { ...s, ...patch } });
 
@@ -260,6 +263,8 @@ export function ProjectToolbar({
       )}
       </div>
 
+      <SharedBadge project={project} onOpen={() => setSharedOpen(true)} />
+      {sharedOpen && <SharedProjectModal project={project} onClose={() => setSharedOpen(false)} />}
       <div className="pbar-group">
         {onPlan && (
           <Tip label="Projelendir" hint="Sihirbaz: ne yapılacak, teknoloji, belgeler ve kanban; sen onaylayınca iş başlar">
@@ -424,6 +429,9 @@ export function ProjectToolbar({
               </DropdownMenu.Item>
               <DropdownMenu.Item className="menu-item" onSelect={() => void navigator.clipboard?.writeText(project.path)}>
                 <Copy /> Yolu kopyala
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className="menu-item" onSelect={() => setSharedOpen(true)}>
+                <GitMerge /> Ortak proje (başka makineyle)…
               </DropdownMenu.Item>
 
               <DropdownMenu.Separator className="menu-sep" />

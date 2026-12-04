@@ -4,6 +4,7 @@ import { SKILL_PATH } from './config.ts';
 import { toolsFor } from './mcp.ts';
 import * as db from './db.ts';
 import { docsPromptSection } from './projectDocs.ts';
+import { promptSection as sharedPromptSection } from './shared.ts';
 import { skillsPromptSection } from './skills.ts';
 import type { Project, ProjectSettings, Role } from './types.ts';
 
@@ -42,7 +43,7 @@ as they are (English). Messages only another agent reads may be in English.
 }
 
 function common(project: Project, s: ProjectSettings, role: Role) {
-  return `${languageRule()}${projectRules(project)}${docsPromptSection(project.path)}
+  return `${languageRule()}${projectRules(project)}${docsPromptSection(project.path)}${sharedPromptSection(project, role)}
 ## Being aware of your teammate
 - Everything addressed to you (from your teammate, the user via SelfDrive, wake-ups, heartbeats, triggers, subagent events)
   arrives as a user turn made of blocks headed "[SelfDrive · from <who> · <kind> ...]". Read every block. Nothing is dropped.

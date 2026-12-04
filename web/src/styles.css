@@ -8046,3 +8046,68 @@ html[data-theme='light'] .wd-hero-img {
   color: var(--muted);
   background: var(--ov);
 }
+
+/* ---------- shared project ---------- */
+.shared-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px !important;
+  border-radius: 13px !important;
+  border: 1px solid color-mix(in srgb, var(--accent2) 50%, var(--line2)) !important;
+  background: color-mix(in srgb, var(--accent2) 12%, transparent) !important;
+  color: var(--accent2);
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.shared-badge.main {
+  border-color: color-mix(in srgb, var(--ok) 50%, var(--line2)) !important;
+  background: color-mix(in srgb, var(--ok) 12%, transparent) !important;
+  color: var(--ok);
+}
+.shared-badge svg {
+  width: 14px;
+  height: 14px;
+}
+.shared {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.shared-intro {
+  margin: 0;
+  line-height: 1.5;
+}
+.shared-id {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  align-items: center;
+}
+.shared-id code {
+  overflow-wrap: anywhere;
+}
+.shared-cand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.shared-cand > div:first-child {
+  flex: 1;
+  min-width: 180px;
+}
+.shared-main {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.shared-main label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}

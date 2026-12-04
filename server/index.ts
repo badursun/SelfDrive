@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -30,6 +31,7 @@ import { adapterInfo, getAdapter, resolveBin } from './adapters/registry.ts';
 import * as tools from './tools.ts';
 import * as fsb from './fsBrowse.ts';
 import * as models from './models.ts';
+import * as shared from './shared.ts';
 import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
@@ -282,6 +284,96 @@ api.post(
 );
 
 api.get('/projects', wrap(() => db.projects.list()));
+
+// ---------------- shared projects across machines (server/shared.ts) ----------------
+
+// every project's git identity: a paired machine looks for the same repository here
+api.get(
+  '/git-identities',
+  wrap(async () => Promise.all(db.projects.list().map(async (p) => ({ projectId: p.id, name: p.name, path: p.path, ...(await shared.gitIdentity(p.path)) })))),
+);
+api.get(
+  '/projects/:id/shared',
+  wrap(async (req) => {
+    const p = db.projects.get(pid(req));
+    if (!p) throw new Error('project not found');
+    return { identity: await shared.gitIdentity(p.path), links: shared.links(p.id), main: shared.isMain(p.id), prefix: shared.branchPrefix(), node: mesh.node().id };
+  }),
+);
+api.post(
+  '/projects/:id/links',
+  wrap(async (req) => {
+    ownerOnly(req);
+    const p = db.projects.get(pid(req));
+    if (!p) throw new Error('project not found');
+    const { peerId, peerProjectId, main } = (req.body ?? {}) as { peerId?: string; peerProjectId?: string; main?: 'here' | 'peer' };
+    const peer = mesh.peer(String(peerId));
+    if (!peer?.url || !peer.token) throw new Error('Bu makineye ulaşılamıyor');
+    const theirs = (await mesh.call<any[]>(peer.url, '/mesh/api/git-identities', { token: peer.token })).find((x) => x.projectId === peerProjectId);
+    if (!theirs) throw new Error('O makinede bu proje bulunamadı');
+    const mine = await shared.gitIdentity(p.path);
+    if (!shared.sameRepo(mine, theirs)) throw new Error('İki proje aynı git deposu değil (uzak adres ve ilk commit farklı)');
+    const link: shared.Link = {
+      id: randomUUID(),
+      peerId: peer.id,
+      peerName: peer.name,
+      peerProjectId: theirs.projectId,
+      peerProjectName: theirs.name,
+      main: main === 'peer' ? 'peer' : 'here',
+      remote: mine.remote ?? theirs.remote,
+      createdAt: Date.now(),
+    };
+    await mesh.call(peer.url, `/mesh/api/projects/${encodeURIComponent(theirs.projectId)}/links/mirror`, {
+      token: peer.token,
+      body: { id: link.id, projectId: p.id, projectName: p.name, main: link.main, remote: link.remote },
+    });
+    shared.saveLinks(p.id, [...shared.links(p.id).filter((l) => !(l.peerId === peer.id && l.peerProjectId === link.peerProjectId)), link]);
+    runtime(p.id).onLinksChanged();
+    return link;
+  }),
+);
+// the other side of a link, written by the paired machine itself
+api.post(
+  '/projects/:id/links/mirror',
+  wrap((req) => {
+    const peer = (req as any).meshPeer as mesh.Peer | undefined;
+    if (!peer) throw new Error('only a paired machine writes a mirror link');
+    const p = db.projects.get(pid(req));
+    if (!p) throw new Error('project not found');
+    const b = (req.body ?? {}) as { id: string; projectId: string; projectName: string; main: 'here' | 'peer'; remote: string | null };
+    const link: shared.Link = {
+      id: String(b.id),
+      peerId: peer.id,
+      peerName: peer.name,
+      peerProjectId: String(b.projectId),
+      peerProjectName: String(b.projectName ?? ''),
+      main: b.main === 'here' ? 'peer' : 'here', // their "here" is our "peer"
+      remote: b.remote ?? null,
+      createdAt: Date.now(),
+    };
+    shared.saveLinks(p.id, [...shared.links(p.id).filter((l) => l.id !== link.id && !(l.peerId === peer.id && l.peerProjectId === link.peerProjectId)), link]);
+    runtime(p.id).onLinksChanged();
+    return { ok: true };
+  }),
+);
+api.delete(
+  '/projects/:id/links/:lid',
+  wrap(async (req) => {
+    const peerReq = (req as any).meshPeer as mesh.Peer | undefined;
+    const p = db.projects.get(pid(req));
+    if (!p) throw new Error('project not found');
+    const l = shared.links(p.id).find((x) => x.id === req.params.lid);
+    if (!l) return { ok: true };
+    if (peerReq && peerReq.id !== l.peerId) throw new Error('not your link');
+    shared.saveLinks(p.id, shared.links(p.id).filter((x) => x.id !== l.id));
+    runtime(p.id).onLinksChanged();
+    // removed here by the user: tell the other side too
+    const peer = !peerReq ? mesh.peer(l.peerId) : null;
+    if (peer?.url && peer.token)
+      await mesh.call(peer.url, `/mesh/api/projects/${encodeURIComponent(l.peerProjectId)}/links/${encodeURIComponent(l.id)}`, { token: peer.token, method: 'DELETE' }).catch(() => {});
+    return { ok: true };
+  }),
+);
 
 // "Bana düşenler": everything on this machine that waits for the user, one list (the main machine merges the lists
 // of all paired machines). Sign-in state runs each CLI, so it is cached (see loginCache).
@@ -963,6 +1055,15 @@ startUsage();
 startWatchdog();
 startReports();
 mesh.startMesh(app, onUpgrade);
+// shared projects: fetch origin every few minutes and report branch changes (server/shared.ts)
+setInterval(() => {
+  for (const p of db.projects.list())
+    if (shared.links(p.id).length)
+      void shared
+        .scanBranches(p)
+        .then((ev) => ev.length && runtime(p.id).onBranchEvents(ev))
+        .catch((e) => console.error('[shared]', e.message));
+}, 3 * 60_000).unref();
 onAnyAgentStatus(() => updateCaffeinate());
 
 server.listen(PORT, HOST, () => {
