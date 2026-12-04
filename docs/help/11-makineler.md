@@ -25,6 +25,41 @@ Eşleme iki yönlüdür: iki makine de birbirini listede görür. Bir makineye d
 
 Tailscale yolunda SelfDrive yalnızca o makinenin Tailscale adresinde (`100.x.y.z:1881`) ayrı bir kapı açar; o kapıdan yalnızca makineler arası istekler geçer, internete hiçbir port açılmaz. İnternet yolunda düz `http` reddedilir.
 
+## Yeni bir makineye SelfDrive kurmak
+
+SelfDrive olmayan bir makineye (ör. Tailscale ağındaki bir Linux sunucu) tek komutla kurabilirsin:
+
+1. Makineler penceresinde **Yeni makineye kur** → **Kurulum komutu oluştur**. 30 dakika geçerli bir komut çıkar:
+   `curl -fsSL http://100.x.y.z:1881/mesh/install/… | sh`
+2. Komutu yeni makinede bir terminalde çalıştır (Linux sunucuda `root` ile, Mac'te kendi kullanıcınla).
+3. Bitince yeni makine bu makineyle kendiliğinden eşlenir ve listede görünür.
+
+Kurucu ne yapar:
+
+- Platformu tanır (macOS; Linux x64/arm64, glibc). SelfDrive paketini bu makineden, Node.js'i nodejs.org'dan indirir ve
+  ikisinin özetini (SHA-256) sürüm bilgisindeki değerle karşılaştırır; tutmazsa durur.
+- `~/.selfdrive` altına kurar; sistemdeki Node'a ve paketlere dokunmaz.
+- Sistem servisi kurar (macOS'ta launchd, Linux'ta systemd): açılışta başlar, çökerse yeniden kalkar.
+- Linux'ta `root` ile çalıştırılırsa ayrı bir **`selfdrive`** kullanıcısı oluşturur ve SelfDrive'ı onunla çalıştırır;
+  ajanlar hiçbir zaman root olarak çalışmaz.
+- `selfdrive` komutunu bırakır: `selfdrive status`, `logs`, `restart`, `stop`, `rollback` (önceki sürüme dön), `uninstall`.
+
+Aynı komutu sonradan yeniden çalıştırmak SelfDrive'ı günceller; veriler, eşleşmeler ve kurulu ajan araçları korunur.
+
+Kurulum komutu oluşturmak için bu makinede hazır bir **sürüm paketi** olmalı: SelfDrive klasöründe `pnpm release`
+(Linux paketleri Docker ile derlenir).
+
+## Ajan araçları ve giriş
+
+Makine seçici → **ajan araçları** penceresi, ekrandaki makinede Claude Code, Codex ve opencode'un kurulu olup olmadığını,
+sürümünü ve giriş yapılıp yapılmadığını gösterir.
+
+- **Kur / Güncelle / Kaldır:** Araç npm'den SelfDrive'ın kendi klasörüne (`~/.selfdrive/tools`) kurulur. Kurmadan önce
+  paket npm'de sorgulanır: kullanımdan kaldırılmışsa kurulmaz, uzun süredir yayınlanmıyorsa uyarı verilir.
+- **Giriş yap:** Aracın kendi giriş akışı o makinede gerçek bir terminalde açılır, sen tarayıcıda görürsün. Böylece başında
+  olmadığın bir sunucuda da aboneliğini etkinleştirebilirsin. Codex cihaz koduyla giriş yapar (bağlantı + kod); Claude Code
+  ve opencode bir bağlantı verir, onaylayınca kodu terminale yapıştırırsın. Giriş bilgileri o makinede kalır.
+
 ## Güvenlik
 
 - Kodu bilmeyen kimse eşleyemez; 5 hatalı denemede kod geçersiz olur.

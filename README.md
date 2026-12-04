@@ -63,6 +63,18 @@ For development (auto-reload, UI on port 5317): `pnpm dev`.
 
 Menu bar app (optional): `menubar/build.sh --install` builds and opens `~/Applications/SelfDrive Menu.app`.
 
+### On another machine
+
+From a machine that already runs SelfDrive: **Makineler → Yeni makineye kur** gives a one-line command
+(`curl -fsSL http://<tailnet-ip>:1881/mesh/install/<token> | sh`, valid for 30 minutes). Run it on the new machine
+(macOS, or Linux x64/arm64 with glibc). The installer downloads the release bundle from your machine and the
+official Node.js build, checks both against the sha256 pinned in the release manifest, installs into `~/.selfdrive`,
+sets up launchd or systemd, and pairs the new machine with yours. On Linux as root it runs SelfDrive as a dedicated
+`selfdrive` user. Manage it with `selfdrive status | logs | restart | rollback | uninstall`; running the command again
+updates it.
+
+Release bundles are built with `pnpm release` (Docker is needed for the Linux bundles) into `release/`.
+
 ## First project
 
 1. **Proje ekle** (Add project): pick a folder. The project's `CLAUDE.md` / `AGENTS.md` are picked up.
