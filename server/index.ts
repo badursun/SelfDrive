@@ -1092,6 +1092,8 @@ startWatchdog();
 startReports();
 mesh.startMesh(app, onUpgrade);
 mail.onDeliver((projectId, t, it) => runtime(projectId).deliverMail(t, it));
+// mailbox items the other machine missed (it was off): try again every minute
+setInterval(() => void mail.flushOutbox().catch((e) => console.error('[mail]', e.message)), 60_000).unref();
 // shared projects: fetch origin every few minutes and report branch changes (server/shared.ts)
 setInterval(() => {
   for (const p of db.projects.list())

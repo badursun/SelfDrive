@@ -14,6 +14,7 @@ interface Item {
   kind: 'message' | 'request' | 'reply' | 'event' | 'close' | 'reopen';
   text: string;
   ts: number;
+  pending?: boolean;
 }
 interface Thread {
   id: string;
@@ -205,6 +206,11 @@ function ThreadView({ project, t, me, peerName }: { project: Project; t: Thread;
                       <span className="muted">→</span>
                       <span className={`role-chip r-${it.toRole}`}>{ROLE_TR[it.toRole]}</span>
                     </>
+                  )}
+                  {it.pending && (
+                    <span className="mb-wait here" title="Diğer makine kapalıydı; açılınca kendiliğinden gönderilecek">
+                      gönderilmeyi bekliyor
+                    </span>
                   )}
                   <span className="muted">
                     {K.tr} · {new Date(it.ts).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}

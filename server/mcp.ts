@@ -163,6 +163,24 @@ export const TOOLS: ToolDef[] = [
       return c.rt.sendMessage(c.role, target, kind, text, task_id ?? null);
     },
   },
+  {
+    name: 'project_pause',
+    roles: ['manager'],
+    description:
+      'Pause the whole project when the user asks you to stop, pause or take a break: every agent finishes its current step at a safe point and stops; ' +
+      'pending messages are kept and the user resumes it from the UI (or it resumes by itself after resume_in_minutes). ' +
+      "This is the only way to pause — never operate SelfDrive's own UI or HTTP API (browser clicks, curl) to control the project.",
+    input: {
+      reason: z.string().min(1).describe('one line, shown to the user'),
+      resume_in_minutes: z.number().int().min(1).max(7 * 24 * 60).optional().describe('resume by itself after this long; omit to wait for the user'),
+    },
+    run: ({ reason, resume_in_minutes }, c) => {
+      if (c.rt.project.hold) return 'The project is already paused.';
+      const resumeAt = resume_in_minutes ? Date.now() + resume_in_minutes * 60_000 : null;
+      void c.rt.hold(false, { reason: 'user', note: `Yönetici duraklattı: ${reason}`, resumeAt });
+      return `Pausing: every agent stops at a safe point (you too, when this turn ends).${resumeAt ? ` It resumes by itself at ${new Date(resumeAt).toISOString()}.` : ' The user resumes it.'} Finish this turn with a short summary for the user.`;
+    },
+  },
   // ---------------- shared project mailbox (several machines) ----------------
   {
     name: 'shared_mail_send',

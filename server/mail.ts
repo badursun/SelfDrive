@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS mail_items (
 );
 CREATE INDEX IF NOT EXISTS mail_items_thread ON mail_items(thread_id, ts);
 `);
+// written here but not yet accepted by the other machine (it was off or unreachable): resent by flushOutbox()
+if (!(db.prepare('PRAGMA table_info(mail_items)').all() as Row[]).some((c) => c.name === 'unsent')) db.exec('ALTER TABLE mail_items ADD COLUMN unsent INTEGER NOT NULL DEFAULT 0');
 
 export type MailKind = 'message' | 'request' | 'reply' | 'event' | 'close' | 'reopen';
 export type Sender = Role | 'user' | 'system';
@@ -78,6 +80,8 @@ export interface Item {
   kind: MailKind;
   text: string;
   ts: number;
+  /** written here, not yet accepted by the other machine */
+  pending?: boolean;
 }
 
 type Row = Record<string, any>;
@@ -107,6 +111,7 @@ const toItem = (r: Row): Item => ({
   kind: r.kind,
   text: r.text,
   ts: r.ts,
+  ...(r.unsent ? { pending: true } : {}),
 });
 
 export function threads(projectId: string, opts: { closed?: boolean; q?: string } = {}): (Thread & { last: Item | null; count: number })[] {
@@ -239,7 +244,11 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
   saveThread(t);
   saveItem(item, projectId);
   bus.send({ type: 'mail', projectId });
-  const delivered = await replicate(projectId, t, [item]);
+  // anything older still waiting for this thread goes along, in order
+  const backlog = (db.prepare('SELECT * FROM mail_items WHERE thread_id = ? AND unsent = 1 AND id != ? ORDER BY ts').all(t.id, item.id) as Row[]).map(toItem);
+  const delivered = await replicate(projectId, t, [...backlog, item]);
+  const ids = [...backlog.map((i) => i.id), item.id];
+  db.prepare(`UPDATE mail_items SET unsent = ? WHERE id IN (${ids.map(() => '?').join(',')})`).run(delivered ? 0 : 1, ...ids);
   return { thread: t, item, delivered };
 }
 
@@ -273,3 +282,17 @@ export async function branchEvent(projectId: string, branch: string, text: strin
   });
   if (merged) await write(projectId, { from: 'system', toRole: null, kind: 'close', text: 'main\'e birleştirildi; konu kapandı.', threadId: r.thread.id });
 }
+
+/** Resend what the other machine has not accepted yet (it was off); safe to repeat — the receiver ignores known ids. */
+export async function flushOutbox() {
+  const rows = db.prepare('SELECT DISTINCT thread_id, project_id FROM mail_items WHERE unsent = 1').all() as Row[];
+  for (const r of rows) {
+    const t = thread(r.thread_id);
+    if (!t) continue;
+    const items = (db.prepare('SELECT * FROM mail_items WHERE thread_id = ? AND unsent = 1 ORDER BY ts').all(t.id) as Row[]).map(toItem);
+    try {
+      if (await replicate(r.project_id, t, items)) db.prepare('UPDATE mail_items SET unsent = 0 WHERE thread_id = ? AND unsent = 1').run(t.id);
+    } catch {}
+  }
+}
+export const unsentCount = (projectId: string) => (db.prepare('SELECT COUNT(*) AS n FROM mail_items WHERE project_id = ? AND unsent = 1').get(projectId) as Row).n as number;

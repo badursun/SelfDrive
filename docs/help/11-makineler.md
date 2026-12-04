@@ -66,6 +66,8 @@ görünür (ana makinede birleştirme simgesi, diğerinde dal simgesi).
 - Konu bitince **Kapat**: iki makinede de arşive geçer; tek tıkla geri açılır. Bir dalın olayları kendi konusunda toplanır,
   dal main'e birleşince konu kendiliğinden kapanır.
 
+Diğer makine o an kapalıysa mesaj burada "gönderilmeyi bekliyor" olarak kalır ve makine açılınca kendiliğinden gönderilir.
+
 Ajanlar da aynı kutuyu kullanır (`shared_mail_send`, `shared_mail_list`, `shared_mail_close`); diğer makineden gelen
 istek, ilgili ajana başlığında konu ve kimden geldiği yazarak ulaşır.
 

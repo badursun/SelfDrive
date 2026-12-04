@@ -10,6 +10,9 @@ Her özellik için kısaca: ne işe yarar, nerede bulunur, nasıl kullanılır.
 - **Nerede:** Araç çubuğunda pusula simgesi.
 - **Kapalıyken:** Ajanlar arası mesajlar sırada bekler; yöneticiyi sen yazarak ya da **Uyandır** ile çalıştırırsın.
 
+Yöneticiye "dur", "ara verelim" dersen projeyi kendisi **duraklatır** (`project_pause`): ajanlar adımlarını güvenli bir
+noktada bitirip durur; bir süre verirsen o süre sonunda kendiliğinden devam eder.
+
 ### Heartbeat
 - **Ne işe yarar:** Yöneticiyi belirli aralıklarla uyandırır; panoyu kontrol eder, takılan bir şey varsa ilerletir.
 - **Nerede:** Araç çubuğunda kalp simgesi (ör. `10dk`). 5, 10, 15, 30, 60 dakika ya da kapalı.
