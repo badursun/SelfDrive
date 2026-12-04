@@ -425,6 +425,7 @@ export type ServerMessage =
   | { type: 'message'; projectId: string; message: AgentMessage }
   | { type: 'subagent'; projectId: string; subagent: Subagent }
   | { type: 'global'; settings: GlobalSettings; caffeinated: boolean }
+  | { type: 'points'; projectId: string }
   | { type: 'report'; projectId: string; id: string; title: string; summary: string }
   | { type: 'watchdog'; state: import('./watchdog.ts').WatchdogState }
   | { type: 'usage'; usage: import('./usage.ts').ProviderUsage[] }

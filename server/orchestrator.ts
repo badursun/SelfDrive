@@ -12,6 +12,7 @@ import { parseCodexRollout } from './adapters/codexRollout.ts';
 import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
 import { phaseStatus, reworkCount } from './phases.ts';
+import { recordClosure } from './gitpoints.ts';
 import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolEntry } from './verify.ts';
 import {
   ROLE_VIEW,
@@ -974,6 +975,7 @@ export class ProjectRuntime {
 
   setTaskStatus(t: Task, status: TaskStatus, by: Party) {
     db.tasks.update(t.id, { status }, by);
+    if (status === 'done' && t.status !== 'done') void recordClosure(this.project.id, this.project.path, t, by);
     this.driveStreak = 0;
     this.event('task', `#${t.id} ${t.title}: ${t.status} → ${status} (${by})`);
     this.fire('task_status', `#${t.id} ${t.title}: ${t.status} -> ${status}`);

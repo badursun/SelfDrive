@@ -132,3 +132,18 @@ Daha sıkı entegrasyon (hook'lar, model listesi) için `server/adapters/registr
 - Yalnızca `/api/local` ile konuşur: sadece bu Mac'ten (loopback, proxy başlığı yok, Origin yok) ve her başlangıçta
   değişen `~/.selfdrive/local-token` (0600) ile. Parolalı API'ye erişimi yoktur. Yeniden başlatmak için gereken komut
   `~/.selfdrive/daemon.json` içinde durur (sunucu her açılışta yazar).
+
+## Gece çalışması için
+
+- **Duraklat / Güvenli yeniden başlat:** ajanlar adımlarını güvenli noktada bitirir; güncellemeden sonra aynı oturumlarla
+  kaldıkları yerden devam ederler (Ayarlar > Sistem, menü çubuğu).
+- **Kullanım ve limitler:** KULLANIM (SİSTEM'in üstünde) yapay zekâ başına 5 saatlik / haftalık pencereler ve Claude
+  oturumunun bitiş tarihi. Limit dolunca proje duraklar, sıfırlanınca kendiliğinden devam eder.
+- **Bekçi:** sağ çubuğun altındaki küçük karakter. Uzun süren komutları sorar / sana bildirir / (tam otomatikte) keser,
+  bellek baskısı kritikse projeleri duraklatır.
+- **Sabah raporu:** her gün belirlenen saatte (ve istenen aralık için GEÇMİŞ > Rapor) bitenler, geri dönenler, engelliler,
+  senden beklenen kararlar, olaylar, commit'ler, faz ilerlemesi.
+- **Pano disiplini:** WIP sınırı (varsayılan 1), 3 kez geri dönen görev bölünür, fazlar (görev başlığındaki P01, P02…)
+  izlenir; mevcut faz bitince yönetici sana sorar (ya da ayara göre kendisi geçer).
+- **Kontrol noktaları:** biten her görevin git kaydı (commit'ler, değişen satırlar, `refs/selfdrive/task-<id>`), fark
+  görüntüleme ve tek tıkla `git revert`.

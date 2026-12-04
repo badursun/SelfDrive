@@ -15,10 +15,11 @@ import { Subagents } from './Subagents.tsx';
 import { AttentionDialog } from './AttentionDialog.tsx';
 import { Processes } from './Processes.tsx';
 import { ProjectToolbar } from './ProjectToolbar.tsx';
-import { ChevronDown, FileBarChart, FileText, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, FileBarChart, FileText, GitCommitHorizontal, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { DocsPanel } from './DocsPanel.tsx';
 import { WatchdogBuddy, WatchdogPanel } from './Watchdog.tsx';
+import { PointsPanel } from './PointsPanel.tsx';
 import { VerificationPanel } from './VerificationPanel.tsx';
 import { AuditorPanel } from './AuditorPanel.tsx';
 import { Tip } from './ui.tsx';
@@ -56,8 +57,8 @@ export function ProjectView({ project }: { project: Project }) {
   const vLayout = useDefaultLayout({ id: 'selfdrive-vertical', storage: localStorage });
   const hLayout = useDefaultLayout({ id: 'selfdrive-agents', storage: localStorage });
   const rLayout = useDefaultLayout({ id: 'selfdrive-right', storage: localStorage });
-  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | null>(() => (localStorage.getItem('selfdrive.right') as any) || null);
-  const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog') => {
+  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points' | null>(() => (localStorage.getItem('selfdrive.right') as any) || null);
+  const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points') => {
     const next = right === v ? null : v;
     setRight(next);
     if (next) localStorage.setItem('selfdrive.right', next);
@@ -218,6 +219,7 @@ export function ProjectView({ project }: { project: Project }) {
                 {right === 'skills' && <SkillsPanel project={project} />}
                 {right === 'docs' && <DocsPanel project={project} />}
                 {right === 'watchdog' && <WatchdogPanel />}
+                {right === 'points' && <PointsPanel project={project} />}
                 {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} flash={turnFlash.auditor} />}
               </Panel>
             </>
@@ -262,6 +264,11 @@ export function ProjectView({ project }: { project: Project }) {
           <Tip label="Belgeler" hint="Ajanların okuyacağı ek belgeler — projede durur, CLAUDE.md / AGENTS.md'ye otomatik eklenir" side="left">
             <button className={right === 'docs' ? 'active' : ''} onClick={() => toggleRight('docs')} aria-label="Belgeler">
               <FileText />
+            </button>
+          </Tip>
+          <Tip label="Kontrol noktaları" hint="Biten görevlerin git kaydı: commit'ler, değişen satırlar, tek tıkla geri alma" side="left">
+            <button className={right === 'points' ? 'active' : ''} onClick={() => toggleRight('points')} aria-label="Kontrol noktaları">
+              <GitCommitHorizontal />
             </button>
           </Tip>
           <span className="rb-spacer" />

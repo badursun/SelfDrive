@@ -20,6 +20,7 @@ import { metrics, startMetrics } from './sysmetrics.ts';
 import { startUsage, usageView } from './usage.ts';
 import { startWatchdog, watchdogState } from './watchdog.ts';
 import { buildReport, markSeen, startReports, storedReports } from './report.ts';
+import { pointDiff, revertPoint, taskPoints } from './gitpoints.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
@@ -285,6 +286,20 @@ api.get(
 api.post('/system/safe-restart', wrap((req) => void safeRestart({ timeoutMin: Number(req.body?.timeoutMin) || undefined }).catch((e) => console.error('[safe-restart]', e.message))));
 api.get('/system/update', wrap(() => updateState()));
 api.get('/system/watchdog', wrap(() => watchdogState()));
+// Git checkpoints of closed tasks (server/gitpoints.ts).
+api.get('/projects/:id/points', wrap((req) => taskPoints(pid(req))));
+api.get('/projects/:id/points/:taskId/diff', wrap((req) => pointDiff(pid(req), runtime(pid(req)).project.path, Number(req.params.taskId))));
+api.post(
+  '/projects/:id/points/:taskId/revert',
+  wrap(async (req) => {
+    const rt = runtime(pid(req));
+    if (rt.agents.developer?.state === 'working') throw new Error('Yazılımcı çalışırken geri alınmaz; önce projeyi duraklat');
+    const r = await revertPoint(pid(req), rt.project.path, Number(req.params.taskId));
+    rt.event('task', `user reverted #${req.params.taskId} (${r.reverted} commit)`);
+    rt.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: Number(req.params.taskId), text: `I reverted the ${r.reverted} commit(s) of task #${req.params.taskId} (git revert). Its changes are no longer in the code.` });
+    return r;
+  }),
+);
 // Project reports: any period on demand; the daily ones are stored (last 14).
 api.get('/projects/:id/report', wrap((req) => buildReport(pid(req), Number(req.query.since) || Date.now() - 12 * 3600_000, Number(req.query.until) || Date.now())));
 api.get('/projects/:id/reports', wrap((req) => storedReports(pid(req)).map(({ id, at, seen, report }) => ({ id, at, seen, done: report.done.length, since: report.since, until: report.until }))));
