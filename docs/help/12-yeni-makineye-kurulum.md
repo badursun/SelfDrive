@@ -49,7 +49,10 @@ Kurucu sırasıyla şunları yapar ve her adımı ekrana yazar:
 
 Son satırda `✓ SelfDrive … kuruldu` ve `Eşlendi: …` yazar.
 
-**4. Yeni makineyi kullanmaya başla.** Kaynak makinede makine seçiciden yeni makineyi seç; ekran ona geçer.
+**4. Yeni makineyi kullanmaya başla.** Kaynak makinede makine seçiciden yeni makineyi seç; ekran ona geçer. Yeni makineye
+ayrıca parola koymana gerek yok: onu kaynak makineden, eşleme üzerinden yönetirsin. İstersen sonra o makinenin kendi
+parolasını `selfdrive setup-link` ile verilen tek kullanımlık bağlantıdan belirleyebilirsin; kodu yalnızca SelfDrive'ın
+çalıştığı hesap okuyabildiği için o makinedeki başka biri senden önce parola koyamaz.
 
 - **Ajan araçları:** makine seçici → **… ajan araçları**. Claude Code, Codex ya da opencode'u oradan kur.
 - **Giriş yap:** aynı pencerede **Giriş yap**; aracın giriş akışı o makinede açılır, sen tarayıcında görürsün. Aboneliğini
@@ -68,6 +71,8 @@ Son satırda `✓ SelfDrive … kuruldu` ve `Eşlendi: …` yazar.
 | `selfdrive restart` / `stop` / `start` | servisi yönetir |
 | `selfdrive pair-code` | bu makine için 10 dakikalık eşleme kodu (başka bir makineden eklemek için) |
 | `selfdrive invite` | bu makineden başka bir makineye kurulum komutu |
+| `selfdrive setup-link` | ilk parola için tek kullanımlık bağlantıyı yeniden gösterir |
+| `selfdrive reset-password` | parolayı siler, herkesin oturumunu kapatır, yeni parola için bağlantı verir |
 | `selfdrive rollback` | önceki sürüme döner |
 | `selfdrive uninstall` | servisi ve programı kaldırır (veriler kalır) |
 

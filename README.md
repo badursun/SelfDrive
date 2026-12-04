@@ -70,7 +70,9 @@ curl -fsSL https://github.com/badursun/SelfDrive/releases/latest/download/instal
 The installer downloads the release bundle for your platform and the official Node.js build, checks both against the
 sha256 pinned in the release manifest, installs into `~/.selfdrive`, and starts SelfDrive as a service (launchd or
 systemd). Nothing else is needed on the machine. On Linux as root it creates a `selfdrive` user and runs as that user.
-Then open http://127.0.0.1:1881 **on that machine** and choose a password.
+At the end it opens (or, on a server, prints) a one-time link, `http://127.0.0.1:1881/#kurulum=ABCD-EFGH`: open it
+**on that machine** and choose a password. The code in it can only be read by the account SelfDrive runs as, so
+nobody else on that machine can set the password first. Lost the link: `selfdrive setup-link`.
 
 `selfdrive status | logs | restart | rollback | uninstall` manages it; running the command again updates it.
 
@@ -84,8 +86,9 @@ pnpm build
 pnpm start
 ```
 
-Open http://127.0.0.1:1881 **on the same machine** and choose a password. Later sign-ins, including through a
-tunnel, use that password.
+`pnpm start` prints a one-time setup link (`http://127.0.0.1:1881/#kurulum=…`): open it **on the same machine** and
+choose a password. Later sign-ins, including through a tunnel, use that password. Forgot it:
+`node scripts/reset-password.mjs` prints a new link.
 
 For development (auto-reload, UI on port 5317): `pnpm dev`.
 
