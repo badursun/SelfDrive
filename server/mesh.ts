@@ -227,7 +227,7 @@ export async function checkPeers() {
     peers().map(async (p) => {
       if (!p.url) return status.set(p.id, { online: false, checked: Date.now(), error: 'Bu makineden ulaşılabilir adresi yok' });
       try {
-        const h = await call<Hello>(p.url, '/mesh/hello', { timeoutMs: 4000 });
+        const h = await call<Hello>(p.url, '/mesh/hello', { timeoutMs: 4000, token: p.token });
         if (h.id !== p.id) throw new Error('Bu adreste başka bir SelfDrive var');
         status.set(p.id, { online: true, checked: Date.now(), version: h.version, name: h.name, build: h.build ?? null, installed: !!h.installed });
       } catch (e: any) {
@@ -266,32 +266,38 @@ export async function discover() {
 // ---------------- pairing ----------------
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
-let code: { value: string; expires: number; tries: number } | null = null;
-const activeCode = () => (code && code.expires > Date.now() && code.tries < 5 ? code : null);
+let code: { value: string; expires: number; tries: number; byIp: Map<string, number> } | null = null;
+/** Wrong tries: 3 per address, 20 in all. Guessing stays hopeless (31^6 codes) and one stranger cannot burn the code. */
+const PER_IP = 3;
+const TOTAL = 20;
+const activeCode = () => (code && code.expires > Date.now() && code.tries < TOTAL ? code : null);
 
 export function newCode(ttlMs = 10 * 60_000) {
   const pick = () => Array.from(randomBytes(6), (b) => ALPHABET[b % ALPHABET.length]).join('');
   const v = pick();
-  code = { value: `${v.slice(0, 3)}-${v.slice(3)}`, expires: Date.now() + ttlMs, tries: 0 };
+  code = { value: `${v.slice(0, 3)}-${v.slice(3)}`, expires: Date.now() + ttlMs, tries: 0, byIp: new Map() };
   return { code: code.value, expires: code.expires };
 }
 export const cancelCode = () => void (code = null);
 export const codeView = () => {
   const c = activeCode();
-  return c ? { code: c.value, expires: c.expires, triesLeft: 5 - c.tries } : null;
+  return c ? { code: c.value, expires: c.expires, triesLeft: TOTAL - c.tries } : null;
 };
 
 const norm = (s: string) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** Their side of pairing: a peer presents our code and its own token for us. */
-function acceptPair(body: any): { id: string; name: string; version: string; token: string } {
+function acceptPair(body: any, ip = '?'): { id: string; name: string; version: string; token: string } {
   const c = activeCode();
   if (!c) throw Object.assign(new Error('Bu makinede geçerli bir eşleme kodu yok (süresi dolmuş olabilir)'), { status: 403 });
+  const mine = c.byIp.get(ip) ?? 0;
+  if (mine >= PER_IP) throw Object.assign(new Error('Bu adresten çok fazla hatalı deneme; yeni bir kod oluşturun'), { status: 429 });
   const a = Buffer.from(norm(body?.code)),
     b = Buffer.from(norm(c.value));
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     c.tries++;
-    throw Object.assign(new Error(`Kod hatalı (${Math.max(0, 5 - c.tries)} deneme kaldı)`), { status: 403 });
+    c.byIp.set(ip, mine + 1);
+    throw Object.assign(new Error(`Kod hatalı (${Math.max(0, PER_IP - mine - 1)} deneme kaldı)`), { status: 403 });
   }
   code = null; // one use
   const from = body?.from ?? {};
@@ -419,11 +425,16 @@ const invite = (token: string) => {
 /** Routes other machines call. `api` is the app's own API router, reused as-is for an authenticated peer. */
 export function meshRouter(api: express.Router) {
   const r = express.Router();
-  r.get('/hello', (_req, res) => (node().enabled ? res.json(hello()) : res.status(404).json({ error: 'makineler arası bağlantı kapalı' })));
+  r.get('/hello', (req, res) => {
+    if (!node().enabled) return res.status(404).json({ error: 'makineler arası bağlantı kapalı' });
+    // the exact build is for paired machines only (it tells which fixes a machine lacks)
+    const h = hello();
+    res.json(peerOf(req) ? h : { ...h, build: null, installed: false });
+  });
   r.post('/pair', express.json(), (req, res) => {
     if (!node().enabled) return res.status(404).json({ error: 'makineler arası bağlantı kapalı' });
     try {
-      res.json(acceptPair(req.body));
+      res.json(acceptPair(req.body, req.socket.remoteAddress ?? '?'));
     } catch (e: any) {
       res.status(e.status ?? 400).json({ error: e.message });
     }
@@ -489,6 +500,9 @@ export function forward(req: IncomingMessage, res: ServerResponse, peerId: strin
     }
     const h: Record<string, string | string[]> = {};
     for (const [k, v] of Object.entries(r.headers)) if (v !== undefined && !['set-cookie', 'connection', 'transfer-encoding'].includes(k)) h[k] = v;
+    // served from this machine's own origin: never as a page that could run the other machine's script here
+    h['x-content-type-options'] = 'nosniff';
+    h['content-security-policy'] = "sandbox; default-src 'none'";
     res.writeHead(r.statusCode ?? 502, h);
     r.pipe(res);
   });

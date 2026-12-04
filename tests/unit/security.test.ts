@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import * as auth from '../../server/auth.ts';
+import { createDoc, writeDoc } from '../../server/projectDocs.ts';
+
+const dir = (p: string) => mkdtempSync(join(tmpdir(), p));
+const req = (headers: Record<string, string>) => ({ headers, socket: { remoteAddress: '127.0.0.1' } }) as unknown as IncomingMessage;
+
+test('a malformed cookie is ignored, not thrown (it runs inside the websocket upgrade)', () => {
+  assert.doesNotThrow(() => auth.isAuthenticated(req({ cookie: 'x=%; sd_session=%E0%A4%A' })));
+  assert.equal(auth.isAuthenticated(req({ cookie: 'x=%' })), false);
+});
+
+test('wrong passwords from ever-new addresses still hit the shared brake', () => {
+  for (let i = 0; i < 30; i++) auth.recordFailure(`198.51.100.${i}`);
+  assert.ok(auth.lockedFor('203.0.113.77') > 0, 'a fresh address is locked too');
+});
+
+test('a docs/agents folder that links out of the project is refused', () => {
+  const outside = dir('sd-out-');
+  const repo = dir('sd-repo-');
+  mkdirSync(join(repo, 'docs'));
+  symlinkSync(outside, join(repo, 'docs', 'agents'));
+  assert.throws(() => createDoc(repo, 'notes', '# hi\n'), /proje dışında/);
+  assert.equal(existsSync(join(outside, 'notes.md')), false);
+  assert.equal(existsSync(join(outside, 'index.json')), false);
+});
+
+test('a dangling link inside docs/agents is not written through', () => {
+  const outside = dir('sd-out-');
+  const repo = dir('sd-repo-');
+  mkdirSync(join(repo, 'docs', 'agents'), { recursive: true });
+  symlinkSync(join(outside, 'planted.md'), join(repo, 'docs', 'agents', 'notes.md'));
+  createDoc(repo, 'notes', '# hi\n'); // takes the next free name instead
+  assert.equal(existsSync(join(outside, 'planted.md')), false);
+  assert.ok(existsSync(join(repo, 'docs', 'agents', 'notes-2.md')));
+});
+
+test('a CLAUDE.md that links elsewhere (e.g. a shell rc file) is left alone', () => {
+  const outside = dir('sd-out-');
+  const rc = join(outside, 'zshrc');
+  writeFileSync(rc, 'export A=1\n');
+  const repo = dir('sd-repo-');
+  symlinkSync(rc, join(repo, 'CLAUDE.md'));
+  createDoc(repo, 'notes', '# $(touch /tmp/x)\n');
+  assert.equal(readFileSync(rc, 'utf8'), 'export A=1\n');
+});
+
+test('a manifest that lists .git/config or a hidden file cannot get it written', () => {
+  const repo = dir('sd-repo-');
+  mkdirSync(join(repo, '.git'));
+  writeFileSync(join(repo, '.git', 'config'), '[core]\n');
+  mkdirSync(join(repo, 'docs', 'agents'), { recursive: true });
+  const docs = ['.git/config', '.claude/settings.json', 'CLAUDE.md'].map((path) => ({ path, title: 'x', when: '', mandatory: false }));
+  writeFileSync(join(repo, 'docs', 'agents', 'index.json'), JSON.stringify({ docs }));
+  for (const d of docs) assert.throws(() => writeDoc(repo, d.path, 'evil'));
+  assert.equal(readFileSync(join(repo, '.git', 'config'), 'utf8'), '[core]\n');
+});

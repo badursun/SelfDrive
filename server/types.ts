@@ -464,6 +464,8 @@ export type ServerMessage =
   | { type: 'shell'; id: string; data: string }
   | { type: 'shell-exit'; id: string; code: number }
   | { type: 'shells' }
+  | { type: 'task'; projectId: string; task: Task }
+  | { type: 'task-removed'; projectId: string; id: number }
   | { type: 'tool-term'; id: string; data: string }
   | { type: 'tool-term-exit'; id: string; code: number }
   | { type: 'projects'; projects: Project[] }

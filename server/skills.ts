@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs';
 import { join, normalize, relative, sep } from 'node:path';
 import { DATA_DIR, ROOT } from './config.ts';
 import type { Role } from './types.ts';
@@ -153,6 +153,11 @@ function resolveSkillFile(entry: SkillEntry, rel: string): string {
   const full = normalize(join(base, rel));
   const inside = entry.dirs.some((d) => full.startsWith(join(base, d) + sep));
   if (!inside) throw new Error('file is not part of this skill');
+  // symlinks are resolved: a link in an imported skill must not reach ~/.ssh or the SelfDrive data folder
+  if (existsSync(full)) {
+    const real = realpathSync(full);
+    if (!entry.dirs.some((d) => existsSync(join(base, d)) && real.startsWith(realpathSync(join(base, d)) + sep))) throw new Error('file is not part of this skill');
+  }
   return full;
 }
 

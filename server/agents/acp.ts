@@ -1,5 +1,5 @@
 import { classifyText } from '../fallback.ts';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import type { AgentConfig } from '../types.ts';
 import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
@@ -223,6 +223,13 @@ export class AcpAgent extends AgentRuntime {
     const root = resolve(this.host.project.path);
     const full = resolve(root, isAbsolute(p) ? p : p);
     if (full !== root && !full.startsWith(root + '/')) throw new Error(`path outside project: ${p}`);
+    // and after symlinks: the nearest existing part of the path must still be in the project
+    const realRoot = realpathSync(root);
+    let probe = full;
+    while (!existsSync(probe) && probe !== dirname(probe)) probe = dirname(probe);
+    const real = realpathSync(probe);
+    if (real !== realRoot && !real.startsWith(realRoot + '/')) throw new Error(`path outside project (link): ${p}`);
+    if (lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(full)) throw new Error(`broken link: ${p}`);
     return full;
   }
 }

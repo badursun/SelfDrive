@@ -74,6 +74,9 @@ export async function selfUpdate(from: string, busy: () => string[], restart: ()
       const file = get(`BUNDLE_${t}_FILE`),
         sum = get(`BUNDLE_${t}_SHA`);
       if (!version || !file || !sum) throw new Error(`bu sürümde ${t} paketi yok`);
+      // these become file and folder names here: plain names only, nothing like ../
+      const safe = (v: string) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/.test(v) && !v.includes('..');
+      if (![version, file].every(safe) || (commit && !safe(commit)) || !/^[a-f0-9]{64}$/.test(sum)) throw new Error('sürüm bilgisi geçersiz');
       job!.to = `${version} ${commit}`;
       if (commit && commit === b.commit) {
         job = { ...job!, state: 'done', step: 'zaten güncel' };
@@ -105,7 +108,7 @@ export async function selfUpdate(from: string, busy: () => string[], restart: ()
       }
       // the `selfdrive` command may have changed too
       const cli = join(dest, 'scripts', 'selfdrive-cli.sh');
-      if (existsSync(cli)) writeFileSync(join(DATA_DIR, 'bin', 'selfdrive'), readFileSync(cli, 'utf8').replace(/__SD_HOME__/g, DATA_DIR), { mode: 0o755 });
+      if (existsSync(cli)) writeFileSync(join(DATA_DIR, 'bin', 'selfdrive'), readFileSync(cli, 'utf8').replace(/__SD_HOME__/g, DATA_DIR).replace(/__SD_ENV__/g, join(DATA_DIR, 'install.env')), { mode: 0o755 });
       job = { ...job!, state: 'restarting', step: 'yeniden başlatılıyor' };
       setTimeout(restart, 800);
     } catch (e: any) {

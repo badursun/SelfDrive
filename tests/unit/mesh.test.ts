@@ -18,7 +18,7 @@ test('pairing codes are short, unambiguous and expire', () => {
   const { code, expires } = newCode();
   assert.match(code, /^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/);
   assert.ok(expires - Date.now() > 9 * 60_000 && expires - Date.now() <= 10 * 60_000);
-  assert.equal(codeView()?.triesLeft, 5);
+  assert.equal(codeView()?.triesLeft, 20);
   cancelCode();
   assert.equal(codeView(), null);
 });

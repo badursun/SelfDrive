@@ -100,6 +100,19 @@ function reduce(msg: ServerMessage) {
     case 'tasks':
       patchProject(msg.projectId, (p) => ({ ...p, tasks: msg.tasks }));
       break;
+    case 'task':
+      // one task changed: replace it in place (or add it), keep the rest of the array
+      patchProject(msg.projectId, (p) => {
+        const i = p.tasks.findIndex((t) => t.id === msg.task.id);
+        if (i < 0) return { ...p, tasks: [...p.tasks, msg.task] };
+        const tasks = p.tasks.slice();
+        tasks[i] = msg.task;
+        return { ...p, tasks };
+      });
+      break;
+    case 'task-removed':
+      patchProject(msg.projectId, (p) => ({ ...p, tasks: p.tasks.filter((t) => t.id !== msg.id) }));
+      break;
     case 'triggers':
       patchProject(msg.projectId, (p) => ({ ...p, triggers: msg.triggers }));
       break;

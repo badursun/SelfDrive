@@ -254,8 +254,23 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
 
 /** The other machine wrote: store it and deliver to the addressed agent here. */
 export function receive(projectId: string, peerId: string, t: Thread, items: Item[]) {
-  const local: Thread = { ...t, projectId, peerId };
+  if (!t || typeof t.id !== 'string' || !Array.isArray(items)) throw new Error('bad mirror');
   let cur = thread(t.id);
+  // a peer writes only into its own threads of this project
+  if (cur && (cur.projectId !== projectId || cur.peerId !== peerId)) throw new Error('not your thread');
+  const cut = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+  t = { ...t, subject: cut(t.subject, 200), branch: t.branch ? cut(t.branch, 200) : null };
+  items = items.slice(0, 200).map((it) => ({
+    ...it,
+    id: cut(it.id, 64),
+    threadId: t.id,
+    fromName: cut(it.fromName, 80),
+    fromRole: (['manager', 'developer', 'auditor', 'user', 'system'] as string[]).includes(it.fromRole as string) ? it.fromRole : 'system',
+    toRole: it.toRole && (['manager', 'developer', 'auditor'] as string[]).includes(it.toRole) ? it.toRole : null,
+    text: cut(it.text, 8000),
+    ts: Number(it.ts) || Date.now(),
+  }));
+  const local: Thread = { ...t, projectId, peerId };
   let merged: Thread = cur ? { ...cur } : local;
   for (const it of items) {
     if (cur?.items.some((x) => x.id === it.id)) continue;

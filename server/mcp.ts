@@ -95,8 +95,10 @@ export const TOOLS: ToolDef[] = [
       status: statusEnum.optional(),
     },
     run: (a, c) => {
-      const t = db.tasks.create(c.projectId, { ...a, status: a.status ?? (c.role === 'developer' ? 'backlog' : 'todo') }, c.role);
-      c.rt.taskEvent(`${c.role} created #${t.id} ${t.title}`);
+      // a developer files follow-ups; it cannot create work that already counts as done or under review
+      const status = c.role === 'developer' ? (a.status === 'todo' ? 'todo' : 'backlog') : (a.status ?? 'todo');
+      const t = db.tasks.create(c.projectId, { ...a, status }, c.role);
+      c.rt.taskEvent(`${c.role} created #${t.id} ${t.title}`, t.id);
       if (c.role === 'developer') c.rt.post({ sender: 'system', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `The developer added task #${t.id} "${t.title}" to ${t.status}.` });
       return `Created ${taskLine(t)}`;
     },
@@ -107,7 +109,7 @@ export const TOOLS: ToolDef[] = [
     description: (r) =>
       r === 'manager'
         ? 'Change a task: status, title, description or priority.'
-        : 'Update a task you are working on. Setting status "done" moves it to review: the manager closes tasks.',
+        : 'Update a task you are working on (status, priority). Setting status "done" moves it to review: the manager closes tasks. To note something about the task, use kanban_comment.',
     input: {
       task_id: z.number().int(),
       status: statusEnum.optional(),
@@ -117,6 +119,9 @@ export const TOOLS: ToolDef[] = [
     },
     run: ({ task_id, status, ...rest }, c) => {
       const t = ownTask(c, task_id);
+      // the task text is what the work is verified against: only the manager (or the user) rewrites it
+      if (c.role === 'developer' && (rest.title !== undefined || rest.description !== undefined))
+        throw new Error('The developer cannot change a task\'s title or description; add a comment (kanban_comment) instead.');
       if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest, c.role);
       let next = status as TaskStatus | undefined;
       if (c.role === 'developer' && next === 'done') next = 'review';
@@ -128,7 +133,7 @@ export const TOOLS: ToolDef[] = [
           );
       }
       if (next && next !== t.status) c.rt.setTaskStatus(db.tasks.get(task_id)!, next, c.role);
-      else c.rt.broadcastTasks();
+      else c.rt.broadcastTask(task_id);
       return `Updated ${taskLine(db.tasks.get(task_id)!)}`;
     },
   },
@@ -140,7 +145,7 @@ export const TOOLS: ToolDef[] = [
     run: ({ task_id, text }, c) => {
       const t = ownTask(c, task_id);
       db.tasks.comment(t.id, c.role, text);
-      c.rt.taskEvent(`${c.role} commented on #${t.id}`);
+      c.rt.taskEvent(`${c.role} commented on #${t.id}`, t.id);
       return `Comment added to #${t.id}.`;
     },
   },
@@ -450,7 +455,7 @@ export const TOOLS: ToolDef[] = [
     run: ({ task_id }, c) => {
       const t = ownTask(c, task_id);
       db.tasks.remove(t.id, 'manager');
-      c.rt.taskEvent(`manager deleted #${t.id} ${t.title}`);
+      c.rt.taskEvent(`manager deleted #${t.id} ${t.title}`, t.id);
       return `Deleted #${t.id}.`;
     },
   },
@@ -490,6 +495,16 @@ export const TOOLS: ToolDef[] = [
       match: z.string().optional().describe('case-insensitive regex tested against the event text'),
     },
     run: (a, c) => {
+      if (a.match) {
+        // tested on the main thread against every event: short, and no nested repetition like (a+)+ that can hang it
+        if (a.match.length > 200) throw new Error('match: at most 200 characters');
+        if (/\([^)]*[+*}][^)]*\)\s*[+*{]/.test(a.match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
+        try {
+          new RegExp(a.match, 'i');
+        } catch (e: any) {
+          throw new Error(`match: ${e.message}`);
+        }
+      }
       const t = db.triggers.create(c.projectId, { ...a, event: a.event, target: a.target }, 'manager');
       c.rt.event('trigger', `manager added trigger #${t.id} on ${t.event}`);
       c.rt.broadcastTriggers();

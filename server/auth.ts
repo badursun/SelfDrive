@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
@@ -53,10 +53,13 @@ export function setPassword(pw: string) {
   db.exec('DELETE FROM auth_sessions');
 }
 
-export function verifyPassword(pw: string): boolean {
+/** Off the event loop: a flood of wrong passwords must not stall the agents. */
+export async function verifyPassword(pw: string): Promise<boolean> {
   const s = stored();
-  if (!s || typeof pw !== 'string') return false;
-  const a = Buffer.from(derive(pw, s.salt, s.N), 'hex');
+  if (!s || typeof pw !== 'string' || pw.length > 1024) return false;
+  const a = await new Promise<Buffer>((ok, fail) =>
+    scrypt(pw, Buffer.from(s.salt, 'hex'), 64, { N: s.N, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }, (e, k) => (e ? fail(e) : ok(k))),
+  );
   const b = Buffer.from(s.hash, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
 }
@@ -101,7 +104,12 @@ function cookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of String(req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // a malformed value (e.g. "%") is skipped, never thrown: this runs in the websocket upgrade too
+    }
   }
   return out;
 }
@@ -132,16 +140,29 @@ export function endSession(req: IncomingMessage): string {
 // ---------------- brute-force brake ----------------
 
 const failures = new Map<string, { count: number; until: number }>();
+/**
+ * The per-IP brake is keyed by a forwarded address that some tunnels let the client choose, so there is also one
+ * brake for everybody: more than GLOBAL_MAX wrong passwords in GLOBAL_WINDOW stops all logins until the window clears.
+ */
+const GLOBAL_MAX = 30;
+const GLOBAL_WINDOW = 10 * 60_000;
+let recent: number[] = [];
 
-/** Milliseconds this IP still has to wait, or 0. */
+/** Milliseconds this IP (or everybody, under a spray) still has to wait, or 0. */
 export function lockedFor(ip: string): number {
+  const now = Date.now();
+  recent = recent.filter((t) => t > now - GLOBAL_WINDOW);
+  const global = recent.length >= GLOBAL_MAX ? recent[0] + GLOBAL_WINDOW - now : 0;
   const f = failures.get(ip);
-  return f && f.until > Date.now() ? f.until - Date.now() : 0;
+  return Math.max(global, f && f.until > now ? f.until - now : 0);
 }
 
 export function recordFailure(ip: string) {
+  recent.push(Date.now());
   const f = failures.get(ip) ?? { count: 0, until: 0 };
   f.count++;
+  // bounded: forget the oldest addresses (Map keeps insertion order)
+  if (!failures.has(ip) && failures.size >= 5000) failures.delete(failures.keys().next().value!);
   // 5 free tries, then 30 s, 1 min, 2 min ... up to 1 hour.
   if (f.count >= 5) f.until = Date.now() + Math.min(3600_000, 30_000 * 2 ** (f.count - 5));
   failures.set(ip, f);

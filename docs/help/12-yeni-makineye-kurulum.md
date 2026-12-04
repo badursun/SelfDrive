@@ -105,6 +105,6 @@ sürüm `selfdrive rollback` için saklanır.
   Güncelliyorsan kurucu kendi servisini durdurur; değilse `SELFDRIVE_PORT=1882` ile başka port ver.
 - **Eşleme olmadı**: kurulum yine de tamamdır. Makineler penceresinden elle eşle; yeni makinede kodu
   `selfdrive pair-code` verir.
-- **Ayrıntı**: `selfdrive logs` ya da `~/.selfdrive/daemon.log` (Linux sunucuda `/var/lib/selfdrive/.selfdrive/daemon.log`).
+- **Ayrıntı**: `selfdrive logs` (macOS ve kullanıcı kurulumunda `~/.selfdrive/daemon.log`; root ile kurulan Linux sunucuda sistem günlüğü: `sudo journalctl -u selfdrive`).
 
 Sıradaki: [İki makinede ortak proje](13-iki-makine-ortak-proje.md)

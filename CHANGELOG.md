@@ -23,3 +23,19 @@ manager, developer, optional auditor — around a kanban board, unattended if yo
 - **Install:** release bundles for macOS and Linux (x64/arm64) with dependencies included, the official Node.js build,
   sha256-checked, run as a launchd/systemd service (a dedicated user on Linux).
 - Interface and guide in Turkish; agent instructions in English.
+- **Security review before release** (source review of every trust boundary, fixes with regression tests):
+  - a malformed cookie on a websocket upgrade could stop the daemon; it is now ignored;
+  - login: a brake shared by all addresses on top of the per-address one (some tunnels let the client choose its
+    address), password check off the event loop, bounded memory;
+  - writes into a project (agent documents, CLAUDE.md/AGENTS.md block) never follow symlinks and never touch hidden
+    folders such as `.git` or `.claude`; skills imported from GitHub keep no symlinks; opencode file access checks
+    the real path;
+  - the developer cannot rewrite a task's text (the auditor verifies against it) or file work as already done;
+    automation patterns that could hang the daemon are refused;
+  - paired machines: a peer writes only its own mailbox threads and links, mirrored text is size-limited, the exact
+    build is shown to paired machines only, pairing tries are counted per address, relayed answers cannot run as a
+    page here, self-update accepts plain names and tailnet/https sources only;
+  - Linux install as root: `sudo selfdrive` is a root-owned copy that hands everything in the data folder to the
+    service user, the service logs to the journal, and a re-run refuses symlinks in the data folder.
+- **Performance:** a task change sends that task instead of the whole board (≈0.5 KB instead of ≈5 MB on an
+  8,000-task board), board indexes, gzip for large answers and compression on the live connection.

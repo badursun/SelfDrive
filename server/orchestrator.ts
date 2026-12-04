@@ -906,7 +906,7 @@ export class ProjectRuntime {
         const next: TaskStatus = status === 'done' ? 'review' : status === 'blocked' ? 'blocked' : 'in_progress';
         if (t.status !== next) this.setTaskStatus(t, next, 'developer');
         db.tasks.comment(t.id, 'developer', `Report (${status}): ${summary}`);
-        this.broadcastTasks();
+        this.broadcastTask(t.id);
       }
     }
     this.event('report', `developer report${label}: ${status}`);
@@ -1039,7 +1039,7 @@ export class ProjectRuntime {
     if (verdict === 'pass' && !blocker) {
       if (t.status !== 'done') this.setTaskStatus(t, 'done', by);
     } else if (t.status === 'review') this.setTaskStatus(t, 'in_progress', by);
-    this.broadcastTasks();
+    this.broadcastTask(taskId);
     if (by === 'auditor')
       this.post({
         sender: 'auditor',
@@ -1103,13 +1103,14 @@ export class ProjectRuntime {
     this.fire('task_status', `#${t.id} ${t.title}: ${t.status} -> ${status}`);
     if (by === 'user')
       this.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `I moved task #${t.id} "${t.title}" from ${t.status} to ${status}.` });
-    this.broadcastTasks();
+    this.broadcastTask(t.id);
   }
 
-  taskEvent(text: string) {
+  taskEvent(text: string, taskId?: number) {
     this.event('task', text);
     this.driveStreak = 0;
-    this.broadcastTasks();
+    if (taskId != null) this.broadcastTask(taskId);
+    else this.broadcastTasks();
   }
 
   // ======================= asking the user =======================
@@ -1689,8 +1690,14 @@ export class ProjectRuntime {
     bus.send({ type: 'agent', projectId: this.project.id, status: this.status(role) });
   }
 
+  /** The whole board: only when the client needs everything (a big board is megabytes). */
   broadcastTasks() {
     bus.send({ type: 'tasks', projectId: this.project.id, tasks: db.tasks.list(this.project.id) });
+  }
+  /** One task changed (or is gone): send just that. */
+  broadcastTask(id: number) {
+    const t = db.tasks.get(id);
+    bus.send(t && t.projectId === this.project.id ? { type: 'task', projectId: this.project.id, task: t } : { type: 'task-removed', projectId: this.project.id, id });
   }
 
   broadcastTriggers() {

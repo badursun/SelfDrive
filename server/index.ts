@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
+import zlib from 'node:zlib';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -52,7 +53,36 @@ app.use(/^\/m\/([^/]+)(\/api\/.*)$/, (req, res) => {
   mesh.forward(req, res, peerId, rest.replace(/^\/api/, ''));
 });
 
-app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : express.json({ limit: '4mb' })(req, res, next)));
+// Big bodies only for callers that are already known (a session, a paired machine, an agent token): an
+// unauthenticated request through a tunnel or the tailnet gets a small parser before it is turned away.
+const knownCaller = (req: express.Request) => {
+  const seg = req.path.split('/');
+  if (seg[1] === 'mcp' || seg[1] === 'hook') return !!lookupAgentToken(seg[2] ?? '');
+  return !!mesh.peerOf(req) || auth.isAuthenticated(req);
+};
+const bigJson = express.json({ limit: '4mb' });
+const smallJson = express.json({ limit: '64kb' });
+app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : (knownCaller(req) ? bigJson : smallJson)(req, res, next)));
+
+// Big JSON answers (a project's state is megabytes on a large board) go gzipped when the client accepts it —
+// matters through a tunnel or to another machine. Compressed off the event loop.
+app.use((req, res, next) => {
+  if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) return next();
+  const json = res.json.bind(res);
+  res.json = (body: unknown) => {
+    const text = JSON.stringify(body);
+    if (text === undefined || text.length < 16_384) return json(body);
+    zlib.gzip(text, { level: 6 }, (err, buf) => {
+      if (err || res.headersSent) return err && !res.headersSent ? json(body) : undefined;
+      res.setHeader('content-type', 'application/json; charset=utf-8');
+      res.setHeader('content-encoding', 'gzip');
+      res.setHeader('vary', 'accept-encoding');
+      res.end(buf);
+    });
+    return res;
+  };
+  next();
+});
 
 
 // ---------------- agent-facing endpoints (authenticated by per-agent token in the path) ----------------
@@ -110,11 +140,11 @@ authApi.post('/setup', (req, res) => {
   }
   res.set('Set-Cookie', auth.sessionCookie(req)).json({ ok: true });
 });
-authApi.post('/login', (req, res) => {
+authApi.post('/login', async (req, res) => {
   const ip = auth.clientIp(req);
   const wait = auth.lockedFor(ip);
   if (wait) return res.status(429).json({ error: `Çok fazla hatalı deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.` });
-  if (!auth.verifyPassword(String(req.body?.password ?? ''))) {
+  if (!(await auth.verifyPassword(String(req.body?.password ?? '')))) {
     auth.recordFailure(ip);
     console.warn(`[auth] failed login from ${ip}`);
     return res.status(401).json({ error: 'Parola hatalı' });
@@ -140,9 +170,9 @@ api.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 
-api.post('/auth/password', (req, res) => {
+api.post('/auth/password', async (req, res) => {
   const { current, next } = (req.body ?? {}) as { current?: string; next?: string };
-  if (!auth.verifyPassword(String(current ?? ''))) return res.status(400).json({ error: 'Mevcut parola hatalı' });
+  if (!(await auth.verifyPassword(String(current ?? '')))) return res.status(400).json({ error: 'Mevcut parola hatalı' });
   try {
     auth.setPassword(String(next ?? ''));
   } catch (e: any) {
@@ -413,6 +443,7 @@ api.post(
     const p = db.projects.get(pid(req));
     if (!p) throw new Error('project not found');
     const b = (req.body ?? {}) as { id: string; projectId: string; projectName: string; main: 'here' | 'peer'; remote: string | null };
+    if (shared.links(p.id).some((l) => l.id === String(b.id) && l.peerId !== peer.id)) throw new Error('not your link');
     const link: shared.Link = {
       id: String(b.id),
       peerId: peer.id,
@@ -836,7 +867,7 @@ api.post(
     const text = String(req.body?.text ?? '').trim();
     if (!text) throw new Error('empty comment');
     const c = db.tasks.comment(t.id, 'user', text);
-    rt.taskEvent(`user commented on #${t.id}`);
+    rt.taskEvent(`user commented on #${t.id}`, t.id);
     rt.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `Comment on task #${t.id} "${t.title}": ${text}` });
     return c;
   }),
@@ -905,7 +936,7 @@ api.post(
   wrap((req) => {
     const rt = runtime(pid(req));
     const t = db.tasks.create(rt.project.id, req.body, 'user');
-    rt.taskEvent(`user created #${t.id} ${t.title}`);
+    rt.taskEvent(`user created #${t.id} ${t.title}`, t.id);
     rt.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, taskId: t.id, text: `I added task #${t.id} "${t.title}" (${t.status}).` });
     return t;
   }),
@@ -922,7 +953,7 @@ api.patch(
     db.tasks.update(t.id, rest, 'user');
     if (status === 'done' && t.status !== 'done') rt.userOverrideDone(t.id);
     if (status && status !== t.status) rt.setTaskStatus(db.tasks.get(t.id)!, status, 'user');
-    else rt.broadcastTasks();
+    else rt.broadcastTask(t.id);
     return db.tasks.get(t.id);
   }),
 );
@@ -934,7 +965,7 @@ api.delete(
     const t = db.tasks.get(Number(req.params.taskId));
     if (!t || t.projectId !== rt.project.id) throw new Error('task not found');
     db.tasks.remove(t.id, 'user');
-    rt.taskEvent(`user deleted #${t.id} ${t.title}`);
+    rt.taskEvent(`user deleted #${t.id} ${t.title}`, t.id);
   }),
 );
 
@@ -1070,6 +1101,7 @@ api.post(
   wrap((req) => {
     const from = String((req.body ?? {}).from ?? '');
     if (!/^https?:\/\//.test(from)) throw new Error('kaynak adres gerekli');
+    mesh.checkUrl(from, 'tailscale'); // plain http only inside the tailnet: the bundle is code
     const busy = db.projects.list().flatMap((p) => runtime(p.id).busyRoles().map((r) => `${p.name}/${r}`));
     // a sign-in waiting for the user's approval would be cut off by the restart
     for (const t of tools.TOOL_SPECS) if (tools.loginTerm(t.id)?.running) busy.push(`${t.id} girişi`);
@@ -1107,9 +1139,20 @@ if (IS_PROD && existsSync(dist)) {
 // ---------------- WebSocket ----------------
 
 const server = createServer(app);
-const wss = new WebSocketServer({ noServer: true });
-const relay = new WebSocketServer({ noServer: true });
+// messages over 2 KB compressed (board snapshots, history); small terminal chunks pass as they are
+const WS_OPTS = { noServer: true, perMessageDeflate: { threshold: 2048 } } as const;
+const wss = new WebSocketServer(WS_OPTS);
+const relay = new WebSocketServer(WS_OPTS);
 const onUpgrade = (req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+  // a plain event listener: anything thrown here would take the whole daemon down
+  try {
+    upgrade(req, socket, head);
+  } catch (e: any) {
+    console.warn('[ws] upgrade refused:', e?.message);
+    socket.destroy();
+  }
+};
+const upgrade = (req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
   const url = new URL(req.url ?? '/', BASE_URL);
   const deny = () => {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');

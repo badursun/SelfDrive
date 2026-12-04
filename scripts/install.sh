@@ -92,6 +92,15 @@ check() { # file expected-sha
   [ "$got" = "$2" ] || die "özet tutmuyor: $(basename "$1") (beklenen $2, gelen $got)"
 }
 
+# As root we write into a folder the service user owns (and its agents can change): never through a link they planted.
+case "$SD_HOME" in /*) ;; *) die "veri klasörü mutlak bir yol olmalı: $SD_HOME" ;; esac
+[ "$SD_HOME" != / ] || die "veri klasörü / olamaz"
+if [ "$(id -u)" = 0 ]; then
+  for p in "$SD_HOME" "$SD_HOME/runtime" "$SD_HOME/app" "$SD_HOME/bin" "$SD_HOME/install.env" "$SD_HOME/bin/selfdrive"; do
+    [ -L "$p" ] && die "güvenlik: $p bir bağlantı (symlink); kurulum durduruldu. Kontrol edip sil, sonra yeniden çalıştır."
+  done
+fi
+case "$VERSION$COMMIT$BUNDLE_FILE$NODE_VERSION" in *..* | */*) die "manifest geçersiz" ;; esac
 mkdir -p "$SD_HOME/runtime" "$SD_HOME/app" "$SD_HOME/bin"
 
 # ---------- Node.js ----------
@@ -122,17 +131,31 @@ PREV="$(readlink "$SD_HOME/app/current" 2>/dev/null || true)"
 ln -sfn "$APP" "$SD_HOME/app/current"
 
 # ---------- the selfdrive command ----------
+# (new files, not writes through whatever is there now)
+rm -f "$SD_HOME/install.env" "$SD_HOME/bin/selfdrive"
 cat >"$SD_HOME/install.env" <<EOF
 SD_HOME=$SD_HOME
 PORT=$PORT
 RUN_USER=$RUN_USER
 OS=$OS
 EOF
-sed "s#__SD_HOME__#$SD_HOME#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
+sed -e "s#__SD_HOME__#$SD_HOME#" -e "s#__SD_ENV__#$SD_HOME/install.env#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
 chmod 755 "$SD_HOME/bin/selfdrive"
 LINK=""
+ROOT_ENV=""
+if [ "$(id -u)" = 0 ] && [ -z "$NO_SERVICE" ]; then
+  # The admin runs `sudo selfdrive …`: that copy and its settings belong to root, outside the service user's
+  # folder; otherwise an agent could rewrite the command and get root the next time it is used.
+  ROOT_ENV=/etc/selfdrive/install.env
+  install -d -m 755 -o root -g root /usr/local/lib/selfdrive /etc/selfdrive
+  sed -e "s#__SD_HOME__#$SD_HOME#" -e "s#__SD_ENV__#$ROOT_ENV#" "$APP/scripts/selfdrive-cli.sh" >/usr/local/lib/selfdrive/selfdrive.new
+  chown root:root /usr/local/lib/selfdrive/selfdrive.new && chmod 755 /usr/local/lib/selfdrive/selfdrive.new
+  mv -f /usr/local/lib/selfdrive/selfdrive.new /usr/local/lib/selfdrive/selfdrive
+  cp "$SD_HOME/install.env" "$ROOT_ENV.new" && chown root:root "$ROOT_ENV.new" && chmod 644 "$ROOT_ENV.new" && mv -f "$ROOT_ENV.new" "$ROOT_ENV"
+  ln -sfn /usr/local/lib/selfdrive/selfdrive /usr/local/bin/selfdrive && LINK=/usr/local/bin/selfdrive
+fi
 # install only (SELFDRIVE_NO_SERVICE, e.g. a trial in a separate folder): no command on the PATH either
-[ -n "$NO_SERVICE" ] || for d in /usr/local/bin "$HOME_DIR/.local/bin"; do
+[ -n "$NO_SERVICE" ] || [ -n "$LINK" ] || for d in /usr/local/bin "$HOME_DIR/.local/bin"; do
   if [ -d "$d" ] && [ -w "$d" ]; then ln -sfn "$SD_HOME/bin/selfdrive" "$d/selfdrive" && LINK="$d/selfdrive" && break; fi
 done
 
@@ -196,7 +219,10 @@ Restart=always
 RestartSec=3
 KillMode=mixed
 TimeoutStopSec=60
-StandardOutput=append:$SD_HOME/daemon.log
+"
+  # a user service appends to the data folder's log; the system service logs to the journal (systemd opens an
+  # append: file as root, and the service user could point that path anywhere)
+  LOGS="StandardOutput=append:$SD_HOME/daemon.log
 StandardError=append:$SD_HOME/daemon.log
 "
   if [ "$(id -u)" = 0 ]; then
@@ -211,7 +237,7 @@ StandardError=append:$SD_HOME/daemon.log
     systemctl --user stop selfdrive 2>/dev/null || true
     if up; then die "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver."; fi
     mkdir -p "$HOME_DIR/.config/systemd/user"
-    printf '%s\n[Install]\nWantedBy=default.target\n' "$UNIT" >"$HOME_DIR/.config/systemd/user/selfdrive.service"
+    printf '%s%s\n[Install]\nWantedBy=default.target\n' "$UNIT" "$LOGS" >"$HOME_DIR/.config/systemd/user/selfdrive.service"
     systemctl --user daemon-reload
     systemctl --user enable --now selfdrive >/dev/null 2>&1
     loginctl enable-linger "$RUN_USER" 2>/dev/null || note "Oturum kapanınca da çalışması için bir kez: sudo loginctl enable-linger $RUN_USER"
@@ -224,6 +250,7 @@ else
 fi
 echo "SERVICE=$SERVICE" >>"$SD_HOME/install.env"
 if [ "$(id -u)" = 0 ]; then chown selfdrive: "$SD_HOME/install.env"; fi
+if [ -n "$ROOT_ENV" ]; then echo "SERVICE=$SERVICE" >>"$ROOT_ENV"; fi
 
 # ---------- wait, then pair ----------
 PAIRED=""

@@ -136,6 +136,9 @@ CREATE TABLE IF NOT EXISTS evidence (
   ts INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS evidence_task ON evidence(project_id, task_id, id);
+-- the board query (project, order) and the comment count per task, without full scans
+CREATE INDEX IF NOT EXISTS tasks_project_sort ON tasks(project_id, sort, id);
+CREATE INDEX IF NOT EXISTS task_comments_task ON task_comments(task_id);
 CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL

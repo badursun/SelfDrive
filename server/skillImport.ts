@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, normalize, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './config.ts';
@@ -267,7 +267,8 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
     if (!src.startsWith(meta.dest) || !existsSync(join(src, 'SKILL.md'))) throw new Error(`geçersiz klasör: ${rel}`);
     const fm = frontmatter(readFileSync(join(src, 'SKILL.md'), 'utf8'));
     const id = uniqueId(fm.name || basename(src));
-    cpSync(src, join(USER_SKILLS_DIR, id), { recursive: true, filter: (p) => !/\/(\.git|node_modules|__pycache__)(\/|$)/.test(p) });
+    // no symlinks: a link in a repo could expose any file through skill_read
+    cpSync(src, join(USER_SKILLS_DIR, id), { recursive: true, filter: (p) => !/\/(\.git|node_modules|__pycache__)(\/|$)/.test(p) && !lstatSync(p).isSymbolicLink() });
     const lic = findLicense(src, meta.dest);
     if (lic && !readdirSync(join(USER_SKILLS_DIR, id)).some((n) => LICENSE_FILE.test(n))) cpSync(lic.file, join(USER_SKILLS_DIR, id, 'LICENSE'));
     const entry: SkillEntry & Record<string, unknown> = {

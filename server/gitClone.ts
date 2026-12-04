@@ -49,10 +49,10 @@ export const nameFromUrl = (url: string) =>
     ?.replace(/[^\w.-]+/g, '-') || 'proje';
 
 export async function clone(url: string, dest: string) {
-  if (!/^(https?:\/\/|ssh:\/\/|git@|[\w.-]+@[\w.-]+:)/.test(url.trim())) throw new Error('Git adresi anlaşılamadı (https://… ya da git@host:kullanıcı/depo.git)');
+  if (url.trim().startsWith('-') || !/^(https?:\/\/|ssh:\/\/|git@|[\w.-]+@[\w.-]+:)/.test(url.trim())) throw new Error('Git adresi anlaşılamadı (https://… ya da git@host:kullanıcı/depo.git)');
   if (existsSync(dest)) throw new Error(`Bu adla bir klasör zaten var: ${dest}`);
   try {
-    await run('git', ['clone', '--quiet', url.trim(), dest], { timeout: 15 * 60_000, env: GIT_ENV, maxBuffer: 10 * 1024 * 1024 });
+    await run('git', ['clone', '--quiet', '--', url.trim(), dest], { timeout: 15 * 60_000, env: GIT_ENV, maxBuffer: 10 * 1024 * 1024 });
   } catch (e: any) {
     const msg = String(e.stderr || e.message);
     if (/Permission denied \(publickey\)|Could not read from remote repository|Authentication failed|could not read Username|terminal prompts disabled|Repository not found/i.test(msg))

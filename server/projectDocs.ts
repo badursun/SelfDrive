@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeSync } from 'node:fs';
 import { basename, dirname, extname, join, sep } from 'node:path';
 
 /**
@@ -45,6 +45,27 @@ function inside(root: string, rel: string): string {
   return full;
 }
 
+/**
+ * Every write SelfDrive makes into a project (an agent asks for it, maybe steered by the repo's own content): stays in
+ * the project, never through a symlink (the repo could point docs/agents or CLAUDE.md anywhere), never into dot
+ * folders (.git/config, .claude/settings.json are code, not documents).
+ */
+function writeIn(root: string, rel: string, data: string | Buffer) {
+  if (rel.split('/').some((p) => p.startsWith('.'))) throw new Error(`gizli klasöre/dosyaya yazılmaz: ${rel}`);
+  inside(root, rel);
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  const full = inside(root, rel); // again, now that the folders exist
+  const st = lstatSync(full, { throwIfNoEntry: false });
+  if (st && !st.isFile()) throw new Error(`düz dosya değil (bağlantı?): ${rel}`);
+  const fd = openSync(full, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
+  try {
+    writeSync(fd, typeof data === 'string' ? Buffer.from(data) : data);
+  } finally {
+    closeSync(fd);
+  }
+}
+const present = (f: string) => !!lstatSync(f, { throwIfNoEntry: false });
+
 export function readManifest(root: string): ProjectDoc[] {
   try {
     const j = JSON.parse(readFileSync(join(root, MANIFEST), 'utf8'));
@@ -55,9 +76,9 @@ export function readManifest(root: string): ProjectDoc[] {
 }
 
 function writeManifest(root: string, docs: ProjectDoc[]) {
-  mkdirSync(join(root, DOCS_DIR), { recursive: true });
-  writeFileSync(
-    join(root, MANIFEST),
+  writeIn(
+    root,
+    MANIFEST,
     JSON.stringify(
       {
         $comment: 'Documents for AI agents working in this repo. Managed by SelfDrive; listed in CLAUDE.md / AGENTS.md.',
@@ -88,7 +109,7 @@ function uniquePath(root: string, name: string): string {
       .replace(/^-+|-+$/g, '')
       .toLowerCase() || 'doc';
   let rel = `${DOCS_DIR}/${stem}${ext}`;
-  for (let i = 2; existsSync(join(root, rel)); i++) rel = `${DOCS_DIR}/${stem}-${i}${ext}`;
+  for (let i = 2; present(join(root, rel)); i++) rel = `${DOCS_DIR}/${stem}-${i}${ext}`;
   return rel;
 }
 
@@ -114,8 +135,7 @@ export function uploadDocs(root: string, files: { name: string; data: string }[]
     const buf = Buffer.from(String(f.data), 'base64');
     if (buf.length > 2 * 1024 * 1024) throw new Error(`${name}: 2 MB sınırını aşıyor`);
     const rel = uniquePath(root, name);
-    mkdirSync(join(root, DOCS_DIR), { recursive: true });
-    writeFileSync(join(root, rel), buf);
+    writeIn(root, rel, buf);
     add(root, { path: rel, title: titleOf(buf.toString('utf8'), basename(name, extname(name))), when: opts.when ?? '', mandatory: !!opts.mandatory });
     added.push(rel);
   }
@@ -126,8 +146,7 @@ export function createDoc(root: string, name: string, content: string, opts: { w
   if (!String(name).trim()) throw new Error('Ad gerekli');
   if (content.length > 2_000_000) throw new Error('Belge çok büyük');
   const rel = uniquePath(root, String(name).trim());
-  mkdirSync(join(root, DOCS_DIR), { recursive: true });
-  writeFileSync(join(root, rel), content.endsWith('\n') ? content : content + '\n');
+  writeIn(root, rel, content.endsWith('\n') ? content : content + '\n');
   add(root, { path: rel, title: titleOf(content, String(name).trim()), when: opts.when ?? '', mandatory: !!opts.mandatory });
   return rel;
 }
@@ -173,13 +192,15 @@ export function readDoc(root: string, path: string): string {
 export function writeDoc(root: string, path: string, content: string) {
   if (!readManifest(root).some((x) => x.path === path)) throw new Error(`listede yok: ${path}`);
   if (content.length > 2_000_000) throw new Error('Belge çok büyük');
-  writeFileSync(inside(root, path), content);
+  if (!TEXT_EXT.test(extname(path)) || ['CLAUDE.md', 'AGENTS.md'].includes(path)) throw new Error(`yalnızca metin belgeleri yazılır: ${path}`);
+  writeIn(root, path, content);
 }
 
 /** The block SelfDrive owns inside CLAUDE.md / AGENTS.md. */
 function block(docs: ProjectDoc[]): string {
+  const one = (v: string) => String(v).replace(/[\r\n`]+/g, ' ');
   const line = (d: ProjectDoc) =>
-    `- \`${d.path}\` — ${d.title}${d.mandatory ? ' — **MUST read before starting any work**' : ''}${d.when ? `${d.mandatory ? '; ' : ' — '}read when: ${d.when}` : ''}`;
+    `- \`${one(d.path)}\` — ${one(d.title)}${d.mandatory ? ' — **MUST read before starting any work**' : ''}${d.when ? `${d.mandatory ? '; ' : ' — '}read when: ${one(d.when)}` : ''}`;
   return [
     START,
     '<!-- Managed by SelfDrive (Docs panel). Edits inside this block are overwritten; write your own rules outside it. -->',
@@ -193,7 +214,10 @@ function block(docs: ProjectDoc[]): string {
   ].join('\n');
 }
 
-function putBlock(file: string, b: string | null) {
+function putBlock(root: string, name: string, b: string | null) {
+  const file = join(root, name);
+  // a symlinked CLAUDE.md / AGENTS.md (it could point at ~/.zshrc) is left alone
+  if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return;
   const old = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const re = new RegExp(`\\n*${START}[\\s\\S]*?${END}\\n?`);
   let next: string;
@@ -201,7 +225,7 @@ function putBlock(file: string, b: string | null) {
   else if (b) next = `${old.replace(/\s*$/, '')}${old.trim() ? '\n\n' : ''}${b}\n`;
   else return;
   next = next.replace(/^\n+/, '');
-  if (next !== old) writeFileSync(file, next);
+  if (next !== old) writeIn(root, name, next);
 }
 
 /**
@@ -217,23 +241,23 @@ export function syncInstructionFiles(root: string) {
   const b = docs.length ? block(docs) : null;
   const claude = join(root, 'CLAUDE.md');
   const agents = join(root, 'AGENTS.md');
-  const hasClaude = existsSync(claude);
-  const hasAgents = existsSync(agents);
-  const imports = hasClaude && /^@AGENTS\.md\s*$/m.test(readFileSync(claude, 'utf8'));
+  const hasClaude = present(claude);
+  const hasAgents = present(agents);
+  const imports = hasClaude && existsSync(claude) && /^@AGENTS\.md\s*$/m.test(readFileSync(claude, 'utf8'));
   if (!b) {
-    if (hasClaude) putBlock(claude, null);
-    if (hasAgents) putBlock(agents, null);
+    if (hasClaude) putBlock(root, 'CLAUDE.md', null);
+    if (hasAgents) putBlock(root, 'AGENTS.md', null);
     return;
   }
   if (!hasClaude && !hasAgents) {
-    putBlock(agents, b);
-    writeFileSync(claude, '@AGENTS.md\n');
+    putBlock(root, 'AGENTS.md', b);
+    writeIn(root, 'CLAUDE.md', '@AGENTS.md\n');
     return;
   }
-  if (hasAgents) putBlock(agents, b);
-  if (hasClaude && !imports) putBlock(claude, b);
-  if (hasClaude && imports) putBlock(claude, null);
-  if (!hasClaude) writeFileSync(claude, '@AGENTS.md\n');
+  if (hasAgents) putBlock(root, 'AGENTS.md', b);
+  if (hasClaude && !imports) putBlock(root, 'CLAUDE.md', b);
+  if (hasClaude && imports) putBlock(root, 'CLAUDE.md', null);
+  if (!hasClaude) writeIn(root, 'CLAUDE.md', '@AGENTS.md\n');
 }
 
 /** For the role prompts: the documents every agent must read first, and the rest. */
