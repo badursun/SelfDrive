@@ -282,6 +282,19 @@ api.get(
   '/projects/:id/history',
   wrap((req) => db.history.since(pid(req), Number(req.query.since) || 0, 1500, req.query.task != null ? Number(req.query.task) : undefined)),
 );
+// Projelendirme (planning) wizard; see ProjectRuntime.planning* and server/planning.ts.
+const brief = (b: any) => ({
+  goal: String(b?.goal ?? ''),
+  users: String(b?.users ?? ''),
+  features: String(b?.features ?? ''),
+  constraints: String(b?.constraints ?? ''),
+  existingCode: !!b?.existingCode,
+});
+api.post('/projects/:id/planning/stacks', wrap((req) => runtime(pid(req)).planningStacks(brief(req.body?.brief))));
+api.post('/projects/:id/planning/start', wrap((req) => runtime(pid(req)).planningStart(brief(req.body?.brief), req.body?.stack ?? null)));
+api.post('/projects/:id/planning/revise', wrap((req) => runtime(pid(req)).planningRevise(String(req.body?.feedback ?? ''))));
+api.post('/projects/:id/planning/accept', wrap((req) => runtime(pid(req)).planningAccept()));
+api.post('/projects/:id/planning/cancel', wrap((req) => runtime(pid(req)).planningCancel()));
 // Safe restart (pause everything at a safe point, restart, resume); see server/safeRestart.ts.
 api.post('/system/safe-restart', wrap((req) => void safeRestart({ timeoutMin: Number(req.body?.timeoutMin) || undefined }).catch((e) => console.error('[safe-restart]', e.message))));
 api.get('/system/update', wrap(() => updateState()));

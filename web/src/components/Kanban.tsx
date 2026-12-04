@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Evidence, ProjectSettings, Task, TaskComment, TaskHistoryItem, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
 import { phaseOf, phaseStatus, type PhaseInfo } from '../../../server/phases.ts';
 import { api } from '../api.ts';
@@ -263,13 +263,18 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
           )}
           {task && (
             <div className="comments">
-              <div className="muted small">Yorumlar — ajanlar da okur ve yazar</div>
+              <div className="tc-section-title">
+                Yorumlar <span className="muted small">{comments.length ? `· ${comments.length}` : ''} — ajanlar da okur ve yazar</span>
+              </div>
               {comments.map((c) => (
                 <div key={c.id} className={`comment by-${c.author}`}>
-                  <div className="muted small">
-                    <b>{ROLE_TR[c.author] ?? c.author}</b> · {timeOf(c.ts)}
+                  <div className="comment-head">
+                    <span className="comment-who">{ROLE_TR[c.author] ?? c.author}</span>
+                    <span className="muted small">{timeOf(c.ts)}</span>
                   </div>
-                  <Markdown text={c.text} />
+                  <Clamp lines={7}>
+                    <Markdown text={c.text} />
+                  </Clamp>
                 </div>
               ))}
               <div className="row">
@@ -317,6 +322,11 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
             <div className="tc-box-head">
               <ListChecks /> <b>İlerleme</b>
               <span className="spacer" />
+              {last?.criteria?.length ? (
+                <span className={`chip ${last.criteria.every((c) => c.ok) ? 'ok' : ''}`} title="Denetçinin son kararında doğruladığı maddeler">
+                  denetçi {last.criteria.filter((c) => c.ok).length}/{last.criteria.length}
+                </span>
+              ) : null}
               {checks.length > 0 && (
                 <span className={done === checks.length ? 'ok-text' : 'muted'}>
                   {done}/{checks.length}
@@ -350,7 +360,11 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
                 <span className="spacer" />
                 <span className="muted small">{timeOf(verdicts.at(-1)!.ts)}</span>
               </div>
-              {last.summary && <div className="small tc-verdict-sum">{last.summary}</div>}
+              {last.summary && (
+                <Clamp lines={4} className="small tc-verdict-sum">
+                  {last.summary}
+                </Clamp>
+              )}
               {last.criteria?.length > 0 && (
                 <ul className="tc-checks verdict">
                   {last.criteria.map((c, i) => (
@@ -358,7 +372,11 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
                       {c.ok ? <ShieldCheck /> : <ShieldX />}
                       <span>
                         {c.item}
-                        {c.note && <span className="muted"> — {c.note}</span>}
+                        {c.note && (
+                          <Clamp lines={2} className="muted">
+                            {c.note}
+                          </Clamp>
+                        )}
                       </span>
                     </li>
                   ))}
@@ -424,6 +442,33 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** Long text (comments, verdict notes) shown clamped; a click expands it. */
+function Clamp({ children, lines = 6, className = '' }: { children: React.ReactNode; lines?: number; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  return (
+    <div className={`clamp ${className} ${open ? 'open' : ''}`}>
+      <div
+        className="clamp-body"
+        style={open ? undefined : ({ WebkitLineClamp: lines } as React.CSSProperties)}
+        ref={(el) => {
+          if (el && !open) {
+            const isLong = el.scrollHeight > el.clientHeight + 2;
+            if (isLong !== long) setLong(isLong);
+          }
+        }}
+      >
+        {children}
+      </div>
+      {(long || open) && (
+        <button className="clamp-more" onClick={() => setOpen(!open)}>
+          {open ? 'Daha az göster' : 'Devamını göster'}
+        </button>
+      )}
+    </div>
   );
 }
 

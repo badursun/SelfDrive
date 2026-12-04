@@ -11,6 +11,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5317,
     strictPort: true,
+    // the in-app help reads ../docs/help (one source for GitHub and the app)
+    fs: { allow: ['..'] },
     proxy: {
       // Keep the browser's Host header: the daemon's same-origin check compares it with Origin.
       '/api': { target: daemon, changeOrigin: false },

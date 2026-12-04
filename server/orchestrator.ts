@@ -13,6 +13,7 @@ import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
 import { phaseStatus, reworkCount } from './phases.ts';
 import { recordClosure } from './gitpoints.ts';
+import { ACCEPTED_MESSAGE, CANCELLED_MESSAGE, NUDGE_MESSAGE, planMessage, reviseMessage, stacksMessage } from './planning.ts';
 import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolEntry } from './verify.ts';
 import {
   ROLE_VIEW,
@@ -32,6 +33,8 @@ import {
   type TaskStatus,
   type TriggerEvent,
   ROLE_LABEL_TR,
+  type PlanningState,
+  type StackOption,
 } from './types.ts';
 
 /** token -> agent, for the hook and MCP endpoints. */
@@ -327,6 +330,94 @@ export class ProjectRuntime {
   // ======================= mailbox =======================
 
   /** Persist a message for an agent and try to deliver it. */
+  // ======================= projelendirme (planning) =======================
+
+  private setPlanning(planning: Project['planning']) {
+    this.project = { ...this.project, planning };
+    db.projects.setPlanning(this.project.id, planning);
+    bus.send({ type: 'projects', projects: db.projects.list() });
+    this.broadcastStatus('manager');
+  }
+
+  /** In planning mode until the user accepts: no dispatches, no heartbeat or full-auto drive. */
+  get planningActive() {
+    const st = this.project.planning?.stage;
+    return !!st && st !== 'accepted';
+  }
+
+  private planNudges = 0;
+
+  private async askManager(text: string) {
+    await this.startAgent('manager').catch((e) => this.event('error', `manager: ${e.message}`));
+    this.setRunning(true);
+    this.planNudges = 0;
+    this.post({ sender: 'user', recipient: 'manager', kind: 'user', text, steer: true });
+  }
+
+  /** Wizard step 2: the manager proposes stacks (plan_stacks). */
+  async planningStacks(brief: PlanningState['brief']) {
+    if (!brief?.goal?.trim()) throw new Error('Projenin ne yapacağını yaz');
+    const now = Date.now();
+    this.setPlanning({ stage: 'stacks', brief, stackOptions: [], stack: null, round: 0, plan: null, feedback: [], startedAt: this.project.planning?.startedAt ?? now, updatedAt: now });
+    this.event('planning', 'stack options requested');
+    await this.askManager(stacksMessage(brief));
+  }
+
+  submitStacks(options: StackOption[]) {
+    const p = this.project.planning;
+    if (!p || p.stage !== 'stacks') throw new Error('No stack options were asked for right now.');
+    this.setPlanning({ ...p, stage: 'choose', stackOptions: options.slice(0, 4), updatedAt: Date.now() });
+    this.event('planning', `${options.length} stack option(s) proposed`);
+    return 'The options are on the user\'s screen. Wait: you get a message when they choose and the planning starts.';
+  }
+
+  /** Wizard step 3: the manager plans with the chosen stack. */
+  async planningStart(brief: PlanningState['brief'], stack: string | null) {
+    if (!brief?.goal?.trim()) throw new Error('Projenin ne yapacağını yaz');
+    const prev = this.project.planning;
+    const now = Date.now();
+    const p: PlanningState = { stage: 'planning', brief, stackOptions: prev?.stackOptions ?? [], stack: stack?.trim() || null, round: 1, plan: null, feedback: [], startedAt: prev?.startedAt ?? now, updatedAt: now };
+    this.setPlanning(p);
+    this.event('planning', `planning started${p.stack ? ` (${clip(p.stack, 80)})` : ''}`);
+    await this.askManager(planMessage(p));
+  }
+
+  submitPlan(plan: NonNullable<PlanningState['plan']>) {
+    const p = this.project.planning;
+    if (!p || p.stage !== 'planning') throw new Error('There is no plan being made right now.');
+    this.setPlanning({ ...p, stage: 'review', plan, updatedAt: Date.now() });
+    this.event('planning', `plan submitted for review (round ${p.round}): ${plan.checks.filter((c) => !c.ok).length} failing check(s)`);
+    return 'The plan is on the user\'s screen. Wait: they either accept it or send changes.';
+  }
+
+  async planningRevise(feedback: string) {
+    const p = this.project.planning;
+    if (!p || p.stage !== 'review') throw new Error('Plan incelemede değil');
+    if (!feedback.trim()) throw new Error('Ne değişsin?');
+    const next: PlanningState = { ...p, stage: 'planning', round: p.round + 1, feedback: [...p.feedback, feedback.trim()], updatedAt: Date.now() };
+    this.setPlanning(next);
+    this.event('planning', `user asked for changes (round ${next.round})`);
+    await this.askManager(reviseMessage(next, feedback));
+  }
+
+  async planningAccept() {
+    const p = this.project.planning;
+    if (!p || p.stage !== 'review') throw new Error('Kabul edilecek bir plan yok');
+    this.setPlanning({ ...p, stage: 'accepted', updatedAt: Date.now() });
+    this.event('planning', 'user accepted the plan; execution starts');
+    if (!this.settings.autopilot) await this.updateSettings({ ...this.settings, autopilot: true });
+    await this.askManager(ACCEPTED_MESSAGE);
+    this.scheduleDrive();
+  }
+
+  async planningCancel() {
+    if (!this.project.planning) return;
+    const was = this.planningActive;
+    this.setPlanning(null);
+    this.event('planning', 'planning wizard closed');
+    if (was && this.agents.manager) this.post({ sender: 'user', recipient: 'manager', kind: 'note', wake: false, text: CANCELLED_MESSAGE });
+  }
+
   // ======================= pause (hold) =======================
 
   private setHold(hold: Project['hold']) {
@@ -640,7 +731,7 @@ export class ProjectRuntime {
   }
 
   private heartbeat() {
-    if (this.project.hold) return;
+    if (this.project.hold || this.planningActive) return;
     if (!this.settings.autopilot || !this.project.running) return;
     const m = this.agents.manager;
     // Only a manager the user started gets heartbeats; a heartbeat never launches an agent by itself.
@@ -658,7 +749,7 @@ export class ProjectRuntime {
   scheduleDrive(delay = 45_000) {
     if (this.driveTimer) clearTimeout(this.driveTimer);
     this.driveTimer = null;
-    if (!this.settings.fullAuto || !this.settings.autopilot || !this.project.running || this.project.hold) return;
+    if (!this.settings.fullAuto || !this.settings.autopilot || !this.project.running || this.project.hold || this.planningActive) return;
     this.driveTimer = setTimeout(() => this.drive(), delay);
   }
 
@@ -751,6 +842,7 @@ export class ProjectRuntime {
     if (taskId != null) {
       const t = db.tasks.get(taskId);
       if (!t || t.projectId !== this.project.id) throw new Error(`task #${taskId} not found`);
+      if (by === 'manager' && this.planningActive) throw new Error('Planning mode: the user has not accepted the plan yet. Do not dispatch; finish the plan and call plan_ready.');
       // One thing at a time: a task left "in progress" while the developer moves on is how boards rot.
       const wip = this.settings.wipLimit;
       const others = db.tasks.list(this.project.id).filter((x) => x.status === 'in_progress' && x.id !== taskId);
@@ -1090,6 +1182,15 @@ export class ProjectRuntime {
    */
   private checkManagerStall(lastMessage: string | null) {
     if (this.project.hold) return;
+    if (this.planningActive) {
+      // In planning the manager must end with plan_stacks / plan_ready; nudge it (a few times), the wizard shows the rest.
+      const st = this.project.planning!.stage;
+      if ((st === 'stacks' || st === 'planning') && this.planNudges < 3) {
+        this.planNudges++;
+        this.post({ sender: 'system', recipient: 'manager', kind: 'system', text: NUDGE_MESSAGE });
+      }
+      return;
+    }
     if (this.managerMoved || this.managerTurnByUser || !this.settings.autopilot || this.verifying.size) return;
     const dev = this.agents.developer;
     if (dev && dev.state !== 'idle') return; // developer still working: the manager is rightly waiting for its report

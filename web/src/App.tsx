@@ -12,6 +12,7 @@ import { UsageBars } from './components/UsageBars.tsx';
 const HEAD = 28;
 import { ScreenFlash } from './flash.tsx';
 import { UpdateOverlay } from './components/UpdateOverlay.tsx';
+import { HelpBook, HelpIcon } from './components/HelpBook.tsx';
 import logo from './assets/selfdrive-vertical-logo.png';
 import { AgentsView, ProjectsView, SettingsView } from './components/Sidebar.tsx';
 import { StateDot } from './components/bits.tsx';
@@ -41,6 +42,7 @@ export function App() {
   const [side, setSide] = useState<SideView>('projects');
   const sidePanel = usePanelRef();
   const layout = useDefaultLayout({ id: 'selfdrive-shell', storage: localStorage });
+  const [help, setHelp] = useState(() => !localStorage.getItem('selfdrive.helpSeen'));
   const sideLayout = useDefaultLayout({ id: 'selfdrive-side-v2', storage: localStorage });
   // Sidebar sections (Projeler / Kullanım / Sistem): each folds down to its header; sizes are remembered by the layout.
   const secRefs = { projects: usePanelRef(), usage: usePanelRef(), system: usePanelRef() };
@@ -132,6 +134,9 @@ export function App() {
             </button>
           ))}
           <div className="spacer" />
+          <button className="help-btn" title="Kullanım kılavuzu" onClick={() => setHelp(true)}>
+            <HelpIcon />
+          </button>
         </nav>
         <Group orientation="horizontal" className="workbench-split" defaultLayout={layout.defaultLayout} onLayoutChanged={layout.onLayoutChanged}>
           <Panel id="sidebar" panelRef={sidePanel} defaultSize={260} minSize={190} maxSize="45%" collapsible collapsedSize={0}>
@@ -197,6 +202,7 @@ export function App() {
       <StatusBar online={online} project={current} />
       <ScreenFlash />
       <UpdateOverlay online={online} />
+      {help && <HelpBook onClose={() => (localStorage.setItem('selfdrive.helpSeen', '1'), setHelp(false))} />}
       {creating && (
         <NewProjectDialog
           onClose={() => setCreating(false)}

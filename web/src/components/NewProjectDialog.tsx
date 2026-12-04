@@ -8,6 +8,7 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
   const [path, setPath] = useState('');
   const [name, setName] = useState('');
   const [create, setCreate] = useState(false);
+  const [plan, setPlan] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const open = (p?: string) =>
@@ -28,6 +29,8 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
     setError(null);
     try {
       const p = await api('POST', '/projects', { name, path, create });
+      // The project view opens the Projelendirme wizard for it once.
+      if (plan) sessionStorage.setItem('selfdrive.planFor', p.id);
       onCreated(p.id);
     } catch (e: any) {
       setError(e.message);
@@ -71,6 +74,10 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
         </label>
         <label className="check">
           <input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} /> Klasör yoksa oluştur
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} /> Projelendirme sihirbazıyla başla (yönetici belgeleri ve kanbanı
+          hazırlar, sen onaylayınca iş başlar)
         </label>
         {error && <div className="error">{error}</div>}
         <div className="row end">

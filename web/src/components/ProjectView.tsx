@@ -15,7 +15,7 @@ import { Subagents } from './Subagents.tsx';
 import { AttentionDialog } from './AttentionDialog.tsx';
 import { Processes } from './Processes.tsx';
 import { ProjectToolbar } from './ProjectToolbar.tsx';
-import { ChevronDown, FileBarChart, FileText, GitCommitHorizontal, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, FileBarChart, Wand2, FileText, GitCommitHorizontal, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { DocsPanel } from './DocsPanel.tsx';
 import { WatchdogBuddy, WatchdogModal } from './Watchdog.tsx';
@@ -28,6 +28,7 @@ import { KanbanHistory } from './KanbanHistory.tsx';
 import { ReportView } from './ReportView.tsx';
 import { clearReportNotice } from '../store.ts';
 import { HoldOverlay } from './HoldOverlay.tsx';
+import { PlanningWizard } from './PlanningWizard.tsx';
 import { useAway } from '../away.ts';
 import { useTurnFlash } from '../flash.tsx';
 
@@ -40,6 +41,18 @@ export function ProjectView({ project }: { project: Project }) {
   /** Set when the user comes back after a while: the moment they left, for "sen yokken" and the history tab. */
   const away = useAway();
   const [guardOpen, setGuardOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(() => sessionStorage.getItem('selfdrive.planFor') === project.id);
+  useEffect(() => {
+    if (sessionStorage.getItem('selfdrive.planFor') === project.id) {
+      sessionStorage.removeItem('selfdrive.planFor');
+      setPlanOpen(true);
+    }
+  }, [project.id]);
+  // When the manager has something for the user (stack options, a plan), bring the wizard up.
+  const planStage = project.planning?.stage;
+  useEffect(() => {
+    if (planStage === 'choose' || planStage === 'review') setPlanOpen(true);
+  }, [planStage, project.planning?.round]);
   /** "Göz at": the pause overlay is shrunk into the address bar. */
   const [holdPeek, setHoldPeek] = useState(false);
   useEffect(() => {
@@ -109,7 +122,24 @@ export function ProjectView({ project }: { project: Project }) {
         onShowAlerts={() => setLater([])}
         peek={holdPeek}
         onExpandHold={() => setHoldPeek(false)}
+        onPlan={() => setPlanOpen(true)}
       />
+      {project.planning && project.planning.stage !== 'accepted' && !planOpen && (
+        <div className="away-banner plan">
+          <Wand2 />
+          <span>
+            {project.planning.stage === 'choose'
+              ? 'Projelendirme: teknoloji seçenekleri hazır, seçimini bekliyor.'
+              : project.planning.stage === 'review'
+                ? 'Projelendirme: plan hazır, incelemeni bekliyor.'
+                : 'Projelendirme sürüyor: yönetici çalışıyor.'}
+          </span>
+          <button className="primary" onClick={() => setPlanOpen(true)}>
+            Aç
+          </button>
+        </div>
+      )}
+      {planOpen && <PlanningWizard project={project} onClose={() => setPlanOpen(false)} />}
 
       {away.banner && away.since && tab !== 'history' && (
         <div className="away-banner">

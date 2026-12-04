@@ -1,3 +1,4 @@
+import { createDoc, updateDoc, writeDoc } from './projectDocs.ts';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { readSkill } from './config.ts';
@@ -275,7 +276,9 @@ export const TOOLS: ToolDef[] = [
     description: 'Read an enabled skill: its SKILL.md by default, or one of its files (path as listed by skills_list).',
     input: { id: z.string(), path: z.string().optional() },
     run: ({ id, path }, c) => {
-      if (!c.rt.settings.skills.includes(id)) throw new Error(`skill "${id}" is not enabled for this project`);
+      // The planning procedure is readable while planning even if the project has not switched it on.
+      if (!c.rt.settings.skills.includes(id) && !(id === 'project-planning' && c.rt.planningActive))
+        throw new Error(`skill "${id}" is not enabled for this project`);
       const entry = catalog().find((s) => s.id === id)!;
       const rel = path ?? `${entry.dirs[0]}/SKILL.md`;
       return readSkillFile(id, rel);
@@ -283,6 +286,70 @@ export const TOOLS: ToolDef[] = [
   },
 
   // ---------------- manager ----------------
+  {
+    name: 'plan_stacks',
+    roles: ['manager'],
+    description:
+      'Planning mode, stack step only: submit 2-3 technology stack options for the user to choose from in the wizard. One call; then wait.',
+    input: {
+      options: z
+        .array(
+          z.object({
+            name: z.string().min(1),
+            summary: z.string().min(1),
+            components: z.array(z.string()).default([]),
+            pros: z.array(z.string()).default([]),
+            cons: z.array(z.string()).default([]),
+            fit: z.string().default(''),
+          }),
+        )
+        .min(1)
+        .max(4),
+    },
+    run: ({ options }, c) => c.rt.submitStacks(options),
+  },
+  {
+    name: 'plan_ready',
+    roles: ['manager'],
+    description:
+      'Planning mode: submit the finished plan for the user\'s review, after the documents are written (doc_write), the phases and tasks are on the board, and the consistency check is done. ' +
+      'checks = the consistency check items with ok true/false (be honest: a failing check the user can see beats a hidden one). The user accepts or sends changes.',
+    input: {
+      summary: z.string().min(1),
+      phases: z.array(z.object({ phase: z.string(), goal: z.string() })).default([]),
+      docs: z.array(z.string()).default([]),
+      checks: z.array(z.object({ item: z.string(), ok: z.boolean(), note: z.string().optional() })).default([]),
+      open_questions: z.array(z.string()).default([]),
+    },
+    run: ({ summary, phases, docs, checks, open_questions }, c) => c.rt.submitPlan({ summary, phases, docs, checks, openQuestions: open_questions }),
+  },
+  {
+    name: 'doc_write',
+    roles: ['manager'],
+    description:
+      'Write a project document for the agents (docs/agents/…, listed in CLAUDE.md / AGENTS.md so every CLI reads it). New: give name + content. ' +
+      'Update: give the path it returned before + content. mandatory = every agent reads it before any work. Works whatever your file permissions are.',
+    input: {
+      name: z.string().optional(),
+      path: z.string().optional(),
+      content: z.string().min(1),
+      when: z.string().optional(),
+      mandatory: z.boolean().optional(),
+    },
+    run: ({ name, path, content, when, mandatory }, c) => {
+      const root = c.rt.project.path;
+      if (path) {
+        writeDoc(root, path, content);
+        if (when !== undefined || mandatory !== undefined) updateDoc(root, path, { when, mandatory });
+        c.rt.event('docs', `manager updated ${path}`);
+        return `Updated ${path}.`;
+      }
+      if (!name) throw new Error('give name (new document) or path (update)');
+      const rel = createDoc(root, name.endsWith('.md') ? name : `${name}.md`, content, { when, mandatory });
+      c.rt.event('docs', `manager wrote ${rel}`);
+      return `Written: ${rel} (use this path to update it).`;
+    },
+  },
   {
     name: 'propose_skills',
     roles: ['manager'],

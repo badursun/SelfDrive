@@ -16,6 +16,9 @@ Client Protocol. Each role can use a different one.
 
 ## Features
 
+- **Project planning wizard**: describe what you want, pick a stack (proposed by the manager or your own), and the manager
+  writes the project documents, puts phases and tasks with acceptance criteria on the board and checks the plan for
+  consistency. You review, ask for changes, and accept; only then does work start.
 - **Manager / developer / auditor per project**, each with its own CLI, model, effort and permission level.
   The manager talks to you in a chat; the developer works in a real terminal you can type into.
 - **Kanban board** the agents read and write through MCP tools: phases (`P01`, `P02`… from task titles),
@@ -78,6 +81,9 @@ marked block in `CLAUDE.md` / `AGENTS.md`.
 | `SELFDRIVE_PORT` | `1881` | HTTP port |
 | `SELFDRIVE_HOME` | `~/.selfdrive` | data folder |
 
+A step-by-step guide with screenshots is in [docs/help](docs/help/01-baslarken.md) (Turkish), and in the app under the
+book icon at the bottom left.
+
 Custom agent CLIs can be added without code in `~/.selfdrive/adapters.json`; see `docs/guide.tr.md`.
 
 ## Security
@@ -96,7 +102,7 @@ menubar/     macOS menu bar app (Swift)
 skills/      bundled skills with their licenses (skills/NOTICE.md)
 agent-kit/   the SelfDrive skill loaded into every agent
 tests/       unit tests (pnpm test); e2e tests to come
-docs/        user guide (Turkish)
+docs/        user guide (Turkish): docs/help/ (also in the app, the book icon)
 scripts/     install helpers, password reset
 ```
 

@@ -1,6 +1,20 @@
 {
   "skills": [
     {
+      "id": "project-planning",
+      "title": "Project Planning",
+      "summary": "Bir projeyi koddan önce baştan sona planlar: proje belgeleri, fazlar, kanbana küçük ve doğrulanabilir görevler, tutarlılık kontrolü; kullanıcı onayına sunar. Projelendirme modunda kullanılır.",
+      "source": "SelfDrive",
+      "license": "Apache-2.0",
+      "dirs": [
+        "project-planning"
+      ],
+      "priority": "yüksek",
+      "use": {
+        "manager": "MANDATORY in planning mode (Projelendirme) and whenever asked to (re)plan the project."
+      }
+    },
+    {
       "id": "verification-before-completion",
       "title": "Verification Before Completion",
       "summary": "Ajan işi doğrulamadan 'bitti / düzeldi / testler geçti' demesin: önce doğrulama komutlarını çalıştırıp çıktıyı görsün.",

@@ -148,6 +148,7 @@ if (!cols('projects').includes('running')) db.exec('ALTER TABLE projects ADD COL
 if (cols('attention').length && !cols('attention').includes('action')) db.exec('ALTER TABLE attention ADD COLUMN action TEXT');
 if (!cols('projects').includes('last_active_at')) db.exec('ALTER TABLE projects ADD COLUMN last_active_at INTEGER');
 if (!cols('projects').includes('hold')) db.exec('ALTER TABLE projects ADD COLUMN hold TEXT');
+if (!cols('projects').includes('planning')) db.exec('ALTER TABLE projects ADD COLUMN planning TEXT');
 // Structured task history for the kanban timeline (status moves, edits, deletions; creation and comments come from their own tables).
 db.exec(`CREATE TABLE IF NOT EXISTS task_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -191,6 +192,7 @@ const toProject = (r: Row): Project => ({
   running: !!r.running,
   lastActiveAt: r.last_active_at ?? null,
   hold: r.hold ? JSON.parse(r.hold) : null,
+  planning: r.planning ? JSON.parse(r.planning) : null,
 });
 const toTask = (r: Row): Task => ({
   id: r.id,
@@ -243,6 +245,9 @@ export const projects = {
   },
   remove(id: string) {
     db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  },
+  setPlanning(id: string, planning: Project['planning']) {
+    db.prepare('UPDATE projects SET planning = ? WHERE id = ?').run(planning ? JSON.stringify(planning) : null, id);
   },
   setHold(id: string, hold: Project['hold']) {
     db.prepare('UPDATE projects SET hold = ? WHERE id = ?').run(hold ? JSON.stringify(hold) : null, id);

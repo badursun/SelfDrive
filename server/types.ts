@@ -112,6 +112,38 @@ export interface Project {
   lastActiveAt: number | null;
   /** Paused by the user: "pausing" while agents bring their work to a safe point, then "paused". */
   hold: ProjectHold | null;
+  /** Projelendirme (planning) mode: a wizard and a manager run that end when the user accepts the plan. */
+  planning: PlanningState | null;
+}
+
+export interface StackOption {
+  name: string;
+  summary: string;
+  components: string[];
+  pros: string[];
+  cons: string[];
+  /** Why it fits this project. */
+  fit: string;
+}
+
+export interface PlanningState {
+  /** stacks: the manager is proposing stacks; choose: the user picks; planning: the manager plans; review: the user reviews. */
+  stage: 'stacks' | 'choose' | 'planning' | 'review' | 'accepted';
+  brief: { goal: string; users: string; features: string; constraints: string; existingCode: boolean };
+  stackOptions: StackOption[];
+  /** The chosen stack, as text (an option or the user's own). */
+  stack: string | null;
+  round: number;
+  plan: {
+    summary: string;
+    phases: { phase: string; goal: string }[];
+    docs: string[];
+    checks: { item: string; ok: boolean; note?: string }[];
+    openQuestions: string[];
+  } | null;
+  feedback: string[];
+  startedAt: number;
+  updatedAt: number;
 }
 
 export interface ProjectHold {

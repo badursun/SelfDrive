@@ -11,6 +11,7 @@ import {
   FolderOpen,
   HeartPulse,
   Navigation2,
+  Wand2,
   Loader2,
   Pause,
   Power,
@@ -35,6 +36,7 @@ export function ProjectToolbar({
   onShowAlerts,
   peek = false,
   onExpandHold,
+  onPlan,
 }: {
   project: Project;
   live: boolean;
@@ -44,6 +46,7 @@ export function ProjectToolbar({
   /** The pause overlay is shrunk ("Göz at"): the address bar carries the pause notice. */
   peek?: boolean;
   onExpandHold?: () => void;
+  onPlan?: () => void;
 }) {
   const s = project.settings;
   const confirm = useConfirm();
@@ -155,6 +158,13 @@ export function ProjectToolbar({
       </div>
 
       <div className="pbar-group">
+        {onPlan && (
+          <Tip label="Projelendir" hint="Sihirbaz: ne yapılacak, teknoloji, belgeler ve kanban; sen onaylayınca iş başlar">
+            <button className={`pbar-btn toggle-btn ${project.planning && project.planning.stage !== 'accepted' ? 'on' : ''}`} onClick={onPlan}>
+              <Wand2 />
+            </button>
+          </Tip>
+        )}
         <Tip label={`Otopilot ${s.autopilot ? 'açık' : 'kapalı'}`} hint="Açıkken ajanlar birbirini kendiliğinden uyandırır; kapalıyken yalnızca sen yönetirsin">
           <button className={`pbar-btn toggle-btn ${s.autopilot ? 'on' : ''}`} onClick={() => save({ autopilot: !s.autopilot })} aria-pressed={s.autopilot}>
             <Navigation2 />
