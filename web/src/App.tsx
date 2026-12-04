@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
+import { useEffect, useRef, useState } from 'react';
+import { Group, Panel, Separator, useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels';
 import { onConnection } from './api.ts';
 import { loadAdapters, useServerSync, useStore } from './store.ts';
 import { NewProjectDialog } from './components/NewProjectDialog.tsx';
@@ -47,11 +47,56 @@ export function App() {
   const [folded, setFolded] = useState({ projects: false, usage: false, system: false });
   const secResize = (k: keyof typeof folded) => (size: { inPixels: number }) =>
     setFolded((f) => (f[k] === size.inPixels <= HEAD + 1 ? f : { ...f, [k]: size.inPixels <= HEAD + 1 }));
+  const secEls = { projects: useRef<HTMLDivElement | null>(null), usage: useRef<HTMLDivElement | null>(null), system: useRef<HTMLDivElement | null>(null) };
+  /** Natural height of a section's content (header + body), measured even while folded. */
+  const contentHeight = (k: keyof typeof folded) => {
+    // panel element > library wrapper > the section's own root (.side-view / .usage-bars / .sysmon)
+    const root = secEls[k].current?.firstElementChild?.firstElementChild as HTMLElement | null;
+    if (!root) return 0;
+    // Intrinsic height: a stretching body (flex: 1) is measured by where its last child ends, not by the room it fills.
+    return [...root.children].reduce((h, el) => {
+      const c = el as HTMLElement;
+      const last = c.lastElementChild as HTMLElement | null;
+      const cs = getComputedStyle(c);
+      const end = last ? last.getBoundingClientRect().bottom - c.getBoundingClientRect().top + c.scrollTop + parseFloat(cs.paddingBottom || '0') : 0;
+      // A growing body fills whatever room it gets, so only its content counts; fixed parts (headers) count as they are.
+      const base = parseFloat(cs.flexGrow || '0') > 0 ? 0 : c.offsetHeight;
+      return h + Math.ceil(Math.max(base, end));
+    }, 0);
+  };
+  /**
+   * Lay the three sections out in one go (sizing them one by one lets each steal room from its neighbour):
+   * Kullanım and Sistem get what their content needs, Projeler the rest; short on room, Sistem gives first.
+   */
+  const sideGroup = useGroupRef();
+  const fitSections = () => {
+    const g = sideGroup.current;
+    const total = secEls.projects.current?.parentElement?.getBoundingClientRect().height ?? 0;
+    if (!g || !total) return;
+    const isFolded = (k: keyof typeof folded) => !!secRefs[k].current?.isCollapsed();
+    const fit = (k: 'usage' | 'system', min: number, max: number) => (isFolded(k) ? HEAD : Math.max(min, Math.min(contentHeight(k) + 2, max)));
+    let usage = fit('usage', 60, 260);
+    let system = fit('system', 160, 440);
+    const room = total - 2 * 6; // separators
+    let projects = isFolded('projects') ? HEAD : room - usage - system;
+    if (!isFolded('projects') && projects < 120) {
+      system = Math.max(isFolded('system') ? HEAD : 160, system - (120 - projects));
+      projects = room - usage - system;
+    }
+    if (isFolded('projects')) {
+      // Projeler folded: the others share the room, Sistem first.
+      system = isFolded('system') ? HEAD : room - HEAD - usage;
+    }
+    const pct = (px: number) => (px / room) * 100;
+    g.setLayout({ projects: pct(projects), usage: pct(usage), system: pct(room - projects - usage) });
+  };
   const toggleSec = (k: keyof typeof folded) => {
     const r = secRefs[k].current;
     if (!r) return;
     if (r.isCollapsed()) r.expand();
     else r.collapse();
+    // expand() alone goes back to the minimum size, and a fold hands its room to a neighbour: re-fit both.
+    requestAnimationFrame(() => requestAnimationFrame(fitSections));
   };
 
   useEffect(() => onConnection(setOnline), []);
@@ -92,16 +137,16 @@ export function App() {
           <Panel id="sidebar" panelRef={sidePanel} defaultSize={260} minSize={190} maxSize="45%" collapsible collapsedSize={0}>
             <aside className="sidebar">
               {side === 'projects' && (
-                <Group orientation="vertical" className="fill" defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
-                  <Panel id="projects" panelRef={secRefs.projects} minSize={80} collapsible collapsedSize={HEAD} onResize={secResize('projects')}>
+                <Group orientation="vertical" className="fill" groupRef={sideGroup} defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
+                  <Panel id="projects" panelRef={secRefs.projects} elementRef={secEls.projects} minSize={80} collapsible collapsedSize={HEAD} onResize={secResize('projects')}>
                     <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} collapsed={folded.projects} onToggle={() => toggleSec('projects')} />
                   </Panel>
                   <Separator className="sep horizontal" />
-                  <Panel id="usage" panelRef={secRefs.usage} defaultSize={110} minSize={60} collapsible collapsedSize={HEAD} onResize={secResize('usage')}>
+                  <Panel id="usage" panelRef={secRefs.usage} elementRef={secEls.usage} defaultSize={110} minSize={60} collapsible collapsedSize={HEAD} onResize={secResize('usage')}>
                     <UsageBars collapsed={folded.usage} onToggle={() => toggleSec('usage')} />
                   </Panel>
                   <Separator className="sep horizontal" />
-                  <Panel id="system" panelRef={secRefs.system} defaultSize={300} minSize={120} collapsible collapsedSize={HEAD} onResize={secResize('system')}>
+                  <Panel id="system" panelRef={secRefs.system} elementRef={secEls.system} defaultSize={300} minSize={120} collapsible collapsedSize={HEAD} onResize={secResize('system')}>
                     <SystemMonitor collapsed={folded.system} onToggle={() => toggleSec('system')} />
                   </Panel>
                 </Group>
