@@ -6,6 +6,10 @@ import { NewProjectDialog } from './components/NewProjectDialog.tsx';
 import { ProjectView } from './components/ProjectView.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
 import { SystemMonitor } from './components/SystemMonitor.tsx';
+import { UsageBars } from './components/UsageBars.tsx';
+
+/** Height of a folded sidebar section: just its header. */
+const HEAD = 28;
 import { ScreenFlash } from './flash.tsx';
 import { UpdateOverlay } from './components/UpdateOverlay.tsx';
 import logo from './assets/selfdrive-vertical-logo.png';
@@ -37,7 +41,18 @@ export function App() {
   const [side, setSide] = useState<SideView>('projects');
   const sidePanel = usePanelRef();
   const layout = useDefaultLayout({ id: 'selfdrive-shell', storage: localStorage });
-  const sideLayout = useDefaultLayout({ id: 'selfdrive-side', storage: localStorage });
+  const sideLayout = useDefaultLayout({ id: 'selfdrive-side-v2', storage: localStorage });
+  // Sidebar sections (Projeler / Kullanım / Sistem): each folds down to its header; sizes are remembered by the layout.
+  const secRefs = { projects: usePanelRef(), usage: usePanelRef(), system: usePanelRef() };
+  const [folded, setFolded] = useState({ projects: false, usage: false, system: false });
+  const secResize = (k: keyof typeof folded) => (size: { inPixels: number }) =>
+    setFolded((f) => (f[k] === size.inPixels <= HEAD + 1 ? f : { ...f, [k]: size.inPixels <= HEAD + 1 }));
+  const toggleSec = (k: keyof typeof folded) => {
+    const r = secRefs[k].current;
+    if (!r) return;
+    if (r.isCollapsed()) r.expand();
+    else r.collapse();
+  };
 
   useEffect(() => onConnection(setOnline), []);
   useEffect(() => {
@@ -78,12 +93,16 @@ export function App() {
             <aside className="sidebar">
               {side === 'projects' && (
                 <Group orientation="vertical" className="fill" defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
-                  <Panel id="projects" minSize={120}>
-                    <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} />
+                  <Panel id="projects" panelRef={secRefs.projects} minSize={80} collapsible collapsedSize={HEAD} onResize={secResize('projects')}>
+                    <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} collapsed={folded.projects} onToggle={() => toggleSec('projects')} />
                   </Panel>
                   <Separator className="sep horizontal" />
-                  <Panel id="system" defaultSize={360} minSize={32} collapsible collapsedSize={0}>
-                    <SystemMonitor />
+                  <Panel id="usage" panelRef={secRefs.usage} defaultSize={110} minSize={60} collapsible collapsedSize={HEAD} onResize={secResize('usage')}>
+                    <UsageBars collapsed={folded.usage} onToggle={() => toggleSec('usage')} />
+                  </Panel>
+                  <Separator className="sep horizontal" />
+                  <Panel id="system" panelRef={secRefs.system} defaultSize={300} minSize={120} collapsible collapsedSize={HEAD} onResize={secResize('system')}>
+                    <SystemMonitor collapsed={folded.system} onToggle={() => toggleSec('system')} />
                   </Panel>
                 </Group>
               )}

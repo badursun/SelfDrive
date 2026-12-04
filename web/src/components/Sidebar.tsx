@@ -3,22 +3,35 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { AgentBrief, GlobalSettings, Project, Role } from '../../../server/types.ts';
 import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
+import { SectionHead } from './SideSection.tsx';
 import { chime, useEffects } from '../flash.tsx';
 import { THEMES, useTheme } from '../theme.ts';
 import { StateDot, STATE_LABEL } from './bits.tsx';
 import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
 
-export function ProjectsView({ active, onSelect, onNew }: { active: string | null; onSelect: (id: string) => void; onNew: () => void }) {
+export function ProjectsView({
+  active,
+  onSelect,
+  onNew,
+  collapsed = false,
+  onToggle,
+}: {
+  active: string | null;
+  onSelect: (id: string) => void;
+  onNew: () => void;
+  collapsed?: boolean;
+  onToggle?: () => void;
+}) {
   const projects = useStore((s) => s.projects);
   const byId = useStore((s) => s.byId);
   return (
     <div className="side-view">
-      <div className="side-head">
-        <span>PROJELER</span>
+      <SectionHead title="PROJELER" collapsed={collapsed} onToggle={() => onToggle?.()}>
+        <span className="muted small">{projects.length}</span>
         <button className="ghost icon" onClick={onNew} title="Proje ekle">
           <Plus />
         </button>
-      </div>
+      </SectionHead>
       <ul className="tree">
         {projects.map((p) => {
           const st = byId[p.id];

@@ -1,4 +1,5 @@
 import { useStore } from '../store.ts';
+import { SectionHead } from './SideSection.tsx';
 
 const hm = (t: number) => {
   const d = new Date(t);
@@ -10,14 +11,21 @@ const hm = (t: number) => {
 const SHORT: Record<string, string> = { '5 saat': '5s', Haftalık: 'hafta', Günlük: 'gün', Aylık: 'ay' };
 
 /** Subscription usage per AI (session / weekly windows as the CLIs report them), above the system gauges. */
-export function UsageBars() {
+export function UsageBars({ collapsed = false, onToggle = () => {} }: { collapsed?: boolean; onToggle?: () => void }) {
   const usage = useStore((s) => s.usage);
-  if (!usage.length) return null;
   return (
     <div className="usage-bars">
-      <div className="side-head">
-        <span>KULLANIM</span>
-      </div>
+      <SectionHead title="KULLANIM" collapsed={collapsed} onToggle={onToggle}>
+        {collapsed && (
+          <span className="muted small">
+            {usage
+              .filter((u) => u.windows.length)
+              .map((u) => `${u.name} %${Math.round(Math.max(...u.windows.map((w) => w.usedPercent)))}`)
+              .join(' · ')}
+          </span>
+        )}
+      </SectionHead>
+      {!usage.length && <div className="muted small ub-body">Henüz veri yok.</div>}
       <div className="ub-body">
         {usage.map((u) => {
           const limited = u.limitedUntil && u.limitedUntil > Date.now();

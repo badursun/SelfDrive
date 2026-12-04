@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MetricSample, MetricsView } from '../../../server/sysmetrics.ts';
 import { api } from '../api.ts';
-import { UsageBars } from './UsageBars.tsx';
+import { SectionHead } from './SideSection.tsx';
 
 const PRESSURE: Record<number, { label: string; cls: string; hint: string }> = {
   1: { label: 'normal', cls: 'ok', hint: 'Bellek baskısı normal' },
@@ -20,7 +20,7 @@ const gb = (mb: number) => (mb / 1024).toFixed(1);
 const clock = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /** Machine load under the project list: live gauges and the last 30 minutes as a chart. */
-export function SystemMonitor() {
+export function SystemMonitor({ collapsed = false, onToggle = () => {} }: { collapsed?: boolean; onToggle?: () => void }) {
   const [data, setData] = useState<MetricsView | null>(null);
   const [hidden, setHidden] = useState<Series[]>([]);
   const [failed, setFailed] = useState(false);
@@ -55,10 +55,7 @@ export function SystemMonitor() {
   if (!data || !s) {
     return (
       <div className="sysmon">
-        <UsageBars />
-        <div className="side-head">
-          <span>SİSTEM</span>
-        </div>
+        <SectionHead title="SİSTEM" collapsed={collapsed} onToggle={onToggle} />
         <div className="muted small sysmon-empty">{failed ? 'Ölçüm yok — SelfDrive sunucusu yeniden başlatılınca görünür.' : 'Ölçülüyor…'}</div>
       </div>
     );
@@ -69,16 +66,14 @@ export function SystemMonitor() {
 
   return (
     <div className="sysmon">
-        <UsageBars />
-      <div className="side-head">
-        <span>SİSTEM</span>
-        <span className="spacer" />
+      <SectionHead title="SİSTEM" collapsed={collapsed} onToggle={onToggle}>
+        {collapsed && <span className="muted small">CPU %{Math.round(s.cpu)} · RAM {gb(s.memUsedMb)} GB</span>}
         {p && (
           <span className={`sysmon-pressure ${p.cls}`} title={p.hint}>
             bellek {p.label}
           </span>
         )}
-      </div>
+      </SectionHead>
       <div className="sysmon-body">
         <Gauge label="CPU" pct={s.cpu} text={`%${Math.round(s.cpu)}`} sub={`yük ${s.load1} · ${data.cores} çekirdek · 30dk tepe %${Math.round(peak((x) => x.cpu))}`} color="#4fc1ff" />
         <Gauge

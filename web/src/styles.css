@@ -5044,3 +5044,78 @@ html[data-fs='15'] #root {
 .prompt.compact:focus-within .prompt-send {
   bottom: 22px;
 }
+
+/* ---------- sidebar sections: distinct, foldable headers ---------- */
+.sec-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  flex-shrink: 0;
+  padding: 0 8px 0 6px;
+  background: color-mix(in srgb, var(--text) 6%, var(--side));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--bright);
+  cursor: pointer;
+  user-select: none;
+}
+.sec-head:hover {
+  background: color-mix(in srgb, var(--text) 10%, var(--side));
+}
+.sec-chev {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  transform: rotate(90deg);
+  transition: transform 0.15s;
+  flex-shrink: 0;
+}
+.sec-head.collapsed .sec-chev {
+  transform: rotate(0deg);
+}
+.sec-title {
+  white-space: nowrap;
+}
+.sec-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  letter-spacing: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sec-actions .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sec-actions button {
+  height: 20px;
+  width: 20px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.usage-bars {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.usage-bars .ub-body {
+  overflow-y: auto;
+  padding-top: 6px;
+}
+.sec-head .sec-title {
+  font-weight: 800;
+  font-size: 11.5px;
+  letter-spacing: 0.6px;
+}
