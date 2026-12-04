@@ -386,6 +386,8 @@ export interface GlobalSettings {
   autoResume: boolean;
   /** Language of everything a person reads from the agents (chat, verdicts, comments, reports). */
   language: string;
+  /** Bekçi (server/watchdog.ts) thresholds, in minutes; autoKillMin 0 = never cut a turn. */
+  watchdog: { enabled: boolean; toolWarnMin: number; toolAlertMin: number; autoKillMin: number; memoryPause: boolean };
 }
 
 export interface ToolInfo {
@@ -417,6 +419,7 @@ export type ServerMessage =
   | { type: 'message'; projectId: string; message: AgentMessage }
   | { type: 'subagent'; projectId: string; subagent: Subagent }
   | { type: 'global'; settings: GlobalSettings; caffeinated: boolean }
+  | { type: 'watchdog'; state: import('./watchdog.ts').WatchdogState }
   | { type: 'usage'; usage: import('./usage.ts').ProviderUsage[] }
   | { type: 'update'; state: { phase: 'idle' | 'pausing' | 'restarting' | 'resuming'; detail: string; waiting: string[]; since: number | null } }
   | { type: 'attention'; projectId: string; attention: Attention }

@@ -474,7 +474,13 @@ export const evidence = {
   },
 };
 
-const GLOBAL_DEFAULTS: GlobalSettings = { caffeinate: 'running', caffeinateDisplay: false, autoResume: false, language: 'Turkish' };
+const GLOBAL_DEFAULTS: GlobalSettings = {
+  caffeinate: 'running',
+  caffeinateDisplay: false,
+  autoResume: false,
+  language: 'Turkish',
+  watchdog: { enabled: true, toolWarnMin: 20, toolAlertMin: 45, autoKillMin: 90, memoryPause: true },
+};
 
 /** Small JSON values that survive restarts (usage snapshots, …). */
 export const kv = {
@@ -494,7 +500,8 @@ export const kv = {
 export const globalSettings = {
   get(): GlobalSettings {
     const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
-    return { ...GLOBAL_DEFAULTS, ...(r ? JSON.parse(r.value) : {}) };
+    const v = r ? JSON.parse(r.value) : {};
+    return { ...GLOBAL_DEFAULTS, ...v, watchdog: { ...GLOBAL_DEFAULTS.watchdog, ...(v.watchdog ?? {}) } };
   },
   set(s: GlobalSettings) {
     db.prepare("INSERT INTO kv (key, value) VALUES ('global', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(s));

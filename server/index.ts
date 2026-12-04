@@ -18,6 +18,7 @@ import { commitImport, createSkill, previewImport, previewUpload, removeSkill, u
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { metrics, startMetrics } from './sysmetrics.ts';
 import { startUsage, usageView } from './usage.ts';
+import { startWatchdog, watchdogState } from './watchdog.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
@@ -280,6 +281,7 @@ api.get(
 // Safe restart (pause everything at a safe point, restart, resume); see server/safeRestart.ts.
 api.post('/system/safe-restart', wrap((req) => void safeRestart({ timeoutMin: Number(req.body?.timeoutMin) || undefined }).catch((e) => console.error('[safe-restart]', e.message))));
 api.get('/system/update', wrap(() => updateState()));
+api.get('/system/watchdog', wrap(() => watchdogState()));
 // Machine load for the sidebar gauge: last 30 minutes, 5 s apart; `since` returns only newer samples.
 api.get('/metrics', wrap((req) => metrics(Number(req.query.since) || 0)));
 // Project documents for agents (docs/agents + a block in CLAUDE.md / AGENTS.md); see server/projectDocs.ts.
@@ -646,6 +648,7 @@ wss.on('connection', (ws) => {
   ws.send(JSON.stringify({ type: 'global', settings: db.globalSettings.get(), caffeinated: caffeinated() } satisfies ServerMessage));
   ws.send(JSON.stringify({ type: 'update', state: updateState() } satisfies ServerMessage));
   ws.send(JSON.stringify({ type: 'usage', usage: usageView() } satisfies ServerMessage));
+  ws.send(JSON.stringify({ type: 'watchdog', state: watchdogState() } satisfies ServerMessage));
 });
 
 bus.on('message', (msg: ServerMessage) => {
@@ -659,6 +662,7 @@ db.subagents.closeStale();
 startProcessWatch();
 startMetrics();
 startUsage();
+startWatchdog();
 onAnyAgentStatus(() => updateCaffeinate());
 
 server.listen(PORT, HOST, () => {

@@ -40,9 +40,10 @@ interface State {
   global: { settings: GlobalSettings; caffeinated: boolean } | null;
   update: Extract<ServerMessage, { type: 'update' }>['state'] | null;
   usage: Extract<ServerMessage, { type: 'usage' }>['usage'];
+  watchdog: Extract<ServerMessage, { type: 'watchdog' }>['state'] | null;
 }
 
-let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null, usage: [] };
+let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null, usage: [], watchdog: null };
 const subs = new Set<() => void>();
 const set = (fn: (s: State) => State) => {
   state = fn(state);
@@ -146,6 +147,9 @@ function reduce(msg: ServerMessage) {
         const rest = (p.attention ?? []).filter((a) => a.id !== msg.attention.id);
         return { ...p, attention: msg.attention.status === 'open' ? [...rest, msg.attention] : rest };
       });
+      break;
+    case 'watchdog':
+      set((s) => ({ ...s, watchdog: msg.state }));
       break;
     case 'usage':
       set((s) => ({ ...s, usage: msg.usage }));

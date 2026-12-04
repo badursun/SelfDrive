@@ -18,6 +18,7 @@ import { ProjectToolbar } from './ProjectToolbar.tsx';
 import { ChevronDown, FileText, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { DocsPanel } from './DocsPanel.tsx';
+import { WatchdogBuddy, WatchdogPanel } from './Watchdog.tsx';
 import { VerificationPanel } from './VerificationPanel.tsx';
 import { AuditorPanel } from './AuditorPanel.tsx';
 import { Tip } from './ui.tsx';
@@ -51,8 +52,8 @@ export function ProjectView({ project }: { project: Project }) {
   const vLayout = useDefaultLayout({ id: 'selfdrive-vertical', storage: localStorage });
   const hLayout = useDefaultLayout({ id: 'selfdrive-agents', storage: localStorage });
   const rLayout = useDefaultLayout({ id: 'selfdrive-right', storage: localStorage });
-  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | null>(() => (localStorage.getItem('selfdrive.right') as any) || null);
-  const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs') => {
+  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | null>(() => (localStorage.getItem('selfdrive.right') as any) || null);
+  const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog') => {
     const next = right === v ? null : v;
     setRight(next);
     if (next) localStorage.setItem('selfdrive.right', next);
@@ -196,6 +197,7 @@ export function ProjectView({ project }: { project: Project }) {
                 )}
                 {right === 'skills' && <SkillsPanel project={project} />}
                 {right === 'docs' && <DocsPanel project={project} />}
+                {right === 'watchdog' && <WatchdogPanel />}
                 {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} flash={turnFlash.auditor} />}
               </Panel>
             </>
@@ -242,6 +244,8 @@ export function ProjectView({ project }: { project: Project }) {
               <FileText />
             </button>
           </Tip>
+          <span className="rb-spacer" />
+          <WatchdogBuddy active={right === 'watchdog'} onClick={() => toggleRight('watchdog')} />
         </nav>
       </div>
       {shown && <AttentionDialog projectId={project.id} projectName={project.name} attention={shown} onLater={() => setLater([...later, shown.id])} />}
