@@ -7828,3 +7828,221 @@ html[data-theme='light'] .wd-hero-img {
     justify-content: flex-end;
   }
 }
+
+/* ---------- fallback chain ---------- */
+.ab-link,
+.ab-retry {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.ab-link {
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent);
+}
+.ab-retry {
+  background: color-mix(in srgb, var(--accent2) 18%, transparent);
+  color: var(--accent2);
+}
+.chain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chain-intro {
+  margin: 0 0 4px;
+  line-height: 1.5;
+}
+.chain-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--sunken);
+}
+.chain-link.primary {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line2));
+}
+.chain-rank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 38px;
+  flex-shrink: 0;
+}
+.chain-n {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 12px;
+  background: var(--ov);
+}
+.chain-link.primary .chain-n {
+  background: var(--accent);
+  color: #fff;
+}
+.chain-fields {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr 1.2fr;
+  gap: 6px;
+}
+.chain-fields select,
+.chain-model {
+  min-width: 0;
+  font-size: 12.5px;
+}
+.chain-model {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  text-align: left;
+  padding: 4px 8px !important;
+}
+.chain-model span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chain-model svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.danger-sel {
+  border-color: var(--bad) !important;
+}
+.chain-acts {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+  width: 108px;
+  justify-content: flex-end;
+}
+.chain-add {
+  align-self: flex-start;
+}
+.mp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mp-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mp-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.mp-table-wrap {
+  max-height: min(460px, 56vh);
+  overflow: auto;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+}
+.mp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.mp-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  text-align: left;
+  font-weight: 600;
+  font-size: 11.5px;
+  color: var(--muted);
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line2);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.mp-table th.on {
+  color: var(--bright);
+}
+.mp-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.mp-table tbody tr {
+  cursor: pointer;
+}
+.mp-table tbody tr:hover {
+  background: var(--ov);
+}
+.mp-table tbody tr.sel {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.mp-id {
+  font-family: var(--mono, monospace);
+  font-size: 12px;
+}
+.mp-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+.mp-brain {
+  width: 14px;
+  height: 14px;
+  color: var(--auto);
+}
+.mp-cost {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mp-bill {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--ov);
+  white-space: nowrap;
+}
+.mp-bill.b-subscription {
+  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  color: var(--ok);
+}
+@media (max-width: 860px) {
+  .chain-link {
+    flex-wrap: wrap;
+  }
+  .chain-fields {
+    grid-template-columns: 1fr 1fr;
+    order: 3;
+    width: 100%;
+  }
+  .chain-acts {
+    width: auto;
+    margin-left: auto;
+  }
+}
+.modal.wide:has(.chain) {
+  width: min(880px, 96vw);
+}
+.modal.wide:has(.mp) {
+  width: min(980px, 96vw);
+}
+
+.step-badge.cut {
+  color: var(--muted);
+  background: var(--ov);
+}

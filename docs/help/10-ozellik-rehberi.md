@@ -52,6 +52,25 @@ Her özellik için kısaca: ne işe yarar, nerede bulunur, nasıl kullanılır.
 - **Ne işe yarar:** Ajanların başlattığı kabuk komutlarını, sunucuları ve açık portları görmek.
 - **Nerede:** **SÜREÇLER** sekmesi. Takılan bir süreci buradan sonlandırabilirsin.
 
+### Yedek ajanlar ve model seçimi
+
+Her rolün (yönetici, yazılımcı, denetçi) bir **ana ajanı** ve sıralı en fazla **4 yedeği** olabilir; her halka bir araç
+(Claude Code, Codex, opencode…), model, düşünme seviyesi ve yetki modudur. Ajan başlığındaki ada tıkla → **ajan ve
+yedekleri** penceresi.
+
+- **Geçici hata** (sağlayıcı aşırı yüklü, 5xx, bağlantı koptu): aynı ajan 30 sn, 2 dk, 5 dk arayla yeniden denenir.
+  Başlıkta **deneme 1/3** görünür.
+- **Denemeler biterse, limit dolarsa ya da giriş düşerse:** sıradaki yedeğe geçilir. Başlıkta **yedek 2/5** görünür.
+  Yedeğe bir **devir notu** verilir: neden devraldığı, kendisinden son ne istendiği, açık görev, önceki ajanın son mesajı ve
+  git'teki değişiklikler. Böylece işi baştan almaz.
+- **Görev bitince** ana ajana dönülür (ana ajanın limiti hâlâ doluysa yedek devam eder).
+- Yedek kalmadıysa eskisi gibi: limitte proje sıfırlanma saatine kadar duraklar; diğer hatalarda sohbete not düşülür.
+
+**Model seç** düğmesi bir tablo açar: bağlam penceresi, akıl yürütme, 1M token başına liste fiyatı (models.dev), çıkış
+tarihi, SelfDrive'ın o modelde son 7 günde gördüğü limit sayısı ve ödeme türü (**abonelik** ya da **API**). Sütun
+başlığına tıklayınca sıralar; arama ve "yalnızca abonelik" süzgeci var. Aboneliklerin model başına limitleri
+yayımlanmadığı için "Limit 7g" sütunu SelfDrive'ın kendi gözlemidir.
+
 ## Planlama ve pano
 
 ### Projelendirme

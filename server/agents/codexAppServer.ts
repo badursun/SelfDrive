@@ -1,3 +1,4 @@
+import { classifyCodex } from '../fallback.ts';
 import { parseResetText, updateCodex } from '../usage.ts';
 import type { AgentConfig } from '../types.ts';
 import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
@@ -16,7 +17,7 @@ export class CodexAppServerAgent extends AgentRuntime {
   readonly transport = 'codex-app-server';
   readonly canSteer = true;
   /** Set when the current turn failed on a usage limit; reported after the turn-end bookkeeping. */
-  private limitHit: string | null = null;
+  private failure: import('../fallback.ts').Failure | null = null;
   private rpc: JsonRpcProcess | null = null;
   private threadId: string | null = null;
   private turnId: string | null = null;
@@ -151,14 +152,14 @@ export class CodexAppServerAgent extends AgentRuntime {
         const status = p.turn?.status;
         if (status === 'failed') {
           this.host.onChat(chatItem(this.host.role, 'error', p.turn?.error?.message ?? 'turn failed'));
-          if (isUsageLimit(p.turn?.error)) this.limitHit = p.turn.error.message ?? 'usage limit';
+          this.failure = classifyCodex(p.turn?.error?.codexErrorInfo, p.turn?.error?.message ?? '');
         }
         this.setState('idle', null);
-        this.host.onTurnEnd({ lastMessage: this.lastAgentText, reason: `turn ${status}` });
-        if (this.limitHit) {
-          this.host.onLimit({ provider: 'codex', text: this.limitHit, resetsAt: parseResetText(this.limitHit) });
-          this.limitHit = null;
+        if (this.failure) {
+          this.host.onFailure(this.failure);
+          this.failure = null;
         }
+        this.host.onTurnEnd({ lastMessage: this.lastAgentText, reason: `turn ${status}` });
         break;
       }
       case 'account/rateLimits/updated':
@@ -183,7 +184,8 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'error':
         this.host.onChat(chatItem(this.host.role, 'error', p?.error?.message ?? JSON.stringify(p)));
-        if (isUsageLimit(p?.error)) this.limitHit = p.error.message ?? 'usage limit';
+        // an error during the turn; the turn/completed that follows reports it (once)
+        if (p?.error) this.failure = classifyCodex(p.error.codexErrorInfo, p.error.message ?? '');
         break;
     }
   }

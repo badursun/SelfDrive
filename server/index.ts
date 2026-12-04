@@ -29,6 +29,7 @@ import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime
 import { adapterInfo, getAdapter, resolveBin } from './adapters/registry.ts';
 import * as tools from './tools.ts';
 import * as fsb from './fsBrowse.ts';
+import * as models from './models.ts';
 import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
@@ -179,6 +180,7 @@ function defaultSettings(): ProjectSettings {
 }
 
 api.get('/adapters', wrap(() => adapterInfo()));
+api.get('/models/:adapter', wrap((req) => models.modelsFor(String(req.params.adapter))));
 
 // Agent CLIs on this machine: what is supported, installed, and installing/removing one (server/tools.ts).
 // Sign-in state, cached 10 minutes for the inbox; refreshed whenever the tools dialog asks.
@@ -368,7 +370,18 @@ api.patch(
     const { name, settings } = req.body as { name?: string; settings?: ProjectSettings };
     if (name) db.projects.update(pid(req), { name });
     if (settings) {
-      for (const r of ROLES) if (!getAdapter(settings.agents[r].adapter)) throw new Error(`unknown adapter ${settings.agents[r].adapter}`);
+      for (const r of ROLES) {
+        const c = settings.agents[r];
+        if (!getAdapter(c.adapter)) throw new Error(`unknown adapter ${c.adapter}`);
+        // backups: at most four, known adapters, plain fields only
+        if (c.fallbacks !== undefined) {
+          if (!Array.isArray(c.fallbacks)) throw new Error('fallbacks must be a list');
+          c.fallbacks = c.fallbacks.slice(0, 4).map((l) => {
+            if (!l || !getAdapter(String(l.adapter))) throw new Error(`unknown adapter ${l?.adapter}`);
+            return { adapter: String(l.adapter), model: l.model ? String(l.model) : null, effort: l.effort ? String(l.effort) : null, permission: String(l.permission ?? '') };
+          });
+        }
+      }
       await runtime(pid(req)).updateSettings(settings);
     }
     if (name) runtime(pid(req)).project = db.projects.get(pid(req))!;
@@ -938,6 +951,8 @@ bus.on('message', (msg: ServerMessage) => {
 // ---------------- boot ----------------
 
 db.subagents.closeStale();
+// tool calls "running" when the previous daemon stopped never finished
+db.chat.closeRunning(null, null);
 {
   const moved = migrateUserSkills();
   if (moved) console.log(`[skills] moved ${moved} user skill(s) out of the repository into ${USER_SKILLS_DIR}`);

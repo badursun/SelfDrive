@@ -15,7 +15,7 @@
     "start": "NODE_ENV=production tsx server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "postinstall": "node scripts/fix-pty.mjs",
-    "test": "SELFDRIVE_HOME=$(mktemp -d) SELFDRIVE_PORT=4391 node --import tsx --test tests/unit/*.test.ts",
+    "test": "SELFDRIVE_HOME=$(mktemp -d) SELFDRIVE_PORT=4391 node --import tsx --test --test-concurrency=1 tests/unit/*.test.ts",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {

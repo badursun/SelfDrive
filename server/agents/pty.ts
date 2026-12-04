@@ -1,3 +1,4 @@
+import { classifyClaude } from '../fallback.ts';
 import { parseResetText, updateClaudeFromStatusline } from '../usage.ts';
 import { readFileSync } from 'node:fs';
 import * as pty from 'node-pty';
@@ -358,11 +359,9 @@ export class PtyAgent extends AgentRuntime {
         const err = String(p?.error ?? '');
         const text = [p?.last_assistant_message, p?.error_details, this.screenLines().join('\n')].filter(Boolean).join('\n');
         this.becomeIdle();
+        // the failure first: the orchestrator decides (retry / next link) before the usual turn-end follow-ups
+        this.host.onFailure(classifyClaude(err, [p?.error_details, text].filter(Boolean).join('\n')));
         this.host.onTurnEnd({ lastMessage: p?.last_assistant_message ?? `API error: ${err}`, reason: `stop failure (${err})` });
-        const limitLine = text.split('\n').find((l) => /hit your .*limit|usage limit|limit reached/i.test(l)) ?? '';
-        if (err === 'rate_limit' || limitLine)
-          this.host.onLimit({ provider: 'claude', text: limitLine || `${err} ${p?.error_details ?? ''}`.trim(), resetsAt: parseResetText(limitLine || text) });
-        else this.host.onEvent('error', `${this.host.role}: turn failed (${err}${p?.error_details ? `: ${p.error_details}` : ''})`);
         break;
       }
       case 'Notification': {

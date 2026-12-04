@@ -11,13 +11,22 @@ export const ROLE_VIEW: Record<Role, View> = { manager: 'chat', developer: 'term
 
 export type AgentState = 'stopped' | 'starting' | 'idle' | 'working' | 'waiting' | 'error';
 
-export interface AgentConfig {
+/** One link of an agent: which CLI, model, effort and permission. */
+export interface AgentLink {
   /** Adapter id from the registry: claude, codex, opencode, or a custom one. */
   adapter: string;
   model: string | null;
   effort: string | null;
   /** Adapter-specific permission preset id. */
   permission: string;
+}
+
+export interface AgentConfig extends AgentLink {
+  /**
+   * Backups, in order (at most 4: five links with the primary). On a provider failure the orchestrator retries,
+   * then moves down this list; it goes back to the primary when the current task is done (server/fallback.ts).
+   */
+  fallbacks?: AgentLink[];
 }
 
 export interface ProjectSettings {
@@ -198,7 +207,8 @@ export interface TaskComment {
 }
 
 export type Party = Role | 'user' | 'system';
-export type MessageKind = 'task' | 'request' | 'question' | 'answer' | 'note' | 'report' | 'system' | 'user';
+/** `resume`: SelfDrive carrying on an interrupted turn (retry after an API error, hand-over to a backup) — delivered even with autopilot off. */
+export type MessageKind = 'task' | 'request' | 'question' | 'answer' | 'note' | 'report' | 'system' | 'user' | 'resume';
 
 /** Everything addressed to an agent goes through this persistent mailbox. */
 export interface AgentMessage {
@@ -360,6 +370,10 @@ export interface AgentStatus {
   activity: string;
   /** The tool call in flight, when the transport tells us. */
   tool: RunningTool | null;
+  /** Which link of the chain runs now: 0 = the primary. */
+  link: { index: number; total: number; reason: string | null };
+  /** Retrying the same link after a transient error: attempt n of max, next try at. */
+  retry: { n: number; max: number; at: number } | null;
 }
 
 export interface RunningTool {

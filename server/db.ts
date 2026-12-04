@@ -523,6 +523,15 @@ export const chat = {
       .all(projectId, role, limit) as Row[];
     return rows.map((r) => JSON.parse(r.item) as ChatItem).reverse();
   },
+  /** Items left "running" by an agent that is gone (stopped, crashed, previous daemon run): mark them interrupted. */
+  closeRunning(projectId: string | null, role: Role | null): ChatItem[] {
+    const where = `json_extract(item, '$.status') = 'running'${projectId ? ' AND project_id = ?' : ''}${role ? ' AND role = ?' : ''}`;
+    const args = [projectId, role].filter((x): x is string => !!x);
+    const rows = db.prepare(`SELECT item FROM chat WHERE ${where}`).all(...args) as Row[];
+    if (!rows.length) return [];
+    db.prepare(`UPDATE chat SET item = json_set(item, '$.status', 'interrupted') WHERE ${where}`).run(...args);
+    return rows.map((r) => ({ ...(JSON.parse(r.item) as ChatItem), status: 'interrupted' }));
+  },
   upsert(projectId: string, item: ChatItem) {
     db.prepare(
       `INSERT INTO chat (id, project_id, role, item, ts) VALUES (?, ?, ?, ?, ?)

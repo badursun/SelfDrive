@@ -9,7 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
-  CircleX,
+  CircleSlash, CircleX,
   Clock,
   FilePen,
   Loader2,
@@ -107,7 +107,8 @@ function ChatRow({ item }: { item: ChatItem }) {
     case 'command':
     case 'tool':
     case 'file': {
-      const bad = item.status === 'error' || item.status?.startsWith('exit');
+      const cut = item.status === 'interrupted';
+      const bad = !cut && (item.status === 'error' || item.status?.startsWith('exit'));
       const running = item.status === 'running';
       const Icon = item.kind === 'command' ? SquareTerminal : item.kind === 'file' ? FilePen : Wrench;
       return (
@@ -115,9 +116,9 @@ function ChatRow({ item }: { item: ChatItem }) {
           <summary>
             <Icon />
             <span className="step-title">{item.title ?? item.kind}</span>
-            <span className={`step-badge ${running ? 'run' : bad ? 'bad' : 'ok'}`}>
-              {running ? <Loader2 className="spin" /> : bad ? <CircleX /> : <CircleCheck />}
-              {running ? 'çalışıyor' : bad ? (item.status === 'error' ? 'hata' : item.status) : 'tamam'}
+            <span className={`step-badge ${running ? 'run' : cut ? 'cut' : bad ? 'bad' : 'ok'}`} title={cut ? 'Ajan bu çağrı bitmeden durdu (duraklatma, kapatma ya da çökme)' : undefined}>
+              {running ? <Loader2 className="spin" /> : cut ? <CircleSlash /> : bad ? <CircleX /> : <CircleCheck />}
+              {running ? 'çalışıyor' : cut ? 'kesildi' : bad ? (item.status === 'error' ? 'hata' : item.status) : 'tamam'}
             </span>
             <ChevronDown className="chev" />
           </summary>

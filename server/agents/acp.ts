@@ -1,3 +1,4 @@
+import { classifyText } from '../fallback.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import type { AgentConfig } from '../types.ts';
@@ -110,6 +111,8 @@ export class AcpAgent extends AgentRuntime {
       .catch((err) => {
         this.host.onChat(chatItem(this.host.role, 'error', err.message));
         this.setState('idle', null);
+        const detail = typeof err?.data === 'string' ? err.data : err?.data ? JSON.stringify(err.data) : '';
+        this.host.onFailure(classifyText(`${err?.message ?? ''}\n${detail}`, String(err?.code ?? 'acp')));
         this.host.onTurnEnd({ lastMessage: this.lastText, reason: 'error' });
       });
   }

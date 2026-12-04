@@ -11,6 +11,8 @@ import { auditorPrompt, developerPrompt, managerPrompt } from './prompts.ts';
 import { parseCodexRollout } from './adapters/codexRollout.ts';
 import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
+import { execFileSync } from 'node:child_process';
+import { KIND_TR, MAX_LINKS, RETRY_DELAYS, type Failure } from './fallback.ts';
 import { phaseStatus, reworkCount } from './phases.ts';
 import { recordClosure } from './gitpoints.ts';
 import { ACCEPTED_MESSAGE, CANCELLED_MESSAGE, NUDGE_MESSAGE, planMessage, reviseMessage, stacksMessage } from './planning.ts';
@@ -18,6 +20,7 @@ import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolE
 import {
   ROLE_VIEW,
   ROLES,
+  type AgentLink,
   type AgentMessage,
   type Attention,
   type AttentionAction,
@@ -127,7 +130,7 @@ export class ProjectRuntime {
 
   private host(role: Role): AgentHost {
     const rt = this;
-    const cfg = () => rt.settings.agents[role];
+    const cfg = () => rt.effective(role);
     return {
       get project() {
         return rt.project;
@@ -157,6 +160,7 @@ export class ProjectRuntime {
       onStatus: () => {
         this.broadcastStatus(role);
         const a = this.agents[role];
+        if (a && (a.state === 'stopped' || a.state === 'error')) this.closeOpenItems(role);
         if (a && (a.state === 'idle' || a.state === 'working')) queueMicrotask(() => void this.pump(role));
         this.onAnyStatus();
       },
@@ -172,6 +176,7 @@ export class ProjectRuntime {
       },
       onEvent: (type, text) => this.event(type, text),
       onLimit: (info) => this.onLimit(role, info),
+      onFailure: (f) => this.onFailure(role, f),
       onSubagent: (ev) => this.onSubagent(role, ev),
       onToolDone: (t) => {
         const log = this.toolLog[role];
@@ -198,7 +203,7 @@ export class ProjectRuntime {
 
   async startAgent(role: Role) {
     if (this.agents[role]) return this.agents[role]!;
-    const config = this.settings.agents[role];
+    const config = this.effective(role);
     const adapter = getAdapter(config.adapter);
     if (!adapter) throw new Error(`unknown adapter "${config.adapter}"`);
     const bin = resolveBin(adapter.command);
@@ -212,11 +217,17 @@ export class ProjectRuntime {
     return agent;
   }
 
+  /** The agent is gone or its turn is over: nothing of it can still be running. */
+  private closeOpenItems(role: Role) {
+    for (const it of db.chat.closeRunning(this.project.id, role)) bus.send({ type: 'chat', projectId: this.project.id, item: it });
+  }
+
   async stopAgent(role: Role) {
     const a = this.agents[role];
     if (!a) return;
     await a.stop();
     delete this.agents[role];
+    this.closeOpenItems(role);
     this.broadcastStatus(role);
     this.onAnyStatus();
   }
@@ -224,7 +235,7 @@ export class ProjectRuntime {
   async restartAgent(role: Role, opts: { fresh?: boolean } = {}) {
     this.pendingRestart[role] = false;
     await this.stopAgent(role);
-    if (opts.fresh) db.sessions.clear(this.project.id, role, this.settings.agents[role].adapter);
+    if (opts.fresh) db.sessions.clear(this.project.id, role, this.effective(role).adapter);
     await this.startAgent(role);
   }
 
@@ -296,8 +307,12 @@ export class ProjectRuntime {
     if (!prev.auditor && next.auditor && (this.agents.manager || this.agents.developer))
       await this.startAgent('auditor').catch((e) => this.event('error', `auditor: ${e.message}`));
     for (const role of ROLES) {
+      // editing only the backup list does not restart the agent that runs now
+      const { fallbacks: _pf, ...prevLink } = prev.agents[role];
+      const { fallbacks: _nf, ...nextLink } = next.agents[role];
+      if (JSON.stringify(_pf ?? []) !== JSON.stringify(_nf ?? []) && this.linkIdx[role] >= this.chain(role).length) this.linkIdx[role] = 0;
       const changed =
-        JSON.stringify(prev.agents[role]) !== JSON.stringify(next.agents[role]) ||
+        JSON.stringify(prevLink) !== JSON.stringify(nextLink) ||
         prev.instructions[role] !== next.instructions[role] ||
         prev.fullAuto !== next.fullAuto ||
         JSON.stringify(prev.skills) !== JSON.stringify(next.skills) ||
@@ -488,12 +503,13 @@ export class ProjectRuntime {
   }
 
   /** An agent hit its AI's usage limit: the whole project waits for the reset, then goes on by itself. */
-  onLimit(role: Role, info: { provider: 'claude' | 'codex'; text: string; resetsAt: number | null }) {
-    const resetsAt = info.resetsAt ?? guessReset(info.provider);
+  onLimit(role: Role, info: { provider: string; text: string; resetsAt: number | null }) {
+    const known = info.provider === 'claude' || info.provider === 'codex' ? (info.provider as 'claude' | 'codex') : null;
+    const resetsAt = info.resetsAt ?? (known ? guessReset(known) : null);
     // Unknown reset: try again in 30 minutes (another limit hit simply pauses again).
     const resumeAt = (resetsAt ?? Date.now() + 30 * 60_000) + 90_000;
-    markLimited(info.provider, resumeAt);
-    const name = info.provider === 'claude' ? 'Claude' : 'Codex';
+    if (known) markLimited(known, resumeAt);
+    const name = info.provider === 'claude' ? 'Claude' : info.provider === 'codex' ? 'Codex' : (getAdapter(info.provider)?.name ?? info.provider);
     const when = new Date(resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
     const note = `${name} kullanım limiti doldu (${ROLE_LABEL_TR[role]}); ${resetsAt ? '' : 'sıfırlanma saati bilinmiyor, '}${when}'de kendiliğinden devam edecek`;
     this.event('limit', `${role}: ${clip(info.text, 200)} → resume at ${new Date(resumeAt).toISOString()}`);
@@ -591,7 +607,7 @@ export class ProjectRuntime {
     }
     let batch: AgentMessage[] = [];
     if (agent.state === 'idle') {
-      const worthATurn = pending.some((m) => m.wake && (m.sender === 'user' || role !== 'manager' || this.settings.autopilot));
+      const worthATurn = pending.some((m) => m.wake && (m.sender === 'user' || m.kind === 'resume' || role !== 'manager' || this.settings.autopilot));
       if (!worthATurn) return;
       if (role === 'manager' && !fromUser) {
         const max = this.settings.maxAutoWakes;
@@ -678,6 +694,17 @@ export class ProjectRuntime {
 
   private onTurnEnd(role: Role, info: TurnEnd) {
     this.lastActivity[role] = Date.now();
+    this.closeOpenItems(role);
+    // Ended on a provider failure we already handle (retry, next link, limit pause): no "ended without report" etc.
+    if (this.failedTurn[role]) {
+      this.failedTurn[role] = null;
+      this.broadcastStatus(role);
+      this.checkHold();
+      return;
+    }
+    this.clearRetry(role);
+    // A backup finished its turn/task: back to the primary (the developer only after its task is reported).
+    if (this.linkIdx[role] > 0 && (role !== 'developer' || this.returnAfterTurn[role])) setTimeout(() => this.tryReturn(role), 1500);
     if (info.lastMessage?.trim()) this.lastWords[role] = info.lastMessage.trim().replace(/\s+/g, ' ');
     if (role === 'developer') {
       const t = this.devTurn;
@@ -868,6 +895,7 @@ export class ProjectRuntime {
   report(taskId: number | null, status: 'done' | 'partial' | 'blocked', summary: string) {
     this.devTurn.reported = true;
     if (status !== 'partial') this.currentTask = null;
+    if (status !== 'partial' && this.linkIdx.developer > 0) this.returnAfterTurn.developer = true;
     let label = '';
     if (taskId != null) {
       const t = db.tasks.get(taskId);
@@ -1401,9 +1429,12 @@ export class ProjectRuntime {
 
   status(role: Role): AgentStatus {
     const a = this.agents[role];
-    const cfg = this.settings.agents[role];
+    const cfg = this.effective(role);
     const queue = db.messages.pending(this.project.id, role).length;
-    if (a) return { ...a.status(queue), activity: this.activity(role) };
+    const link = { index: this.linkIdx[role], total: this.chain(role).length, reason: this.linkReason[role] };
+    const r = this.retryState[role];
+    const retry = r ? { n: r.n, max: RETRY_DELAYS.length, at: r.at } : null;
+    if (a) return { ...a.status(queue), activity: this.activity(role), link, retry };
     return {
       role,
       state: 'stopped',
@@ -1418,7 +1449,164 @@ export class ProjectRuntime {
       pendingRestart: false,
       activity: this.activity(role),
       tool: null,
+      link,
+      retry,
     };
+  }
+
+  // ======================= fallback chain (server/fallback.ts) =======================
+
+  private linkIdx: Record<Role, number> = { manager: 0, developer: 0, auditor: 0 };
+  private linkReason: Record<Role, string | null> = { manager: null, developer: null, auditor: null };
+  private retryState: Record<Role, { n: number; at: number; timer: NodeJS.Timeout } | null> = { manager: null, developer: null, auditor: null };
+  /** This turn ended on a provider failure we handle (retry / next link / pause): the normal turn-end follow-ups are skipped. */
+  private failedTurn: Record<Role, Failure | null> = { manager: null, developer: null, auditor: null };
+  /** Go back to the primary once the current task is done. */
+  private returnAfterTurn: Record<Role, boolean> = { manager: false, developer: false, auditor: false };
+
+  /** Primary first, then the backups (at most five links). */
+  chain(role: Role): AgentLink[] {
+    const { fallbacks, ...primary } = this.settings.agents[role];
+    return [primary, ...(fallbacks ?? [])].slice(0, MAX_LINKS);
+  }
+  /** The link that runs now. */
+  effective(role: Role): AgentLink {
+    const ch = this.chain(role);
+    return ch[Math.min(this.linkIdx[role], ch.length - 1)];
+  }
+
+  private onFailure(role: Role, f: Failure) {
+    const link = this.effective(role);
+    const label = linkLabel(link);
+    this.event('failure', `${role}: ${f.kind} (${f.code}) on ${label}: ${clip(f.text, 200)}`);
+    if (f.kind === 'limit') {
+      noteLimited(link, f.resetsAt);
+      recordModelLimit(link);
+    }
+    if (f.kind === 'auth') noteLimited(link, Date.now() + 10 * 60_000);
+    if (f.kind === 'task' && !f.badModel) return; // not the provider: the normal flow (manager hears about it) goes on
+    if (this.project.hold?.reason === 'user') return; // the user's pause wins
+
+    if (f.kind === 'transient') {
+      const n = (this.retryState[role]?.n ?? 0) + 1;
+      if (n <= RETRY_DELAYS.length) {
+        this.failedTurn[role] = f;
+        if (this.retryState[role]) clearTimeout(this.retryState[role]!.timer);
+        const wait = RETRY_DELAYS[n - 1];
+        const timer = setTimeout(() => {
+          this.post({
+            sender: 'system',
+            recipient: role,
+            kind: 'resume',
+            text: `SelfDrive: your previous turn stopped on a temporary API error (${f.code}: ${clip(f.text, 160)}). Continue exactly where you left off; do not redo finished steps.`,
+            wake: true,
+          });
+        }, wait);
+        this.retryState[role] = { n, at: Date.now() + wait, timer };
+        this.recordChat(chatItem(role, 'system', `Geçici API hatası (${f.code}). ${Math.round(wait / 1000)} sn sonra yeniden denenecek (${n}/${RETRY_DELAYS.length}).`));
+        this.broadcastStatus(role);
+        return;
+      }
+    }
+
+    this.clearRetry(role);
+    if (this.advance(role, f)) {
+      this.failedTurn[role] = f;
+      return;
+    }
+    // no link left
+    if (f.kind === 'limit') {
+      this.failedTurn[role] = f;
+      this.onLimit(role, { provider: link.adapter, text: f.text, resetsAt: f.resetsAt });
+      return;
+    }
+    this.recordChat(
+      chatItem(role, 'error', `${KIND_TR[f.kind]} (${f.code}) ve deneyecek başka yedek yok. ${f.kind === 'auth' ? 'Aracın girişini yenile (Bana düşenler → Giriş yap).' : 'Bir sonraki mesajda yeniden denenir.'}`),
+    );
+  }
+
+  private clearRetry(role: Role) {
+    const r = this.retryState[role];
+    if (r) clearTimeout(r.timer);
+    this.retryState[role] = null;
+  }
+
+  /** Move to the next usable link; false when there is none. */
+  private advance(role: Role, f: Failure): boolean {
+    const ch = this.chain(role);
+    let i = this.linkIdx[role] + 1;
+    while (i < ch.length && isLinkBlocked(ch[i])) i++;
+    if (i >= ch.length) return false;
+    const from = this.effective(role);
+    this.linkIdx[role] = i;
+    this.linkReason[role] = `${KIND_TR[f.kind]} · ${linkLabel(from)}`;
+    this.event('fallback', `${role}: ${linkLabel(from)} → ${linkLabel(ch[i])} (${f.kind}: ${clip(f.text, 120)})`);
+    this.recordChat(chatItem(role, 'system', `Yedek devrede (${i + 1}/${ch.length}): ${linkLabel(from)} → ${linkLabel(ch[i])} — ${KIND_TR[f.kind]}. Görev bitince ana ajana dönülür.`));
+    void this.switchLink(role, from, ch[i], `the previous agent stopped: ${KIND_TR[f.kind]} (${f.code}: ${clip(f.text, 160)})`);
+    return true;
+  }
+
+  /** Back to the primary after the task, when it can work again. */
+  private tryReturn(role: Role) {
+    this.returnAfterTurn[role] = false;
+    if (this.linkIdx[role] === 0) return;
+    const primary = this.chain(role)[0];
+    if (isLinkBlocked(primary)) {
+      this.event('fallback', `${role}: staying on ${linkLabel(this.effective(role))}; ${linkLabel(primary)} is still limited`);
+      return;
+    }
+    const from = this.effective(role);
+    this.linkIdx[role] = 0;
+    this.linkReason[role] = null;
+    this.event('fallback', `${role}: back to ${linkLabel(primary)} after the task`);
+    this.recordChat(chatItem(role, 'system', `Ana ajana dönüldü: ${linkLabel(from)} → ${linkLabel(primary)}.`));
+    void this.switchLink(role, from, primary, `the backup (${linkLabel(from)}) finished the task it took over; you are back on this role`, false);
+  }
+
+  private async switchLink(role: Role, from: AgentLink, to: AgentLink, why: string, wake = true) {
+    this.broadcastStatus(role);
+    try {
+      await this.restartAgent(role);
+    } catch (e: any) {
+      this.event('error', `${role}: ${linkLabel(to)} could not start: ${e.message}`);
+      return;
+    }
+    this.post({ sender: 'system', recipient: role, kind: 'resume', text: this.handoverNote(role, from, to, why), wake });
+  }
+
+  /** What the next agent needs to carry on: why, the task, where the last one was, what changed in git. */
+  private handoverNote(role: Role, from: AgentLink, to: AgentLink, why: string) {
+    const parts = [`SelfDrive hand-over (${role}): ${why}. Previous: ${linkLabel(from)}; now: ${linkLabel(to)}. Your role, instructions and tools are unchanged.`];
+    const tasks = db.tasks.list(this.project.id);
+    const cur = role === 'developer' && this.currentTask != null ? tasks.find((t) => t.id === this.currentTask) : null;
+    if (cur) parts.push(`Current task #${cur.id} "${cur.title}":\n${clip(cur.description ?? '', 1800)}`);
+    else {
+      const doing = tasks.filter((t) => t.status === 'in_progress' || t.status === 'review').slice(0, 5);
+      if (doing.length) parts.push(`Open on the board: ${doing.map((t) => `#${t.id} "${t.title}" (${t.status})`).join('; ')}`);
+    }
+    // what the failed turn was asked to do: the messages last handed to this role (not our own retries/hand-overs)
+    const asked = db.messages
+      .list(this.project.id, 120)
+      .filter((m) => m.recipient === role && m.status === 'delivered' && m.kind !== 'resume')
+      .slice(-3);
+    if (asked.length)
+      parts.push(
+        `What this role was last asked (the interrupted turn may not have finished it):\n${asked
+          .map((m) => `- from ${m.sender}${m.taskId ? ` (task #${m.taskId})` : ''}: ${clip(m.text, 700)}`)
+          .join('\n')}`,
+      );
+    const lastAgent = db.chat
+      .list(this.project.id, role, 60)
+      .filter((c) => c.kind === 'agent')
+      .at(-1);
+    if (lastAgent) parts.push(`The previous agent's last message:\n${clip(lastAgent.text, 1200)}`);
+    try {
+      const st = execFileSync('git', ['-C', this.project.path, 'status', '--short'], { encoding: 'utf8', timeout: 5000 }).trim();
+      const diff = execFileSync('git', ['-C', this.project.path, 'diff', '--stat'], { encoding: 'utf8', timeout: 5000 }).trim();
+      if (st) parts.push(`Uncommitted changes (git status --short):\n${clip(st, 1200)}${diff ? `\n${clip(diff.split('\n').at(-1) ?? '', 200)}` : ''}`);
+    } catch {}
+    parts.push('Look at the current state (git diff, the task) before acting; do not redo finished steps. Carry on.');
+    return parts.join('\n\n');
   }
 
   broadcastStatus(role: Role) {
@@ -1446,6 +1634,29 @@ export class ProjectRuntime {
   broadcastRuntime() {
     bus.send({ type: 'runtime', projectId: this.project.id, ...this.runtimeInfo() });
   }
+}
+
+// ======================= fallback helpers =======================
+
+const linkLabel = (l: AgentLink) => `${getAdapter(l.adapter)?.name ?? l.adapter}${l.model ? `·${l.model}` : ''}`;
+const linkKey = (l: AgentLink) => `${l.adapter}:${l.model ?? ''}`;
+/** Links known not to work right now (limit until reset, auth for a while), shared by every project. */
+const blockedLinks = new Map<string, number>();
+function noteLimited(l: AgentLink, until: number | null) {
+  blockedLinks.set(linkKey(l), until ?? Date.now() + 30 * 60_000);
+}
+export function isLinkBlocked(l: AgentLink) {
+  const u = blockedLinks.get(linkKey(l));
+  if (u && u > Date.now()) return true;
+  if (u) blockedLinks.delete(linkKey(l));
+  return false;
+}
+/** Observed limit hits per model (last 30 days), shown in the model picker. */
+function recordModelLimit(l: AgentLink) {
+  const all = db.kv.get<Record<string, number[]>>('modelLimits') ?? {};
+  const cut = Date.now() - 30 * 86400_000;
+  all[linkKey(l)] = [...(all[linkKey(l)] ?? []).filter((t) => t > cut), Date.now()];
+  db.kv.set('modelLimits', all);
 }
 
 // ======================= transcripts =======================

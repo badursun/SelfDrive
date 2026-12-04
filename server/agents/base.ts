@@ -37,6 +37,8 @@ export interface AgentHost {
   onEvent(type: string, text: string): void;
   /** The AI refused work because a usage limit was hit; `resetsAt` (ms) when known. */
   onLimit(info: { provider: 'claude' | 'codex'; text: string; resetsAt: number | null }): void;
+  /** A turn failed on the provider side (or the CLI's): classified in server/fallback.ts; the orchestrator retries or moves down the chain. */
+  onFailure(f: import('../fallback.ts').Failure): void;
   /** Subagent lifecycle seen by the transport (Claude hooks, Codex items). */
   onSubagent(ev: SubagentEvent): void;
   /** Last size the browser's terminal reported, so a (re)started TUI draws at the right width. */
@@ -151,7 +153,8 @@ export abstract class AgentRuntime {
     return true;
   }
 
-  status(queue: number): AgentStatus {
+  /** The orchestrator fills in activity, link and retry. */
+  status(queue: number): Omit<AgentStatus, 'link' | 'retry'> {
     return {
       role: this.host.role,
       state: this.state,

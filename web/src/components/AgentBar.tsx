@@ -7,10 +7,31 @@ import { Tip, useAlert, useConfirm } from './ui.tsx';
 import { History, Mail, MoreHorizontal, RefreshCw, Minimize2, Play, Power, RotateCw, Settings2, Square, SquarePen } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useNarrow } from '../narrow.ts';
+import { AgentSettings } from './AgentChain.tsx';
 
 /** Shown until the adapter list (which asks each CLI for its models) has loaded. */
 const FALLBACK_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode' };
 const ROLE_LABEL: Record<Role, string> = ROLE_LABEL_TR;
+
+/** A backup runs (link n/total) or a retry is pending after a temporary API error. */
+function LinkChips({ status }: { status: AgentStatus }) {
+  const l = status.link;
+  const r = status.retry;
+  return (
+    <>
+      {l && l.index > 0 && (
+        <span className="ab-link" title={`Yedek ajan çalışıyor (${l.index + 1}/${l.total})${l.reason ? ` — ${l.reason}` : ''}. Görev bitince ana ajana dönülür.`}>
+          yedek {l.index + 1}/{l.total}
+        </span>
+      )}
+      {r && (
+        <span className="ab-retry" title={`Geçici API hatası; ${new Date(r.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}'de yeniden denenecek`}>
+          deneme {r.n}/{r.max}
+        </span>
+      )}
+    </>
+  );
+}
 
 export function AgentBar({ project, role, status }: { project: Project; role: Role; status: AgentStatus }) {
   const [editing, setEditing] = useState(false);
@@ -21,7 +42,9 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
   const alert = useAlert();
   const adapters = useStore((s) => s.adapters);
   const cfg = project.settings.agents[role];
-  const adapter = adapters.find((a) => a.id === cfg.adapter);
+  // a backup may be running: show the CLI that actually runs, not only the configured primary
+  const runAdapter = status.link?.index ? status.adapter : cfg.adapter;
+  const adapter = adapters.find((a) => a.id === runAdapter);
   const perm = adapter?.permissions.find((p) => p.id === cfg.permission) ??
     (['bypassPermissions', 'bypass'].includes(cfg.permission) ? { id: cfg.permission, label: cfg.permission, dangerous: true } : undefined);
   const act = (action: string) => api('POST', `/projects/${project.id}/agents/${role}/${action}`).catch((e) => alert('İşlem yapılamadı', e.message));
@@ -54,11 +77,12 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
         </div>
         <button className={`ab-tool ${perm?.dangerous ? 'danger' : ''}`} onClick={() => setEditing(true)} title={`${modelTip[0]} · ${modelTip[1]} — tıkla: değiştir`}>
           {perm?.dangerous && <span className="ab-tool-flag" aria-label="bypass: onay istemeden çalışır" />}
-          <span className="ab-tool-name">{adapter?.name ?? FALLBACK_NAME[cfg.adapter] ?? cfg.adapter}</span>
+          <span className="ab-tool-name">{adapter?.name ?? FALLBACK_NAME[runAdapter] ?? runAdapter}</span>
         </button>
         {/* the activity line below already says what it is doing; the state only when there is none */}
         {!status.activity && <span className="ab-state">{STATE_LABEL[status.state]}</span>}
         {pct != null && <span className={`ab-pct ${pct > 80 ? 'hot' : ''}`}>{pct}%</span>}
+        <LinkChips status={status} />
         {status.queue > 0 && (
           <span className="ab-flag" title={`${status.queue} mesaj sırada`}>
             <Mail /> {status.queue}
@@ -150,9 +174,10 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
       <Tip label={modelTip[0]} hint={`${modelTip[1]} · tıkla: ajan, model ve yetki`}>
         <button className={`ab-pill ${perm?.dangerous ? 'danger' : ''}`} onClick={() => setEditing(true)}>
           <span className="ab-pill-role">{ROLE_LABEL[role]}</span>
-          <span className="ab-pill-agent">{adapter?.name ?? FALLBACK_NAME[cfg.adapter] ?? cfg.adapter}</span>
+          <span className="ab-pill-agent">{adapter?.name ?? FALLBACK_NAME[runAdapter] ?? runAdapter}</span>
         </button>
       </Tip>
+      <LinkChips status={status} />
       {status.activity ? (
         <span className={`ab-activity s-${status.state}`} title={status.activity}>
           {status.activity}
@@ -234,115 +259,6 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
       {editing && <AgentSettings project={project} role={role} onClose={() => setEditing(false)} />}
       {picking && <SessionPicker project={project} role={role} onClose={() => setPicking(false)} />}
     </div>
-  );
-}
-
-function AgentSettings({ project, role, onClose }: { project: Project; role: Role; onClose: () => void }) {
-  const adapters = useStore((s) => s.adapters);
-  const [cfg, setCfg] = useState<AgentConfig>(project.settings.agents[role]);
-  const [customModel, setCustomModel] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const adapter = adapters.find((a) => a.id === cfg.adapter);
-  const model = adapter?.models.find((m) => m.id === cfg.model);
-  const efforts = model?.efforts?.length ? model.efforts : (adapter?.efforts ?? []);
-  const wantView = role === 'manager' ? 'chat' : 'terminal';
-
-  const save = async () => {
-    try {
-      await api('PATCH', `/projects/${project.id}`, {
-        settings: { ...project.settings, agents: { ...project.settings.agents, [role]: cfg } },
-      });
-      onClose();
-    } catch (e: any) {
-      setError(e.message);
-    }
-  };
-
-  return (
-    <Modal title={`${ROLE_LABEL[role]} ayarları`} onClose={onClose}>
-      <div className="form">
-        <label>
-          Uygulama
-          <select
-            value={cfg.adapter}
-            onChange={(e) => {
-              const a = adapters.find((x) => x.id === e.target.value)!;
-              // A terminal Codex developer cannot be approved from the UI; default to never asking inside the workspace.
-              const permission = a.id === 'codex' && role === 'developer' ? 'full-auto' : a.defaultPermission;
-              setCfg({ adapter: a.id, model: null, effort: null, permission });
-            }}
-          >
-            {adapters.map((a) => (
-              <option key={a.id} value={a.id} disabled={!a.installed}>
-                {a.name}
-                {a.version ? ` (${a.version})` : ''}
-                {!a.installed ? ' — kurulu değil' : ''}
-                {!a.views.includes(wantView) ? ` — ${wantView === 'chat' ? 'chat' : 'terminal'} yok, ${a.views[0]} kullanılır` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Model
-          {customModel ? (
-            <input value={cfg.model ?? ''} onChange={(e) => setCfg({ ...cfg, model: e.target.value || null })} placeholder="model kimliği" />
-          ) : (
-            <select
-              value={cfg.model ?? ''}
-              onChange={(e) => {
-                if (e.target.value === '__custom') return setCustomModel(true);
-                setCfg({ ...cfg, model: e.target.value || null, effort: null });
-              }}
-            >
-              <option value="">varsayılan</option>
-              {adapter?.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                  {m.isDefault ? ' (varsayılan)' : ''}
-                </option>
-              ))}
-              {cfg.model && !adapter?.models.some((m) => m.id === cfg.model) && <option value={cfg.model}>{cfg.model}</option>}
-              <option value="__custom">Elle yaz…</option>
-            </select>
-          )}
-        </label>
-        {efforts.length > 0 && (
-          <label>
-            Düşünme seviyesi (effort)
-            <select value={cfg.effort ?? ''} onChange={(e) => setCfg({ ...cfg, effort: e.target.value || null })}>
-              <option value="">varsayılan</option>
-              {efforts.map((e) => (
-                <option key={e} value={e}>
-                  {e}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          Yetki modu
-          <select value={cfg.permission} onChange={(e) => setCfg({ ...cfg, permission: e.target.value })}>
-            {adapter?.permissions.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-                {p.dangerous ? ' — tehlikeli' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        {adapter?.permissions.find((p) => p.id === cfg.permission)?.dangerous && (
-          <div className="warn-box">Bu modda ajan onay sormadan komut çalıştırır ve dosya değiştirir.</div>
-        )}
-        <small className="muted">Kaydedince ajan çalışıyorsa aynı oturumla yeniden başlatılır.</small>
-        {error && <div className="error">{error}</div>}
-        <div className="row end">
-          <button onClick={onClose}>Vazgeç</button>
-          <button className="primary" onClick={save}>
-            Kaydet
-          </button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 
