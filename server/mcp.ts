@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { readSkill } from './config.ts';
 import { catalog, readSkillFile, skillInfo } from './skills.ts';
 import * as db from './db.ts';
+import * as mail from './mail.ts';
 import { runtime, type ProjectRuntime } from './orchestrator.ts';
 import { TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
 
@@ -160,6 +161,52 @@ export const TOOLS: ToolDef[] = [
       if (target === c.role) throw new Error('you cannot message yourself');
       if (target === 'auditor' && !c.rt.settings.auditor) throw new Error('this project has no auditor');
       return c.rt.sendMessage(c.role, target, kind, text, task_id ?? null);
+    },
+  },
+  // ---------------- shared project mailbox (several machines) ----------------
+  {
+    name: 'shared_mail_send',
+    roles: ALL,
+    description:
+      'Shared project only: write to an agent on the OTHER machine (same project, other computer). Threads keep a subject; ' +
+      'start one with subject, continue one with thread_id. kind: request (asks them to do something; they owe an answer), reply, message (FYI). ' +
+      'Use it for cross-machine coordination (an API change, a branch ready to merge, a question about their part).',
+    input: {
+      to_role: z.enum(['manager', 'developer', 'auditor']),
+      text: z.string().min(1),
+      kind: z.enum(['request', 'reply', 'message']).default('message'),
+      subject: z.string().optional().describe('required when starting a new thread'),
+      thread_id: z.string().optional(),
+    },
+    run: async ({ to_role, text, kind, subject, thread_id }, c) => {
+      const r = await mail.write(c.projectId, { from: c.role, toRole: to_role, kind, text, threadId: thread_id, subject });
+      return `${r.delivered ? 'Sent' : 'Saved; the other machine is unreachable right now'} — thread ${r.thread.id} "${r.thread.subject}" (${r.thread.status}).`;
+    },
+  },
+  {
+    name: 'shared_mail_close',
+    roles: ALL,
+    description: 'Shared project only: close a mailbox thread whose subject is done (it moves to the archive on both machines).',
+    input: { thread_id: z.string(), note: z.string().optional() },
+    run: async ({ thread_id, note }, c) => {
+      await mail.write(c.projectId, { from: c.role, toRole: null, kind: 'close', text: note?.trim() || 'Konu kapatıldı.', threadId: thread_id });
+      return `Thread ${thread_id} closed.`;
+    },
+  },
+  {
+    name: 'shared_mail_list',
+    roles: ALL,
+    description: 'Shared project only: open mailbox threads (or closed ones with closed=true), newest first, with the last message of each.',
+    input: { closed: z.boolean().optional(), thread_id: z.string().optional().describe('give one to read its whole timeline') },
+    run: ({ closed, thread_id }, c) => {
+      if (thread_id) {
+        const t = mail.thread(thread_id);
+        if (!t || t.projectId !== c.projectId) throw new Error('thread not found');
+        return `Thread ${t.id} "${t.subject}" (${t.status})\n` + t.items.map((i) => `- ${new Date(i.ts).toISOString().slice(0, 16)} ${i.fromName}/${i.fromRole}${i.toRole ? ` → ${i.toRole}` : ''} [${i.kind}]: ${i.text}`).join('\n');
+      }
+      const list = mail.threads(c.projectId, { closed: !!closed });
+      if (!list.length) return closed ? 'No closed threads.' : 'No open threads.';
+      return list.map((t) => `${t.id} "${t.subject}"${t.branch ? ` [sd/${t.branch}]` : ''} · ${t.count} items · last: ${t.last ? `${t.last.fromName}/${t.last.fromRole}: ${t.last.text.slice(0, 120)}` : '-'}`).join('\n');
     },
   },
   {

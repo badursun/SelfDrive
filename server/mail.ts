@@ -1,0 +1,275 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { bus } from './bus.ts';
+import { DATA_DIR } from './config.ts';
+import * as mesh from './mesh.ts';
+import * as shared from './shared.ts';
+import type { Role } from './types.ts';
+
+/**
+ * The mailbox of a shared project: threads between machines, each with a subject, who opened it, whom it waits on,
+ * and a timeline (messages, requests, replies, git events, close). Both machines keep the same threads and items
+ * (same ids); whoever writes stores it and sends it to the other side. Git events of a branch gather in one thread,
+ * which closes when the branch is merged. Closed threads leave the list for the archive; they stay searchable.
+ */
+
+const db = new DatabaseSync(join(DATA_DIR, 'selfdrive.db'));
+db.exec(`
+CREATE TABLE IF NOT EXISTS mail_threads (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  peer_id TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  status TEXT NOT NULL,
+  waiting_on TEXT,
+  opened_node TEXT NOT NULL,
+  opened_name TEXT NOT NULL,
+  opened_role TEXT NOT NULL,
+  branch TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  closed_at INTEGER,
+  closed_by TEXT
+);
+CREATE INDEX IF NOT EXISTS mail_threads_project ON mail_threads(project_id, status, updated_at);
+CREATE TABLE IF NOT EXISTS mail_items (
+  id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  from_node TEXT NOT NULL,
+  from_name TEXT NOT NULL,
+  from_role TEXT NOT NULL,
+  to_role TEXT,
+  kind TEXT NOT NULL,
+  text TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mail_items_thread ON mail_items(thread_id, ts);
+`);
+
+export type MailKind = 'message' | 'request' | 'reply' | 'event' | 'close' | 'reopen';
+export type Sender = Role | 'user' | 'system';
+
+export interface Thread {
+  id: string;
+  projectId: string;
+  peerId: string;
+  subject: string;
+  status: 'open' | 'closed';
+  /** node id that owes the next answer; null = nobody */
+  waitingOn: string | null;
+  openedNode: string;
+  openedName: string;
+  openedRole: Sender;
+  branch: string | null;
+  createdAt: number;
+  updatedAt: number;
+  closedAt: number | null;
+  closedBy: string | null;
+}
+export interface Item {
+  id: string;
+  threadId: string;
+  fromNode: string;
+  fromName: string;
+  fromRole: Sender;
+  toRole: Role | null;
+  kind: MailKind;
+  text: string;
+  ts: number;
+}
+
+type Row = Record<string, any>;
+const toThread = (r: Row): Thread => ({
+  id: r.id,
+  projectId: r.project_id,
+  peerId: r.peer_id,
+  subject: r.subject,
+  status: r.status,
+  waitingOn: r.waiting_on ?? null,
+  openedNode: r.opened_node,
+  openedName: r.opened_name,
+  openedRole: r.opened_role,
+  branch: r.branch ?? null,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  closedAt: r.closed_at ?? null,
+  closedBy: r.closed_by ?? null,
+});
+const toItem = (r: Row): Item => ({
+  id: r.id,
+  threadId: r.thread_id,
+  fromNode: r.from_node,
+  fromName: r.from_name,
+  fromRole: r.from_role,
+  toRole: r.to_role ?? null,
+  kind: r.kind,
+  text: r.text,
+  ts: r.ts,
+});
+
+export function threads(projectId: string, opts: { closed?: boolean; q?: string } = {}): (Thread & { last: Item | null; count: number })[] {
+  const q = opts.q?.trim();
+  const rows = db
+    .prepare(
+      `SELECT t.* FROM mail_threads t WHERE t.project_id = ? AND t.status = ?${
+        q ? ' AND (t.subject LIKE ? OR t.branch LIKE ? OR EXISTS (SELECT 1 FROM mail_items i WHERE i.thread_id = t.id AND i.text LIKE ?))' : ''
+      } ORDER BY t.updated_at DESC LIMIT 300`,
+    )
+    .all(projectId, opts.closed ? 'closed' : 'open', ...(q ? [`%${q}%`, `%${q}%`, `%${q}%`] : [])) as Row[];
+  return rows.map((r) => {
+    const t = toThread(r);
+    const last = db.prepare('SELECT * FROM mail_items WHERE thread_id = ? ORDER BY ts DESC LIMIT 1').get(t.id) as Row | undefined;
+    const count = (db.prepare('SELECT COUNT(*) AS n FROM mail_items WHERE thread_id = ?').get(t.id) as Row).n as number;
+    return { ...t, last: last ? toItem(last) : null, count };
+  });
+}
+export const counts = (projectId: string) => {
+  const r = db
+    .prepare(`SELECT SUM(status = 'open') AS open, SUM(status = 'closed') AS closed, SUM(status = 'open' AND waiting_on = ?) AS mine FROM mail_threads WHERE project_id = ?`)
+    .get(mesh.node().id, projectId) as Row;
+  return { open: r.open ?? 0, closed: r.closed ?? 0, waitingHere: r.mine ?? 0 };
+};
+export function thread(id: string): (Thread & { items: Item[] }) | null {
+  const r = db.prepare('SELECT * FROM mail_threads WHERE id = ?').get(id) as Row | undefined;
+  if (!r) return null;
+  return { ...toThread(r), items: (db.prepare('SELECT * FROM mail_items WHERE thread_id = ? ORDER BY ts').all(id) as Row[]).map(toItem) };
+}
+
+function saveThread(t: Thread) {
+  db.prepare(
+    `INSERT INTO mail_threads (id, project_id, peer_id, subject, status, waiting_on, opened_node, opened_name, opened_role, branch, created_at, updated_at, closed_at, closed_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET subject = excluded.subject, status = excluded.status, waiting_on = excluded.waiting_on,
+       updated_at = excluded.updated_at, closed_at = excluded.closed_at, closed_by = excluded.closed_by, branch = excluded.branch`,
+  ).run(t.id, t.projectId, t.peerId, t.subject, t.status, t.waitingOn, t.openedNode, t.openedName, t.openedRole, t.branch, t.createdAt, t.updatedAt, t.closedAt, t.closedBy);
+}
+function saveItem(it: Item, projectId: string) {
+  db.prepare(
+    `INSERT OR IGNORE INTO mail_items (id, thread_id, project_id, from_node, from_name, from_role, to_role, kind, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(it.id, it.threadId, projectId, it.fromNode, it.fromName, it.fromRole, it.toRole, it.kind, it.text, it.ts);
+}
+
+/** Apply an item to its thread (status, whom it waits on, last change). Same rules on both machines. */
+function apply(t: Thread, it: Item, fromPeer: boolean, peerNode: string): Thread {
+  const me = mesh.node().id;
+  const other = fromPeer ? me : peerNode; // the side that did not write this item
+  const n: Thread = { ...t, updatedAt: Math.max(t.updatedAt, it.ts) };
+  if (it.kind === 'close') Object.assign(n, { status: 'closed', closedAt: it.ts, closedBy: `${it.fromName} · ${it.fromRole}`, waitingOn: null });
+  else if (it.kind === 'reopen') Object.assign(n, { status: 'open', closedAt: null, closedBy: null });
+  else if (it.kind === 'request') n.waitingOn = other;
+  else if (it.kind === 'reply' || it.kind === 'message') n.waitingOn = n.waitingOn === it.fromNode ? null : n.waitingOn;
+  return n;
+}
+
+/** Hand an item to the agent it is addressed to (set by the runtime). */
+let deliver: ((projectId: string, t: Thread, it: Item) => void) | null = null;
+export const onDeliver = (fn: typeof deliver) => void (deliver = fn);
+
+function linkFor(projectId: string, peerId?: string) {
+  const ls = shared.links(projectId);
+  const l = peerId ? ls.find((x) => x.peerId === peerId) : ls[0];
+  if (!l) throw new Error('Bu proje başka bir makineyle bağlı değil (Ortak proje)');
+  return l;
+}
+
+/** Send to the paired machine; if it cannot be reached the item stays here and is retried with the next write. */
+async function replicate(projectId: string, t: Thread, items: Item[]) {
+  const l = linkFor(projectId, t.peerId);
+  const peer = mesh.peer(l.peerId);
+  if (!peer?.url || !peer.token) return false;
+  try {
+    await mesh.call(peer.url, `/mesh/api/projects/${encodeURIComponent(l.peerProjectId)}/mail/mirror`, {
+      token: peer.token,
+      body: { thread: { ...t, projectId: l.peerProjectId }, items },
+      timeoutMs: 8000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface Write {
+  from: Sender;
+  toRole: Role | null;
+  kind: MailKind;
+  text: string;
+  threadId?: string;
+  subject?: string;
+  branch?: string | null;
+  peerId?: string;
+}
+
+/** Write here (an agent, the user or SelfDrive) and send it over. */
+export async function write(projectId: string, w: Write): Promise<{ thread: Thread; item: Item; delivered: boolean }> {
+  const me = mesh.node();
+  let t: Thread;
+  if (w.threadId) {
+    const cur = thread(w.threadId);
+    if (!cur || cur.projectId !== projectId) throw new Error(`konu bulunamadı: ${w.threadId}`);
+    t = cur;
+  } else {
+    const l = linkFor(projectId, w.peerId);
+    if (!w.subject?.trim()) throw new Error('yeni konu için subject gerekli');
+    const now = Date.now();
+    t = {
+      id: randomUUID(),
+      projectId,
+      peerId: l.peerId,
+      subject: w.subject.trim().slice(0, 140),
+      status: 'open',
+      waitingOn: null,
+      openedNode: me.id,
+      openedName: me.name,
+      openedRole: w.from,
+      branch: w.branch ?? null,
+      createdAt: now,
+      updatedAt: now,
+      closedAt: null,
+      closedBy: null,
+    };
+  }
+  const item: Item = { id: randomUUID(), threadId: t.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: w.toRole, kind: w.kind, text: w.text.slice(0, 8000), ts: Date.now() };
+  const peerNode = linkFor(projectId, t.peerId).peerId;
+  // writing into a closed thread (other than reopen/close) reopens it
+  if (t.status === 'closed' && item.kind !== 'close' && item.kind !== 'reopen') t = apply(t, { ...item, kind: 'reopen' }, false, peerNode);
+  t = apply(t, item, false, peerNode);
+  saveThread(t);
+  saveItem(item, projectId);
+  bus.send({ type: 'mail', projectId });
+  const delivered = await replicate(projectId, t, [item]);
+  return { thread: t, item, delivered };
+}
+
+/** The other machine wrote: store it and deliver to the addressed agent here. */
+export function receive(projectId: string, peerId: string, t: Thread, items: Item[]) {
+  const local: Thread = { ...t, projectId, peerId };
+  let cur = thread(t.id);
+  let merged: Thread = cur ? { ...cur } : local;
+  for (const it of items) {
+    if (cur?.items.some((x) => x.id === it.id)) continue;
+    merged = apply(merged, it, true, peerId);
+    saveItem(it, projectId);
+    if (it.toRole) deliver?.(projectId, merged, it);
+  }
+  // their thread fields (subject, branch) win for a thread we did not have
+  saveThread({ ...merged, subject: t.subject, branch: t.branch ?? merged.branch });
+  bus.send({ type: 'mail', projectId });
+}
+
+/** Git events of a branch gather in one thread (main machine only); merged closes it. */
+export async function branchEvent(projectId: string, branch: string, text: string, merged: boolean, notify: Role | null) {
+  const open = threads(projectId).find((t) => t.branch === branch);
+  const r = await write(projectId, {
+    from: 'system',
+    toRole: notify,
+    kind: 'event',
+    text,
+    threadId: open?.id,
+    subject: open ? undefined : `Dal sd/${branch}`,
+    branch,
+  });
+  if (merged) await write(projectId, { from: 'system', toRole: null, kind: 'close', text: 'main\'e birleştirildi; konu kapandı.', threadId: r.thread.id });
+}

@@ -460,6 +460,7 @@ export interface AgentBrief {
 export type ServerMessage =
   | { type: 'tools'; id: string; state: 'running' | 'ok' | 'error' }
   | { type: 'shared'; projectId: string }
+  | { type: 'mail'; projectId: string }
   | { type: 'tool-term'; id: string; data: string }
   | { type: 'tool-term-exit'; id: string; code: number }
   | { type: 'projects'; projects: Project[] }

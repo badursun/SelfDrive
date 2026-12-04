@@ -41,6 +41,34 @@ sürümünü ve giriş yapılıp yapılmadığını gösterir.
   olmadığın bir sunucuda da aboneliğini etkinleştirebilirsin. Codex cihaz koduyla giriş yapar (bağlantı + kod); Claude Code
   ve opencode bir bağlantı verir, onaylayınca kodu terminale yapıştırırsın. Giriş bilgileri o makinede kalır.
 
+## Ortak proje: aynı proje iki makinede
+
+Aynı git deposu iki makinede de proje olarak açıksa ikisini bağlayabilirsin; örneğin Mac'te ve sunucuda aynı uygulama
+üzerinde ayrı ajan ekipleri çalışır.
+
+**Bağlamak:** projenin **⋯** menüsü → **Ortak proje…**. Pencere eşli makinelerde aynı depoyu (aynı uzak adres ya da aynı
+ilk commit) kullanan projeleri listeler; **ana makineyi** seçip **Bağla**. Bağlı projede araç çubuğunda küçük bir rozet
+görünür (ana makinede birleştirme simgesi, diğerinde dal simgesi).
+
+**Kurallar:**
+- Kod ortak **uzak depo (origin)** üzerinden akar.
+- Ana olmayan makine yalnızca `sd/<makine>/<konu>` dallarında çalışır, dalını origin'e push eder; **main'e push edemez**
+  (SelfDrive oraya bir git kancası koyar; zaten başka bir kanca varsa ona dokunmaz ve bunu bildirir).
+- Ana makinenin yöneticisi bu dalları **denetçi onayından sonra** main'e birleştirir; çakışmada sana sorar.
+- SelfDrive ana makinede birkaç dakikada bir origin'i çeker; yeni dal, yeni commit, birleştirme ve silme olaylarını
+  yöneticiye bildirir.
+
+**Posta kutusu:** İletişim sekmesinin üstünde **Bu makinede / Makineler arası** seçimi çıkar. Makineler arası görünümde:
+- Solda **konular**: her konunun başlığı, son mesajı ve kimin yanıtını beklediği ("yanıt bekleniyor: burada" sarı).
+  **Açık** ve **Arşiv** sekmeleri; arama hem başlıkta hem mesajlarda arar.
+- Sağda seçili konunun **zaman akışı**: kim (makine + rol) kime yazdı, mesaj mı istek mi yanıt mı, git olayları.
+- Altta yazma kutusu: **Kime** (diğer makinenin yöneticisi, yazılımcısı ya da denetçisi) ve **Yanıt / İstek**.
+- Konu bitince **Kapat**: iki makinede de arşive geçer; tek tıkla geri açılır. Bir dalın olayları kendi konusunda toplanır,
+  dal main'e birleşince konu kendiliğinden kapanır.
+
+Ajanlar da aynı kutuyu kullanır (`shared_mail_send`, `shared_mail_list`, `shared_mail_close`); diğer makineden gelen
+istek, ilgili ajana başlığında konu ve kimden geldiği yazarak ulaşır.
+
 ## Güvenlik
 
 - Kodu bilmeyen kimse eşleyemez; 5 hatalı denemede kod geçersiz olur.

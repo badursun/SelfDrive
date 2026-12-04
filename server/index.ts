@@ -32,6 +32,7 @@ import * as tools from './tools.ts';
 import * as fsb from './fsBrowse.ts';
 import * as models from './models.ts';
 import * as shared from './shared.ts';
+import * as mail from './mail.ts';
 import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
@@ -332,6 +333,41 @@ api.post(
     return link;
   }),
 );
+// ---- the shared project's mailbox (server/mail.ts) ----
+api.get('/projects/:id/mail', wrap((req) => ({ threads: mail.threads(pid(req), { closed: req.query.closed === '1', q: String(req.query.q ?? '') }), counts: mail.counts(pid(req)), me: mesh.node().id })));
+api.get(
+  '/projects/:id/mail/thread/:tid',
+  wrap((req) => {
+    const t = mail.thread(String(req.params.tid));
+    if (!t || t.projectId !== pid(req)) throw new Error('konu bulunamadı');
+    return t;
+  }),
+);
+api.post(
+  '/projects/:id/mail',
+  wrap(async (req) => {
+    if ((req as any).meshPeer) throw new Error('a paired machine writes through mail/mirror');
+    const b = (req.body ?? {}) as { threadId?: string; subject?: string; toRole?: Role | null; text?: string; kind?: string };
+    const kind = (['message', 'request', 'reply', 'close', 'reopen'] as const).find((k) => k === b.kind) ?? 'message';
+    if (!b.text?.trim() && kind !== 'close' && kind !== 'reopen') throw new Error('boş mesaj');
+    const toRole = b.toRole && ROLES.includes(b.toRole) ? b.toRole : null;
+    return mail.write(pid(req), { from: 'user', toRole, kind, text: b.text?.trim() || (kind === 'close' ? 'Konu kapatıldı.' : 'Konu yeniden açıldı.'), threadId: b.threadId, subject: b.subject });
+  }),
+);
+api.post(
+  '/projects/:id/mail/mirror',
+  wrap((req) => {
+    const peer = (req as any).meshPeer as mesh.Peer | undefined;
+    if (!peer) throw new Error('only a paired machine writes a mirror');
+    const p = db.projects.get(pid(req));
+    if (!p) throw new Error('project not found');
+    if (!shared.links(p.id).some((l) => l.peerId === peer.id)) throw new Error('this project is not shared with you');
+    const b = (req.body ?? {}) as { thread: mail.Thread; items: mail.Item[] };
+    mail.receive(p.id, peer.id, b.thread, (b.items ?? []).filter((i) => i.fromNode === peer.id));
+    return { ok: true };
+  }),
+);
+
 // the other side of a link, written by the paired machine itself
 api.post(
   '/projects/:id/links/mirror',
@@ -1055,10 +1091,12 @@ startUsage();
 startWatchdog();
 startReports();
 mesh.startMesh(app, onUpgrade);
+mail.onDeliver((projectId, t, it) => runtime(projectId).deliverMail(t, it));
 // shared projects: fetch origin every few minutes and report branch changes (server/shared.ts)
 setInterval(() => {
   for (const p of db.projects.list())
-    if (shared.links(p.id).length)
+    // only the main machine watches: one thread per branch, not one per machine
+    if (shared.links(p.id).length && shared.isMain(p.id))
       void shared
         .scanBranches(p)
         .then((ev) => ev.length && runtime(p.id).onBranchEvents(ev))

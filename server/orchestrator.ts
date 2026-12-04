@@ -14,6 +14,7 @@ import { guessReset, markLimited } from './usage.ts';
 import { execFileSync } from 'node:child_process';
 import { KIND_TR, MAX_LINKS, RETRY_DELAYS, type Failure } from './fallback.ts';
 import * as shared from './shared.ts';
+import * as mail from './mail.ts';
 import { phaseStatus, reworkCount } from './phases.ts';
 import { recordClosure } from './gitpoints.ts';
 import { ACCEPTED_MESSAGE, CANCELLED_MESSAGE, NUDGE_MESSAGE, planMessage, reviseMessage, stacksMessage } from './planning.ts';
@@ -1477,6 +1478,18 @@ export class ProjectRuntime {
     bus.send({ type: 'shared', projectId: this.project.id });
   }
 
+  /** A message from the other machine of a shared project, addressed to one of our agents. */
+  deliverMail(t: mail.Thread, it: mail.Item) {
+    if (!it.toRole || (it.toRole === 'auditor' && !this.settings.auditor)) return;
+    const head = `[Shared project · from ${it.fromName} · ${it.fromRole} · thread ${t.id.slice(0, 8)} "${t.subject}"${it.kind === 'request' ? ' · REQUEST: answer it' : ''}]`;
+    const tail =
+      it.kind === 'event'
+        ? ''
+        : `\n\n(Reply with shared_mail_send(thread_id="${t.id}", kind="reply", to_role="${it.fromRole === 'user' || it.fromRole === 'system' ? 'manager' : it.fromRole}"); close it with shared_mail_close when the subject is done.)`;
+    this.post({ sender: 'system', recipient: it.toRole, kind: it.kind === 'request' ? 'request' : 'note', text: `${head}\n${it.text}${tail}`, wake: it.kind !== 'event' || t.status === 'closed' });
+    this.event('mail', `${it.fromName}/${it.fromRole} → ${it.toRole}: ${clip(it.text, 140)}`);
+  }
+
   /** Branch changes on the shared remote. */
   onBranchEvents(ev: shared.BranchEvent[]) {
     const main = shared.isMain(this.project.id);
@@ -1495,6 +1508,17 @@ export class ProjectRuntime {
       this.event('shared', line);
       lines.push(`- ${line}`);
       if (main ? e.type === 'new' || e.type === 'commits' : e.type === 'merged') wake = true;
+      // the branch's thread in the shared mailbox; a merge closes it and tells the other machine's manager
+      const tr =
+        e.type === 'new'
+          ? `Yeni dal: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+          : e.type === 'commits'
+            ? `${e.count} yeni commit · son: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+            : e.type === 'merged'
+              ? `main'e birleştirildi (${e.s.sha.slice(0, 8)})`
+              : 'Dal silindi.';
+      if (main && shared.links(this.project.id).length)
+        void mail.branchEvent(this.project.id, e.branch, tr, e.type === 'merged', e.type === 'merged' ? 'manager' : null).catch((err) => this.event('error', `mail: ${err.message}`));
     }
     this.post({
       sender: 'system',

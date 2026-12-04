@@ -15,6 +15,8 @@ import { Subagents } from './Subagents.tsx';
 import { AttentionDialog } from './AttentionDialog.tsx';
 import { Processes } from './Processes.tsx';
 import { ProjectToolbar } from './ProjectToolbar.tsx';
+import { SharedMailbox } from './SharedMailbox.tsx';
+import { useShared } from './SharedProject.tsx';
 import { ChevronDown, FileBarChart, Wand2, FileText, GitCommitHorizontal, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { DocsPanel } from './DocsPanel.tsx';
@@ -178,7 +180,7 @@ export function ProjectView({ project }: { project: Project }) {
                   <div className="panel-body">
                     {tab === 'kanban' && <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} active={st.runtime?.currentTask ?? null} working={st.agents.developer.state === 'working'} settings={project.settings} />}
                     {tab === 'history' && <KanbanHistory projectId={project.id} tasks={st.tasks} evidence={st.evidence ?? []} awayFrom={away.since} />}
-                    {tab === 'messages' && <Messages messages={st.messages} />}
+                    {tab === 'messages' && <Comms project={project} messages={st.messages} />}
                     {tab === 'subagents' && <Subagents projectId={project.id} subagents={st.subagents} />}
                     {tab === 'processes' && <Processes projectId={project.id} data={st.processes ?? []} agents={st.agents} />}
                     {tab === 'timeline' && <Timeline events={st.events} />}
@@ -398,6 +400,30 @@ export function ProjectView({ project }: { project: Project }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** İletişim: this machine's agents talking, and — for a shared project — the mailbox with the other machine. */
+function Comms({ project, messages }: { project: Project; messages: Parameters<typeof Messages>[0]['messages'] }) {
+  const [sh] = useShared(project.id);
+  const [view, setView] = useState<'local' | 'shared'>(() => (localStorage.getItem('selfdrive.commsView') as 'local' | 'shared') || 'local');
+  const pick = (v: 'local' | 'shared') => (setView(v), localStorage.setItem('selfdrive.commsView', v));
+  if (!sh?.links.length) return <Messages messages={messages} />;
+  const peer = sh.links.map((l) => l.peerName).join(', ');
+  return (
+    <div className="comms">
+      <div className="comms-switch">
+        <div className="seg small">
+          <button className={view === 'local' ? 'active' : ''} onClick={() => pick('local')}>
+            Bu makinede
+          </button>
+          <button className={view === 'shared' ? 'active' : ''} onClick={() => pick('shared')}>
+            Makineler arası · {peer}
+          </button>
+        </div>
+      </div>
+      {view === 'local' ? <Messages messages={messages} /> : <SharedMailbox project={project} peerName={peer} />}
     </div>
   );
 }

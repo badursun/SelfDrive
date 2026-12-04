@@ -8111,3 +8111,270 @@ html[data-theme='light'] .wd-hero-img {
   gap: 4px;
   align-items: center;
 }
+
+/* ---------- shared mailbox ---------- */
+.comms {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.comms-switch {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.comms > :last-child {
+  flex: 1;
+  min-height: 0;
+}
+.mbox {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  height: 100%;
+  min-height: 0;
+}
+.mbox-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+.mbox-tools {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+}
+.mbox-scope {
+  display: flex;
+  gap: 4px;
+  padding: 0 6px 6px;
+}
+.mbox-scope button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 3px 6px !important;
+}
+.mbox-scope button svg {
+  width: 13px;
+  height: 13px;
+}
+.mbox-scope button span {
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+.mbox-scope button.on {
+  background: var(--ov) !important;
+  border-color: var(--accent2) !important;
+  color: var(--bright);
+}
+.mbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+}
+.mbox-t {
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mbox-t:hover {
+  background: var(--ov);
+}
+.mbox-t.sel {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.mbox-t.mine {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.mbox-t-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mbox-t-head b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.mbox-ic {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.mbox-t-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mbox-t-foot {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mb-wait {
+  font-size: 10.5px;
+  padding: 0 6px;
+  border-radius: 8px;
+}
+.mb-wait.here {
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  color: var(--warn);
+}
+.mb-wait.there {
+  background: var(--ov);
+  color: var(--muted);
+}
+.mbox-empty {
+  padding: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mbox-main {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mbox-thread {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.mbox-th-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.mbox-timeline {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mbox-it {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.mbox-it-ic {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.mbox-it.k-request .mbox-it-ic {
+  color: var(--warn);
+}
+.mbox-it.k-event .mbox-it-ic {
+  color: #f1502f;
+}
+.mbox-it.k-close .mbox-it-ic {
+  color: var(--ok);
+}
+.mbox-it-body {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+}
+.mbox-it.here .mbox-it-body {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.mbox-it.k-event .mbox-it-body,
+.mbox-it.k-close .mbox-it-body,
+.mbox-it.k-reopen .mbox-it-body {
+  background: transparent;
+  border-style: dashed;
+}
+.mbox-it-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.mbox-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+}
+.mbox-who svg {
+  width: 12px;
+  height: 12px;
+}
+.mbox-it-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.role-chip.r-user {
+  --role-c: var(--accent2);
+}
+.role-chip.r-system {
+  --role-c: var(--muted);
+}
+.mbox-compose {
+  border-top: 1px solid var(--line);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mbox-compose.new {
+  border-top: none;
+  padding-top: 14px;
+}
+.mbox-compose-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.mbox-compose-row textarea {
+  flex: 1;
+  resize: vertical;
+}
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 860px) {
+  .mbox {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(140px, 40%) 1fr;
+  }
+  .mbox-side {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+}
