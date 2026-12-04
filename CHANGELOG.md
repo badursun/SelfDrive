@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- `sudo selfdrive …` on a server now keeps your shell's language when it hands over to the service user (PAM could
+  reset it to the system default).
+
 ## 0.2.0
 
 - **Interface languages:** English, Türkçe, Deutsch, Español and Русский for the whole interface, the daemon's

@@ -2,7 +2,12 @@
 # `selfdrive` — manage an installed SelfDrive (written by scripts/install.sh into ~/.selfdrive/bin).
 set -eu
 # Messages: English, or Turkish when the shell's language is Turkish (LANG=tr_TR…).
-case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in tr*) SD_TR=1 ;; *) SD_TR= ;; esac
+# (decided once: when root hands over to the service user, PAM may reset LANG; the choice travels in SD_TR)
+if [ -z "${SD_LANG_SET:-}" ]; then
+  case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in tr*) SD_TR=1 ;; *) SD_TR= ;; esac
+  SD_LANG_SET=1
+  export SD_TR SD_LANG_SET
+fi
 L() { if [ -n "$SD_TR" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 yes_() { case "$1" in e | E | y | Y) return 0 ;; *) return 1 ;; esac; }
 # the installer writes where its settings are when it copies this file (root's copy: /etc/selfdrive)
