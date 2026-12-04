@@ -388,6 +388,8 @@ export interface GlobalSettings {
   language: string;
   /** Bekçi (server/watchdog.ts) thresholds, in minutes; autoKillMin 0 = never cut a turn. */
   watchdog: { enabled: boolean; toolWarnMin: number; toolAlertMin: number; autoKillMin: number; memoryPause: boolean };
+  /** Daily project report (server/report.ts) at this local time ("08:00"). */
+  report: { enabled: boolean; time: string };
 }
 
 export interface ToolInfo {
@@ -419,6 +421,7 @@ export type ServerMessage =
   | { type: 'message'; projectId: string; message: AgentMessage }
   | { type: 'subagent'; projectId: string; subagent: Subagent }
   | { type: 'global'; settings: GlobalSettings; caffeinated: boolean }
+  | { type: 'report'; projectId: string; id: string; title: string; summary: string }
   | { type: 'watchdog'; state: import('./watchdog.ts').WatchdogState }
   | { type: 'usage'; usage: import('./usage.ts').ProviderUsage[] }
   | { type: 'update'; state: { phase: 'idle' | 'pausing' | 'restarting' | 'resuming'; detail: string; waiting: string[]; since: number | null } }

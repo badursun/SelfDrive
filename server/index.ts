@@ -19,6 +19,7 @@ import { latestProcesses, processOwner, startProcessWatch } from './processes.ts
 import { metrics, startMetrics } from './sysmetrics.ts';
 import { startUsage, usageView } from './usage.ts';
 import { startWatchdog, watchdogState } from './watchdog.ts';
+import { buildReport, markSeen, startReports, storedReports } from './report.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
@@ -282,6 +283,15 @@ api.get(
 api.post('/system/safe-restart', wrap((req) => void safeRestart({ timeoutMin: Number(req.body?.timeoutMin) || undefined }).catch((e) => console.error('[safe-restart]', e.message))));
 api.get('/system/update', wrap(() => updateState()));
 api.get('/system/watchdog', wrap(() => watchdogState()));
+// Project reports: any period on demand; the daily ones are stored (last 14).
+api.get('/projects/:id/report', wrap((req) => buildReport(pid(req), Number(req.query.since) || Date.now() - 12 * 3600_000, Number(req.query.until) || Date.now())));
+api.get('/projects/:id/reports', wrap((req) => storedReports(pid(req)).map(({ id, at, seen, report }) => ({ id, at, seen, done: report.done.length, since: report.since, until: report.until }))));
+api.get('/projects/:id/reports/:rid', wrap((req) => {
+  const r = storedReports(pid(req)).find((x) => x.id === String(req.params.rid));
+  if (!r) throw new Error('report not found');
+  markSeen(pid(req), r.id);
+  return r.report;
+}));
 // Machine load for the sidebar gauge: last 30 minutes, 5 s apart; `since` returns only newer samples.
 api.get('/metrics', wrap((req) => metrics(Number(req.query.since) || 0)));
 // Project documents for agents (docs/agents + a block in CLAUDE.md / AGENTS.md); see server/projectDocs.ts.
@@ -663,6 +673,7 @@ startProcessWatch();
 startMetrics();
 startUsage();
 startWatchdog();
+startReports();
 onAnyAgentStatus(() => updateCaffeinate());
 
 server.listen(PORT, HOST, () => {

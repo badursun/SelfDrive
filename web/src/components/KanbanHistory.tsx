@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Evidence, Task, TaskHistoryItem } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { HistoryLine, TaskDialog } from './Kanban.tsx';
+import { ReportView } from './ReportView.tsx';
+import { FileBarChart } from 'lucide-react';
 
 /** When the user last looked at a project (the tab was visible), per project. */
 export const lastSeenKey = (projectId: string) => `selfdrive.lastSeen.${projectId}`;
@@ -29,6 +31,7 @@ export function KanbanHistory({ projectId, tasks, evidence, awayFrom }: { projec
   const [items, setItems] = useState<TaskHistoryItem[] | null>(null);
   const [only, setOnly] = useState<string | null>(null);
   const [open, setOpen] = useState<Task | null>(null);
+  const [report, setReport] = useState(false);
 
   const since = useMemo(() => {
     const p = PRESETS.find((x) => x.id === preset)!;
@@ -97,6 +100,9 @@ export function KanbanHistory({ projectId, tasks, evidence, awayFrom }: { projec
           ))}
         </select>
         {preset === 'custom' && <input type="datetime-local" value={custom} onChange={(e) => setCustom(e.target.value)} />}
+        <button className="with-icon" onClick={() => setReport(true)} title="Bu aralığın tek sayfalık özeti">
+          <FileBarChart /> Rapor
+        </button>
         <span className="kh-chips">
           {chip('done', counts.done, 'bitti', 'c-done')}
           {chip('review', counts.review, 'incelemeye', 'c-review')}
@@ -125,6 +131,7 @@ export function KanbanHistory({ projectId, tasks, evidence, awayFrom }: { projec
           </div>
         ))}
       </div>
+      {report && <ReportView projectId={projectId} src={{ since }} tasks={tasks} onOpenTask={(t) => (setReport(false), setOpen(t))} onClose={() => setReport(false)} />}
       {open && <TaskDialog projectId={projectId} task={tasks.find((x) => x.id === open.id) ?? open} evidence={evidence} onClose={() => setOpen(null)} />}
     </div>
   );

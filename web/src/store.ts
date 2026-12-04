@@ -41,9 +41,11 @@ interface State {
   update: Extract<ServerMessage, { type: 'update' }>['state'] | null;
   usage: Extract<ServerMessage, { type: 'usage' }>['usage'];
   watchdog: Extract<ServerMessage, { type: 'watchdog' }>['state'] | null;
+  /** A daily report just became ready (banner until opened or closed). */
+  reportNotice: Omit<Extract<ServerMessage, { type: 'report' }>, 'type'> | null;
 }
 
-let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null, usage: [], watchdog: null };
+let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null, usage: [], watchdog: null, reportNotice: null };
 const subs = new Set<() => void>();
 const set = (fn: (s: State) => State) => {
   state = fn(state);
@@ -148,6 +150,10 @@ function reduce(msg: ServerMessage) {
         return { ...p, attention: msg.attention.status === 'open' ? [...rest, msg.attention] : rest };
       });
       break;
+    case 'report':
+      set((s) => ({ ...s, reportNotice: { projectId: msg.projectId, id: msg.id, title: msg.title, summary: msg.summary } }));
+      if ('Notification' in window && Notification.permission === 'granted') new Notification(msg.title, { body: msg.summary });
+      break;
     case 'watchdog':
       set((s) => ({ ...s, watchdog: msg.state }));
       break;
@@ -185,3 +191,6 @@ export function useServerSync() {
     [],
   );
 }
+
+
+export const clearReportNotice = () => set((s) => ({ ...s, reportNotice: null }));

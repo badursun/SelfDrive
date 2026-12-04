@@ -15,7 +15,7 @@ import { Subagents } from './Subagents.tsx';
 import { AttentionDialog } from './AttentionDialog.tsx';
 import { Processes } from './Processes.tsx';
 import { ProjectToolbar } from './ProjectToolbar.tsx';
-import { ChevronDown, FileText, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, FileBarChart, FileText, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { DocsPanel } from './DocsPanel.tsx';
 import { WatchdogBuddy, WatchdogPanel } from './Watchdog.tsx';
@@ -24,6 +24,8 @@ import { AuditorPanel } from './AuditorPanel.tsx';
 import { Tip } from './ui.tsx';
 import { STATE_LABEL } from './bits.tsx';
 import { KanbanHistory } from './KanbanHistory.tsx';
+import { ReportView } from './ReportView.tsx';
+import { clearReportNotice } from '../store.ts';
 import { HoldOverlay } from './HoldOverlay.tsx';
 import { useAway } from '../away.ts';
 import { useTurnFlash } from '../flash.tsx';
@@ -36,6 +38,8 @@ export function ProjectView({ project }: { project: Project }) {
   const bottom = usePanelRef();
   /** Set when the user comes back after a while: the moment they left, for "sen yokken" and the history tab. */
   const away = useAway();
+  const [reportSrc, setReportSrc] = useState<{ since: number } | { id: string } | null>(null);
+  const daily = useStore((s) => s.reportNotice);
   const turnFlash = useTurnFlash(project.id, { manager: st?.agents.manager.state, developer: st?.agents.developer.state, auditor: st?.agents.auditor.state });
   const [kanbanFull, setKanbanFull] = useState(false);
   /** Alerts the user put aside with "Sonra" (until reopened from the bell). */
@@ -101,14 +105,30 @@ export function ProjectView({ project }: { project: Project }) {
           <span>
             Sen yokken ({new Date(away.since).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'den beri) olanlara bak:
           </span>
-          <button className="primary" onClick={() => (openTab('history'), away.dismiss())}>
-            Geçmişi aç
+          <button className="primary" onClick={() => (setReportSrc({ since: away.since! }), away.dismiss())}>
+            Raporu aç
           </button>
+          <button onClick={() => (openTab('history'), away.dismiss())}>Geçmişi aç</button>
           <button className="ghost" onClick={away.dismiss}>
             Kapat
           </button>
         </div>
       )}
+      {daily && daily.projectId === project.id && (
+        <div className="away-banner">
+          <FileBarChart />
+          <span>
+            {daily.title} — {daily.summary}
+          </span>
+          <button className="primary" onClick={() => (setReportSrc({ id: daily.id }), clearReportNotice())}>
+            Aç
+          </button>
+          <button className="ghost" onClick={clearReportNotice}>
+            Kapat
+          </button>
+        </div>
+      )}
+      {reportSrc && <ReportView projectId={project.id} src={reportSrc} tasks={st.tasks} onClose={() => setReportSrc(null)} />}
       <div className="project-body">
         {project.hold && <HoldOverlay project={project} agents={st.agents} />}
         <Group orientation="horizontal" className="fill" defaultLayout={rLayout.defaultLayout} onLayoutChanged={rLayout.onLayoutChanged}>

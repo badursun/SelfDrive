@@ -5,7 +5,7 @@ import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
 import { chime, useEffects } from '../flash.tsx';
 import { StateDot, STATE_LABEL } from './bits.tsx';
-import { BellRing, Bot, ChevronRight, Coffee, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
+import { BellRing, Bot, ChevronRight, Coffee, FileBarChart, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
 
 export function ProjectsView({ active, onSelect, onNew }: { active: string | null; onSelect: (id: string) => void; onNew: () => void }) {
   const projects = useStore((s) => s.projects);
@@ -323,6 +323,18 @@ export function SettingsView() {
           ) : (
             <small className="muted">Tarayıcı bildirimleri açık. Menü çubuğu uygulaması da uyarıları macOS bildirimi olarak gösterir.</small>
           )}
+        </Section>
+
+        <Section id="report" icon={FileBarChart} title="Sabah raporu" summary={s.report.enabled ? `her gün ${s.report.time}` : 'kapalı'}>
+          <label className="check">
+            <input type="checkbox" checked={s.report.enabled} onChange={(e) => save({ report: { ...s.report, enabled: e.target.checked } })} />
+            Her gün özet rapor hazırla (o gün hareket olan projeler için)
+          </label>
+          <label className="field">
+            Saat
+            <input type="time" value={s.report.time} onChange={(e) => e.target.value && save({ report: { ...s.report, time: e.target.value } })} />
+          </label>
+          <small className="muted">Rapor hazır olunca projede bir bant ve bildirim çıkar. İstediğin aralık için GEÇMİŞ sekmesindeki Rapor düğmesini kullan.</small>
         </Section>
 
         <Section id="power" icon={Coffee} title="Güç ve uyku" summary={`${CAFF_LABEL[s.caffeinate]}${global.caffeinated ? ' · uyanık' : ''}`}>

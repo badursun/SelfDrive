@@ -480,6 +480,7 @@ const GLOBAL_DEFAULTS: GlobalSettings = {
   autoResume: false,
   language: 'Turkish',
   watchdog: { enabled: true, toolWarnMin: 20, toolAlertMin: 45, autoKillMin: 90, memoryPause: true },
+  report: { enabled: true, time: '08:00' },
 };
 
 /** Small JSON values that survive restarts (usage snapshots, …). */
@@ -501,7 +502,7 @@ export const globalSettings = {
   get(): GlobalSettings {
     const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
     const v = r ? JSON.parse(r.value) : {};
-    return { ...GLOBAL_DEFAULTS, ...v, watchdog: { ...GLOBAL_DEFAULTS.watchdog, ...(v.watchdog ?? {}) } };
+    return { ...GLOBAL_DEFAULTS, ...v, watchdog: { ...GLOBAL_DEFAULTS.watchdog, ...(v.watchdog ?? {}) }, report: { ...GLOBAL_DEFAULTS.report, ...(v.report ?? {}) } };
   },
   set(s: GlobalSettings) {
     db.prepare("INSERT INTO kv (key, value) VALUES ('global', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(s));

@@ -4365,3 +4365,94 @@ textarea.mono {
 .wd-grid input {
   width: 64px;
 }
+
+/* ---------- report ---------- */
+.modal.wide:has(.report) {
+  width: min(980px, 95vw);
+}
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rp-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.rp-stat {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12.5px;
+}
+.rp-stat b {
+  font-size: 18px;
+  margin-right: 4px;
+}
+.rp-stat.ok b {
+  color: var(--ok);
+}
+.rp-stat.bad b {
+  color: #f48771;
+}
+.rp-stat.warn b {
+  color: #e9c46a;
+}
+.rp-sec h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.rp-sec h4 svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.rp-sec.attn {
+  border: 1px solid rgba(233, 196, 106, 0.45);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: rgba(233, 196, 106, 0.06);
+}
+.rp-row {
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.rp-link {
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.rp-link:hover {
+  text-decoration: underline;
+}
+.rp-phases {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 16px;
+}
+.rp-phase {
+  display: grid;
+  grid-template-columns: 40px 1fr 60px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.rp-pbar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.rp-pbar > div {
+  height: 100%;
+  background: var(--ok);
+}
