@@ -4,8 +4,14 @@ import { CREDITS } from '../credits.ts';
 
 /** Start-up screen: logo, a short progress bar, a small credits line; fades out after ~1.6 s. */
 export function Splash() {
-  const [phase, setPhase] = useState<'show' | 'fade' | 'gone'>('show');
+  // switching machines reloads the page; no splash for that
+  const [phase, setPhase] = useState<'show' | 'fade' | 'gone'>(() => {
+    const skip = sessionStorage.getItem('selfdrive.skipSplash');
+    sessionStorage.removeItem('selfdrive.skipSplash');
+    return skip ? 'gone' : 'show';
+  });
   useEffect(() => {
+    if (phase === 'gone') return;
     const a = setTimeout(() => setPhase('fade'), 1600);
     const b = setTimeout(() => setPhase('gone'), 2100);
     return () => (clearTimeout(a), clearTimeout(b));

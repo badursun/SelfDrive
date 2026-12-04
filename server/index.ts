@@ -23,6 +23,7 @@ import { buildReport, markSeen, startReports, storedReports } from './report.ts'
 import { pointDiff, revertPoint, taskPoints } from './gitpoints.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
+import * as mesh from './mesh.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
 import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime } from './orchestrator.ts';
 import { adapterInfo, getAdapter } from './adapters/registry.ts';
@@ -31,7 +32,17 @@ import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, 
 const app = express();
 app.disable('x-powered-by');
 // Larger limit only for skill uploads (files picked on the computer); everything else stays small.
-const BIG_BODY = /^\/api\/(skills\/upload\/preview|projects\/[^/]+\/docs\/upload)$/;
+const BIG_BODY = /^(\/mesh)?\/api\/(skills\/upload\/preview|projects\/[^/]+\/docs\/upload)$/;
+
+// Another machine's screen: /m/<peer>/api/* goes to that machine with the pairing token (server/mesh.ts).
+// Same gate as /api; registered before body parsing so the body streams through untouched.
+const localUser = (req: Request) => auth.sameOrigin(req) && auth.isAuthenticated(req);
+app.use(/^\/m\/([^/]+)(\/api\/.*)$/, (req, res) => {
+  const [, peerId, rest] = req.originalUrl.match(/^\/m\/([^/]+)(\/api\/.*)$/) ?? [];
+  if (!localUser(req) || req.headers['x-selfdrive'] !== '1') return void res.status(401).json({ error: 'unauthorized' });
+  mesh.forward(req, res, peerId, rest.replace(/^\/api/, ''));
+});
+
 app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : express.json({ limit: '4mb' })(req, res, next)));
 
 
@@ -112,10 +123,14 @@ app.use('/api/local', express.json(), localApi(runtime, () => process.kill(proce
 const api = express.Router();
 api.use((req: Request, res: Response, next: NextFunction) => {
   // Session cookie (SameSite=Strict) + same origin + a custom header no cross-site form can send.
+  // A paired machine (token checked by mesh.meshRouter) acts as the user of this machine.
+  if ((req as any).meshPeer) return next();
   if (!auth.sameOrigin(req) || req.headers['x-selfdrive'] !== '1' || !auth.isAuthenticated(req))
     return res.status(401).json({ error: 'unauthorized' });
   next();
 });
+
+
 api.post('/auth/password', (req, res) => {
   const { current, next } = (req.body ?? {}) as { current?: string; next?: string };
   if (!auth.verifyPassword(String(current ?? ''))) return res.status(400).json({ error: 'Mevcut parola hatalı' });
@@ -636,7 +651,55 @@ api.delete(
   }),
 );
 
+// ---------------- machines (mesh) — this machine's own list; a peer may not manage it ----------------
+
+const ownerOnly = (req: Request) => {
+  if ((req as any).meshPeer) throw new Error('Makine listesi yalnızca o makinenin kendisinden yönetilir');
+};
+const meshState = async () => {
+  const n = mesh.node();
+  const ts = await mesh.tailscale();
+  return {
+    node: { id: n.id, name: n.name, enabled: n.enabled, publicUrl: n.publicUrl, version: mesh.meshVersion },
+    urls: await mesh.myUrls(),
+    tailscale: { installed: ts.installed, running: ts.running, ip: ts.ip, dnsName: ts.dnsName },
+    code: mesh.codeView(),
+    peers: mesh.peers().map(mesh.view),
+  };
+};
+api.get('/mesh', wrap((req) => (ownerOnly(req), meshState())));
+api.put(
+  '/mesh/node',
+  wrap(async (req) => {
+    ownerOnly(req);
+    const b = req.body ?? {};
+    mesh.saveNode({
+      ...(typeof b.name === 'string' ? { name: b.name } : {}),
+      ...(typeof b.enabled === 'boolean' ? { enabled: b.enabled } : {}),
+      ...('publicUrl' in b ? { publicUrl: b.publicUrl ? String(b.publicUrl) : null } : {}),
+    });
+    await mesh.syncListener();
+    return meshState();
+  }),
+);
+api.post('/mesh/code', wrap((req) => (ownerOnly(req), mesh.newCode())));
+api.delete('/mesh/code', wrap((req) => (ownerOnly(req), mesh.cancelCode())));
+api.post('/mesh/discover', wrap((req) => (ownerOnly(req), mesh.discover())));
+api.post(
+  '/mesh/pair',
+  wrap((req) => {
+    ownerOnly(req);
+    const b = req.body ?? {};
+    const via = (['tailscale', 'internet', 'local'] as const).find((v) => v === b.via) ?? 'tailscale';
+    return mesh.pairWith(String(b.url ?? ''), String(b.code ?? ''), via);
+  }),
+);
+api.post('/mesh/check', wrap(async (req) => (ownerOnly(req), await mesh.checkPeers(), meshState())));
+api.delete('/mesh/peers/:peer', wrap(async (req) => (ownerOnly(req), await mesh.unpair(String(req.params.peer)))));
+
 app.use('/api', api);
+// Other machines: hello, pairing, and the same API for a paired peer (server/mesh.ts).
+app.use('/mesh', mesh.meshRouter(api));
 
 // ---------------- static UI (production) ----------------
 
@@ -650,14 +713,25 @@ if (IS_PROD && existsSync(dist)) {
 
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true });
-server.on('upgrade', (req, socket, head) => {
+const relay = new WebSocketServer({ noServer: true });
+const onUpgrade = (req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
   const url = new URL(req.url ?? '/', BASE_URL);
-  if (url.pathname !== '/ws' || !auth.sameOrigin(req) || !auth.isAuthenticated(req)) {
+  const deny = () => {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    return socket.destroy();
+    socket.destroy();
+  };
+  // A paired machine watching this one.
+  if (url.pathname === '/mesh/ws') return mesh.peerOf(req) ? wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req)) : deny();
+  // This browser watching another machine: relay to it.
+  const m = url.pathname.match(/^\/m\/([^/]+)\/ws$/);
+  if (m) {
+    if (!auth.sameOrigin(req) || !auth.isAuthenticated(req)) return deny();
+    return mesh.relaySocket(decodeURIComponent(m[1]), req, socket, head, (cb) => relay.handleUpgrade(req, socket, head, cb));
   }
+  if (url.pathname !== '/ws' || !auth.sameOrigin(req) || !auth.isAuthenticated(req)) return deny();
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
-});
+};
+server.on('upgrade', onUpgrade);
 
 const clients = new Set<WebSocket>();
 wss.on('connection', (ws) => {
@@ -708,6 +782,7 @@ startMetrics();
 startUsage();
 startWatchdog();
 startReports();
+mesh.startMesh(app, onUpgrade);
 onAnyAgentStatus(() => updateCaffeinate());
 
 server.listen(PORT, HOST, () => {

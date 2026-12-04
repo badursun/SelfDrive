@@ -10,6 +10,22 @@ import type { ClientMessage, ServerMessage } from '../../server/types.ts';
   localStorage.removeItem('selfdrive.token');
 }
 
+/**
+ * Which machine this screen shows: null = this one; otherwise a paired machine's id, reached through
+ * this daemon at /m/<id>/… (server/mesh.ts). Login and the machine list itself always stay local.
+ */
+const MACHINE_KEY = 'selfdrive.machine';
+export const machine: string | null = localStorage.getItem(MACHINE_KEY);
+const LOCAL_ONLY = /^\/(auth|mesh)(\/|$)/;
+const apiBase = (path: string) => (machine && !LOCAL_ONLY.test(path) ? `/m/${encodeURIComponent(machine)}/api` : '/api');
+/** Switch the whole workspace to another machine (null = this one). */
+export function switchMachine(id: string | null) {
+  if (id) localStorage.setItem(MACHINE_KEY, id);
+  else localStorage.removeItem(MACHINE_KEY);
+  sessionStorage.setItem('selfdrive.skipSplash', '1');
+  location.reload();
+}
+
 const unauthorized = new Set<() => void>();
 /** Called when the session is gone (expired, password changed elsewhere, logged out). */
 export function onUnauthorized(l: () => void) {
@@ -18,7 +34,7 @@ export function onUnauthorized(l: () => void) {
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${apiBase(path)}${path}`, {
     method,
     headers: { 'content-type': 'application/json', 'x-selfdrive': '1' },
     credentials: 'same-origin',
@@ -50,7 +66,7 @@ export function reconnect() {
 export function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   if (ws && ws.readyState <= WebSocket.OPEN) return;
-  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws = new WebSocket(`${proto}://${location.host}${machine ? `/m/${encodeURIComponent(machine)}` : ''}/ws`);
   ws.onopen = () => {
     retry = 0;
     statusListeners.forEach((l) => l(true));

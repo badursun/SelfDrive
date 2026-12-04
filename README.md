@@ -36,6 +36,8 @@ Client Protocol. Each role can use a different one.
 - **Morning report**, **git checkpoint per closed task** (with diff and one-click revert), **skills** (bundled,
   vetted ones plus your own), **project documents** referenced from `CLAUDE.md` / `AGENTS.md`.
 - macOS **menu bar app** with a project summary, alerts as notifications, pause/resume and start/stop.
+- **Several machines, one screen**: pair the SelfDrive on another computer with a one-time code (over Tailscale,
+  or the internet through your own https tunnel) and switch the whole workspace to it from the sidebar.
 
 ## Requirements
 
@@ -90,6 +92,9 @@ Custom agent CLIs can be added without code in `~/.selfdrive/adapters.json`; see
 
 - The daemon listens on `127.0.0.1` only. Remote access is up to you (a tunnel such as cloudflared or ngrok);
   the password, an HttpOnly session cookie and same-origin checks protect it.
+- Paired machines (opt-in, off by default) talk over Tailscale on a separate listener bound to the tailnet address that
+  serves only machine-to-machine routes, or over https. Each side keeps only a hash of the token it issued; a peer
+  cannot add or remove machines on the other side.
 - The first password can only be set from the machine itself. Forgot it: `node scripts/reset-password.mjs`.
 - An agent in a bypass permission mode is a remote shell. Put strong authentication in front of any tunnel.
 

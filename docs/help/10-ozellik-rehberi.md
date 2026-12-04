@@ -112,4 +112,4 @@ Ajanların okuması gereken belgeler (projelendirmenin yazdıkları dahil). Sağ
 | Uyarılar | Ajan senden bir şey beklediğinde | Araç çubuğunda zil |
 | Bildirim ve efektler | Ekran parlaması, ses, masaüstü bildirimi | Ayarlar |
 
-Sıradaki: [Sorun giderme](11-sorun-giderme.md)
+Sıradaki: [Makineler](11-makineler.md)

@@ -17,6 +17,8 @@ export default defineConfig({
       // Keep the browser's Host header: the daemon's same-origin check compares it with Origin.
       '/api': { target: daemon, changeOrigin: false },
       '/ws': { target: daemon.replace('http', 'ws'), ws: true, changeOrigin: false },
+      // another machine's screen, relayed by the daemon (api and live socket)
+      '^/m/[^/]+/(api|ws)': { target: daemon, ws: true, changeOrigin: false },
     },
   },
   build: { outDir: 'dist', emptyOutDir: true },

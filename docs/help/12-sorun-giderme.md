@@ -16,3 +16,15 @@ yazar.
 
 **Veriler nerede?** `~/.selfdrive/`: veritabanı, eklediğin skill'ler, günlük (`daemon.log`). Başka bir yer için
 `SELFDRIVE_HOME`, başka bir port için `SELFDRIVE_PORT` kullan.
+
+**Ağdaki SelfDrive'lar listesinde makine çıkmıyor.** O makinede SelfDrive açık mı, **Makineler arası bağlantı** açık mı,
+Tailscale iki makinede de aynı hesapla açık mı bak. Yine çıkmazsa **Listede yoksa adresi elle gir**'e o makinenin
+Tailscale adresini (`100.x.y.z` ya da `makine.tailnet.ts.net`) yaz.
+
+**"Bağlantı reddedildi" / "ulaşılamıyor".** Karşı makinede SelfDrive kapalı, makineler arası bağlantısı kapalı ya da
+Tailscale bağlı değil. Linux sunucularda güvenlik duvarının `tailscale0` arayüzünden gelen trafiğe izin verdiğinden emin ol.
+
+**"Bu makineyle eşleşme artık geçerli değil".** Karşı makinede eşleşme kaldırılmış. Makineler penceresinden yeniden eşle.
+
+**Eşlemeler ve makine kimliği nerede?** `~/.selfdrive/node.json` (bu makine) ve `~/.selfdrive/peers.json` (eşli makineler,
+yalnızca senin okuyabileceğin izinle). `peers.json` silinirse tüm eşleşmeler gider.

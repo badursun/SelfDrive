@@ -1,6 +1,7 @@
+import { MachineSwitcher, RemoteDown } from './components/Machines.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels';
-import { onConnection } from './api.ts';
+import { machine, onConnection } from './api.ts';
 import { loadAdapters, useServerSync, useStore } from './store.ts';
 import { NewProjectDialog } from './components/NewProjectDialog.tsx';
 import { ProjectView } from './components/ProjectView.tsx';
@@ -136,6 +137,7 @@ export function App() {
 
   const editorMain = (
             <main className="editor">
+              <RemoteDown online={online} />
               <div className="editor-tabs">
                 {projects.map((p) => {
                   const st = byId[p.id];
@@ -162,12 +164,19 @@ export function App() {
               {current ? (
                 <ProjectView key={current.id} project={current} />
               ) : (
+                machine && !online ? (
+                  <div className="empty">
+                    <h2>Uzak makine bekleniyor…</h2>
+                    <p className="muted small">Bağlantı gelince projeleri burada görünür.</p>
+                  </div>
+                ) : (
                 <div className="empty">
                   <h2>Henüz proje yok</h2>
                   <button className="primary" onClick={() => setCreating(true)}>
                     İlk projeyi ekle
                   </button>
                 </div>
+                )
               )}
             </main>
   );
@@ -175,6 +184,7 @@ export function App() {
   const sideContent =
     side === 'projects' ? (
       <div className="m-side-stack">
+        <MachineSwitcher />
         <ProjectsView
           active={active}
           onSelect={(id) => (setActive(id), setDrawer(false))}
@@ -218,6 +228,7 @@ export function App() {
         <Group orientation="horizontal" className="workbench-split" defaultLayout={layout.defaultLayout} onLayoutChanged={layout.onLayoutChanged}>
           <Panel id="sidebar" panelRef={sidePanel} defaultSize={260} minSize={190} maxSize="45%" collapsible collapsedSize={0}>
             <aside className="sidebar">
+              {side === 'projects' && <MachineSwitcher />}
               {side === 'projects' && (
                 <Group orientation="vertical" className="fill" groupRef={sideGroup} defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
                   <Panel id="projects" panelRef={secRefs.projects} elementRef={secEls.projects} minSize={80} collapsible collapsedSize={HEAD} onResize={secResize('projects')}>
