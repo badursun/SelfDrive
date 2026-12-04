@@ -226,6 +226,7 @@ function loadCustom(): AdapterDef[] {
   let specs: CustomAdapterSpec[];
   try {
     specs = JSON.parse(readFileSync(ADAPTERS_FILE, 'utf8'));
+    if (!Array.isArray(specs)) throw new Error('expected an array of adapters');
   } catch (err: any) {
     console.error(`[selfdrive] ${ADAPTERS_FILE}: ${err.message}`);
     return [];
