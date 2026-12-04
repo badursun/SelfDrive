@@ -31,6 +31,7 @@ import { adapterInfo, getAdapter, resolveBin } from './adapters/registry.ts';
 import * as tools from './tools.ts';
 import * as fsb from './fsBrowse.ts';
 import * as gitClone from './gitClone.ts';
+import * as shells from './shells.ts';
 import * as models from './models.ts';
 import * as shared from './shared.ts';
 import * as mail from './mail.ts';
@@ -1046,10 +1047,24 @@ api.post(
     const busy = db.projects.list().flatMap((p) => runtime(p.id).busyRoles().map((r) => `${p.name}/${r}`));
     // a sign-in waiting for the user's approval would be cut off by the restart
     for (const t of tools.TOOL_SPECS) if (tools.loginTerm(t.id)?.running) busy.push(`${t.id} girişi`);
+    const openShells = shells.list().filter((x) => x.running).length;
+    if (openShells && !(req.body ?? {}).force) busy.push(`${openShells} açık terminal`);
     return selfUpdate(from, () => busy, () => process.kill(process.pid, 'SIGTERM'));
   }),
 );
 api.get('/system/self-update', wrap(() => ({ job: updateJob(), build: build() })));
+
+// Terminals on this machine (server/shells.ts): they outlive the dialog; closed only on purpose or when they exit.
+api.get('/shells', wrap(() => shells.list()));
+api.get('/shells/:sid', wrap((req) => shells.get(String(req.params.sid))));
+api.post(
+  '/shells',
+  wrap((req) => {
+    const { cwd, cols, rows } = (req.body ?? {}) as { cwd?: string; cols?: number; rows?: number };
+    return shells.open(cwd ? fsb.expand(String(cwd)) : undefined, Number(cols) || 120, Number(rows) || 32);
+  }),
+);
+api.delete('/shells/:sid', wrap((req) => shells.close(String(req.params.sid))));
 
 app.use('/api', api);
 // Other machines: hello, pairing, and the same API for a paired peer (server/mesh.ts).
@@ -1099,6 +1114,8 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.type === 'tool-term-input') return tools.loginInput(String(msg.id), String(msg.data));
+    if (msg.type === 'shell-input') return shells.input(String(msg.id), String(msg.data));
+    if (msg.type === 'shell-resize') return shells.resize(String(msg.id), Number(msg.cols), Number(msg.rows));
     if (msg.type === 'tool-term-resize') return tools.loginResize(String(msg.id), Number(msg.cols), Number(msg.rows));
     try {
       const rt = runtime(msg.projectId);
@@ -1179,6 +1196,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
     shuttingDown = true;
     console.log('\n[selfdrive] stopping agents…');
     removeLocalFiles();
+    shells.closeAll();
     await disposeAll();
     process.exit(0);
   });

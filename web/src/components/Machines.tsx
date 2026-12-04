@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, Download, KeyRound, Loader2, Monitor, Plus, RefreshCw, Search, Trash2, Wrench } from 'lucide-react';
+import { Check, ChevronDown, Download, KeyRound, Loader2, Monitor, Plus, RefreshCw, Search, SquareTerminal, Trash2, Wrench } from 'lucide-react';
+import { TerminalsModal } from './Terminals.tsx';
 import { ToolsModal } from './Tools.tsx';
 import { consumeOpenTools } from './Inbox.tsx';
 import { api, machine, onConnection, switchMachine } from '../api.ts';
@@ -57,6 +58,7 @@ export function MachineSwitcher() {
   const [s, load] = useMesh();
   const [open, setOpen] = useState(false);
   const [tools, setTools] = useState(false);
+  const [terms, setTerms] = useState(false);
   // "Giriş yap" in the inbox: open the tools dialog (after a machine switch, or right away on this one)
   useEffect(() => {
     if (consumeOpenTools()) setTools(true);
@@ -113,6 +115,9 @@ export function MachineSwitcher() {
             ))}
             {!s?.peers.length && <div className="menu-note">Henüz eşli makine yok. Başka bilgisayarlardaki SelfDrive'ları buradan tek ekrandan yönetebilirsin.</div>}
             <DropdownMenu.Separator className="menu-sep" />
+            <DropdownMenu.Item className="menu-item" onSelect={() => setTerms(true)}>
+              <SquareTerminal /> {remote ? `${remote.name}: terminal…` : 'Bu makinede terminal…'}
+            </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={() => setTools(true)}>
               <Wrench /> {remote ? `${remote.name}: ajan araçları…` : 'Bu makinenin ajan araçları…'}
             </DropdownMenu.Item>
@@ -130,6 +135,7 @@ export function MachineSwitcher() {
       )}
       {open && <MachinesModal onClose={() => (setOpen(false), void load())} />}
       {tools && <ToolsModal machineName={label} onClose={() => setTools(false)} />}
+      {terms && <TerminalsModal machineName={label} onClose={() => setTerms(false)} />}
     </>
   );
 }

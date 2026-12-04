@@ -8392,3 +8392,119 @@ html[data-theme='light'] .wd-hero-img {
   margin: 0;
   font-size: 12.5px;
 }
+/* ---------- terminals on a machine ---------- */
+.modal.wide:has(.terms) {
+  width: min(1180px, 96vw);
+}
+.terms {
+  display: grid;
+  grid-template-columns: 250px 1fr;
+  gap: 10px;
+  height: min(620px, 74vh);
+}
+.terms-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.terms-new {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.terms-new details {
+  display: flex;
+  flex-direction: column;
+}
+.terms-new details[open] {
+  gap: 2px;
+}
+.terms-new details button {
+  justify-content: flex-start;
+  width: 100%;
+}
+.terms-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.terms-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.terms-list li > svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--accent2);
+}
+.terms-list li.sel {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.terms-list li.done {
+  opacity: 0.6;
+}
+.terms-li {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.terms-li b {
+  font-size: 12.5px;
+}
+.terms-li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terms-li span svg {
+  width: 11px;
+  height: 11px;
+  vertical-align: -1px;
+}
+.terms-note {
+  line-height: 1.4;
+}
+.terms-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.terms-view {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  min-height: 0;
+}
+.terms-box {
+  flex: 1;
+  min-height: 0;
+  background: #141414;
+  border-radius: 6px;
+  padding: 6px;
+  overflow: hidden;
+}
+@media (max-width: 860px) {
+  .terms {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    height: 80vh;
+  }
+  .terms-list {
+    max-height: 120px;
+  }
+}

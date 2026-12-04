@@ -461,6 +461,9 @@ export type ServerMessage =
   | { type: 'tools'; id: string; state: 'running' | 'ok' | 'error' }
   | { type: 'shared'; projectId: string }
   | { type: 'mail'; projectId: string }
+  | { type: 'shell'; id: string; data: string }
+  | { type: 'shell-exit'; id: string; code: number }
+  | { type: 'shells' }
   | { type: 'tool-term'; id: string; data: string }
   | { type: 'tool-term-exit'; id: string; code: number }
   | { type: 'projects'; projects: Project[] }
@@ -492,4 +495,6 @@ export type ClientMessage =
   | { type: 'pty-resize'; projectId: string; role: Role; cols: number; rows: number }
   | { type: 'pty-attach'; projectId: string; role: Role }
   | { type: 'tool-term-input'; id: string; data: string }
-  | { type: 'tool-term-resize'; id: string; cols: number; rows: number };
+  | { type: 'tool-term-resize'; id: string; cols: number; rows: number }
+  | { type: 'shell-input'; id: string; data: string }
+  | { type: 'shell-resize'; id: string; cols: number; rows: number };

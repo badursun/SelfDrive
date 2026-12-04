@@ -30,6 +30,19 @@ Tailscale yolunda SelfDrive yalnızca o makinenin Tailscale adresinde (`100.x.y.
 SelfDrive olmayan bir makineye buradan tek komutla kurabilirsin: **Yeni makineye kur** → komutu yeni makinede çalıştır →
 kurulum bitince kendiliğinden eşlenir. Adım adım anlatım: [Yeni makineye kurulum](12-yeni-makineye-kurulum.md).
 
+## Makinede terminal
+
+Makine seçici → **… terminal** (ya da projenin **⋯** menüsü → **Bu projede terminal**) ekrandaki makinede gerçek bir kabuk
+açar; uzaktaki makinede de çalışır. Sunucuda terminal SelfDrive'ın çalıştığı kullanıcıyla açılır (kurulumda `selfdrive`,
+root değil).
+
+- Pencereyi kapatmak terminali kapatmaz: geri açınca aynı oturum, geçmişiyle gelir. Bir makinede en fazla 8 terminal.
+- **Yeni terminal** ev klasöründe açar; **başka klasörde…** ile bir projenin klasöründe açabilirsin. "Bu projede terminal"
+  o klasörde açık bir terminal varsa onu gösterir, yoksa yenisini açar.
+- Listedeki **×** terminali kapatır (içinde çalışan işlem de sonlanır).
+- SelfDrive o makinede yeniden başlarsa (ör. güncelleme) terminaller kapanır. Açık terminali olan makine **Güncelle** ile
+  güncellenmez.
+
 ## Ajan araçları ve giriş
 
 Makine seçici → **ajan araçları** penceresi, ekrandaki makinede Claude Code, Codex ve opencode'un kurulu olup olmadığını,

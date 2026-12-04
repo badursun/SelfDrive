@@ -65,6 +65,11 @@ push etmeleri bir git kancasıyla engellenir.
   "yanıt bekleniyor: burada" görünür). Ajanlar da aynı kutuyu kullanır. Biten konuyu **Kapat**; **Arşiv**'den bulunur.
 - **Takip:** Sol alttaki zil iki makinede seni bekleyen her şeyi tek yerde gösterir.
 
+## İpucu: sunucuda elle bir şey yapmak
+
+Sunucuda bir komut çalıştırman gerekirse (ör. `git status`, bir log'a bakmak) SSH'a gerek yok: ekran sunucudayken
+projenin **⋯** menüsü → **Bu projede terminal**.
+
 ## Sorun olursa
 
 - **Sunucu listede yok / ulaşılamıyor:** iki makinede Tailscale açık mı, sunucuda `selfdrive status`.
