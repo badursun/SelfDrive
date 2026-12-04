@@ -24,4 +24,4 @@ menubar/build.sh --install
 Saatin yanında bir simge çıkar: projelerin özeti, kullanım, uyarılar (macOS bildirimi olarak), duraklat / devam et,
 SelfDrive'ı başlat / durdur / güvenli yeniden başlat.
 
-Sıradaki: [Sorun giderme](10-sorun-giderme.md)
+Sıradaki: [Özellik rehberi](10-ozellik-rehberi.md)

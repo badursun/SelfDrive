@@ -27,10 +27,24 @@ kısıtları. Klasörde zaten kod varsa son kutuyu işaretle; yönetici önce on
 **Planlamayı başlat** dediğinde yönetici çalışmaya başlar. Pencereyi kapatabilirsin; planlama arka planda sürer, hazır olunca
 pencere yeniden açılır.
 
-## 4. Planlama
+## 4. Planlama: yönetici projeyi nasıl organize eder
 
-Yönetici, projeye özel belgeleri yazar (özet, mimari, kararlar, kurallar), fazları ve görevleri kanbana işler, en son
-planın tutarlılığını kontrol eder. Bu sürede yazılımcıya iş verilmez ve kod yazılmaz.
+Yönetici, SelfDrive ile gelen **project-planning** skill'inin adımlarını izler:
+
+1. **Anlar:** Özeti ve seçilen teknolojiyi okur; klasörde kod varsa önce onu inceler. Kapsam içini ve dışını, kullanıcıları
+   ve "bitti"nin ne demek olduğunu netleştirir.
+2. **Belgeleri yazar** (`docs/agents/` altında, Belgeler panelinde görünür):
+   - **brief**: problem, kullanıcılar, kapsam, başarı ölçütleri (zorunlu)
+   - **architecture**: teknoloji ve nedeni, bileşenler, veri modeli, çalıştırma ve kurulum
+   - **decisions**: alınan kararlar, alternatifleri ve gerekçesi
+   - **conventions**: klasör yapısı, kod kuralları, test stratejisi, her görevin "bitti" tanımı (zorunlu)
+3. **Fazlara böler:** `P01` her zaman temeldir (proje iskeleti, kontroller, uçtan uca çalışan en basit yol). Sonraki her faz
+   kullanıcının görebileceği bir dilim teslim eder.
+4. **Görevleri yazar:** `P02-T03 — Giriş formunu ekle` gibi; her görevde bağlam, yapılacaklar, bağımlılıklar ve `- [ ]`
+   kabul kriterleri bulunur. `P01` görevleri **Yapılacak**'a, diğerleri **Backlog**'a girer.
+5. **Tutarlılık kontrolü yapar:** Her özellik bir görevle karşılanıyor mu, bağımlılıklar geriye mi bakıyor, her görevin
+   kontrol edilebilir kriteri var mı, belgeler ve görevler aynı şeyi mi söylüyor, testler planlanmış mı.
+6. **Sana sunar.** Bu sürede yazılımcıya iş verilmez ve kod yazılmaz.
 
 ## 5. İnceleme
 

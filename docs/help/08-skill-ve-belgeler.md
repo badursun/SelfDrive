@@ -12,7 +12,8 @@ projelendirme…). Sağ çubuktaki **Skill'ler** paneli:
 
 Eklediğin skill'ler projede değil `~/.selfdrive/skills/` altında durur.
 
-Yönetici bir skill'e ihtiyaç duyarsa önerir; sen onaylarsan açılır.
+Yönetici projeye uygun skill'leri gerekçeleriyle önerebilir; ekranda bir onay penceresi açılır ve sen onaylarsan açılır.
+Ayrıntılar: [Özellik rehberi → Yöneticinin skill seçmesi](10-ozellik-rehberi.md).
 
 ## Proje belgeleri
 

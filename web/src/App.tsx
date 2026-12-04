@@ -171,6 +171,7 @@ export function App() {
                     <button key={p.id} className={`etab ${p.id === active ? 'active' : ''}`} onClick={() => setActive(p.id)} title={p.path}>
                       <StateDot state={st?.agents.manager.state ?? 'stopped'} title="Yönetici" />
                       <StateDot state={st?.agents.developer.state ?? 'stopped'} title="Yazılımcı" />
+                      {p.settings.auditor && <StateDot state={st?.agents.auditor.state ?? 'stopped'} title="Denetçi" />}
                       <span>{p.name}</span>
                       {alert + (st?.attention?.length ?? 0) > 0 && <span className="badge warn">{alert + (st?.attention?.length ?? 0)}</span>}
                       {p.settings.fullAuto && p.running && (

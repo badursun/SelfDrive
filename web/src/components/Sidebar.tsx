@@ -42,6 +42,7 @@ export function ProjectsView({
               <div className="tree-row">
                 <StateDot state={st?.agents.manager.state ?? 'stopped'} title="Yönetici" />
                 <StateDot state={st?.agents.developer.state ?? 'stopped'} title="Yazılımcı" />
+                {p.settings.auditor && <StateDot state={st?.agents.auditor.state ?? 'stopped'} title="Denetçi" />}
                 <span className="tree-name">{p.name}</span>
                 {p.hold && (
                   <span className="hold-tag" title={p.hold.state === 'pausing' ? 'Duraklatılıyor' : 'Duraklatıldı'}>
@@ -74,7 +75,7 @@ export function ProjectsView({
                 )}
               </div>
               <div className="tree-sub muted">
-                {st ? `${STATE_LABEL[st.agents.manager.state]} · ${STATE_LABEL[st.agents.developer.state]}` : ''}
+                {st ? `${STATE_LABEL[st.agents.manager.state]} · ${STATE_LABEL[st.agents.developer.state]}${p.settings.auditor ? ` · ${STATE_LABEL[st.agents.auditor.state]}` : ''}` : ''}
                 {!live && p.running ? ' · devam edebilir' : ''}
               </div>
             </li>
