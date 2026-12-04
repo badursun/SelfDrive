@@ -1,0 +1,11 @@
+SelfDrive
+Copyright 2026 Anthony Burak Dursun
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Redistributions and derivative works must keep this NOTICE file, with the
+attribution above, as required by Section 4(d) of the License.
+
+The bundled skills in skills/ come from third parties and keep their own
+licenses (MIT, Apache-2.0, CC-BY-SA-4.0); see skills/NOTICE.md and the LICENSE
+file in each skill folder.

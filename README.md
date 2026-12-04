@@ -107,3 +107,9 @@ pnpm test        # unit tests
 pnpm typecheck
 pnpm build
 ```
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE). Use it, change it, fork it, ship it; keep the [NOTICE](NOTICE)
+file (and its attribution) in copies and derivative works. Bundled skills keep their own licenses
+([skills/NOTICE.md](skills/NOTICE.md)).
