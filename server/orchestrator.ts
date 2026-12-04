@@ -246,6 +246,22 @@ export class ProjectRuntime {
     this.scheduleDrive();
   }
 
+  /** Roles whose agent process is up right now. */
+  runningRoles(): Role[] {
+    return ROLES.filter((r) => {
+      const st = this.agents[r]?.state;
+      return st && st !== 'stopped' && st !== 'error';
+    });
+  }
+
+  /** Bring back exactly these agents on their saved sessions (after a safe restart); waiting mail is pumped. */
+  async resumeRoles(roles: Role[]) {
+    this.setRunning(true);
+    for (const role of roles) await this.startAgent(role).catch((e) => this.event('error', `${role}: ${e.message}`));
+    for (const r of ROLES) void this.pump(r);
+    this.scheduleDrive();
+  }
+
   async pause() {
     this.setRunning(false);
     if (this.driveTimer) clearTimeout(this.driveTimer);

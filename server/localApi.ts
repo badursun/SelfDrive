@@ -7,6 +7,7 @@ import { caffeinated } from './caffeinate.ts';
 import { DATA_DIR, ROOT } from './config.ts';
 import * as db from './db.ts';
 import { metrics } from './sysmetrics.ts';
+import { safeRestart, updateState } from './safeRestart.ts';
 import { ROLES, type Role } from './types.ts';
 import type { ProjectRuntime } from './orchestrator.ts';
 
@@ -100,6 +101,11 @@ export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () =
   r.post('/projects/:id/unhold', act((rt) => rt.unhold()));
   r.post('/projects/:id/run', act((rt) => rt.run()));
   r.post('/projects/:id/pause', act((rt) => rt.pause()));
+  r.post('/safe-restart', (_req, res) => {
+    void safeRestart().catch((e) => console.error('[safe-restart]', e.message));
+    res.json({ ok: true });
+  });
+  r.get('/update', (_req, res) => res.json(updateState()));
   // Graceful stop of the whole daemon: agents are stopped, sessions kept (same as Ctrl+C).
   r.post('/shutdown', (_req, res) => {
     res.json({ ok: true });

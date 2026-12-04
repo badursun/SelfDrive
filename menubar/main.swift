@@ -214,6 +214,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
 
         menu.addItem(.separator())
         _ = add("SelfDrive'ı tarayıcıda aç", #selector(openMain), symbol: "safari")
+        _ = add("Güvenli yeniden başlat…", #selector(safeRestart), symbol: "arrow.clockwise.circle")
         _ = add("SelfDrive'ı durdur…", #selector(stopDaemon), symbol: "stop.circle")
         footer()
     }
@@ -278,6 +279,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     @objc func runProject(_ s: NSMenuItem) { projectAction(s, "run") }
     @objc func closeProject(_ s: NSMenuItem) {
         if confirm("Ajanlar kapatılsın mı?", "Oturumlar ve bekleyen mesajlar saklanır; Aç ile kaldığı yerden açılır.", "Kapat") { projectAction(s, "pause") }
+    }
+
+    @objc func safeRestart() {
+        guard confirm("Güvenli yeniden başlatma", "Projeler duraklatılır, ajanlar elindeki adımı bitirir; SelfDrive yeniden başlar ve ajanlar kaldıkları yerden devam eder.", "Başlat") else { return }
+        stopping = true
+        request("POST", "/safe-restart") { [weak self] _, code in
+            if code != 200 { self?.stopping = false; self?.showError("Başlatılamadı", "HTTP \(code)") }
+        }
     }
 
     @objc func stopDaemon() {

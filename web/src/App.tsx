@@ -7,6 +7,7 @@ import { ProjectView } from './components/ProjectView.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
 import { SystemMonitor } from './components/SystemMonitor.tsx';
 import { ScreenFlash } from './flash.tsx';
+import { UpdateOverlay } from './components/UpdateOverlay.tsx';
 import logo from './assets/selfdrive-vertical-logo.png';
 import { AgentsView, ProjectsView, SettingsView } from './components/Sidebar.tsx';
 import { StateDot } from './components/bits.tsx';
@@ -131,6 +132,7 @@ export function App() {
       </div>
       <StatusBar online={online} project={current} />
       <ScreenFlash />
+      <UpdateOverlay online={online} />
       {creating && (
         <NewProjectDialog
           onClose={() => setCreating(false)}

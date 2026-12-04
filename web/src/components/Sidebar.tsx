@@ -1,10 +1,11 @@
+import { useAlert, useConfirm } from './ui.tsx';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AgentBrief, GlobalSettings, Project, Role } from '../../../server/types.ts';
 import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
 import { chime, useEffects } from '../flash.tsx';
 import { StateDot, STATE_LABEL } from './bits.tsx';
-import { BellRing, Bot, ChevronRight, Coffee, Lock, Pause, Play, Plus, Power, type LucideIcon } from 'lucide-react';
+import { BellRing, Bot, ChevronRight, Coffee, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
 
 export function ProjectsView({ active, onSelect, onNew }: { active: string | null; onSelect: (id: string) => void; onNew: () => void }) {
   const projects = useStore((s) => s.projects);
@@ -260,6 +261,34 @@ function Section({ id, icon: Icon, title, summary, children }: { id: string; ico
   );
 }
 
+function SafeRestart() {
+  const confirm = useConfirm();
+  const alert = useAlert();
+  const busy = useStore((s) => s.update?.phase && s.update.phase !== 'idle');
+  const run = async () => {
+    const ok = await confirm({
+      title: 'Güvenli yeniden başlatma',
+      description:
+        'Çalışan projeler duraklatılır; ajanlar elindeki adımı güvenli bir noktaya getirir. Sonra SelfDrive yeniden başlar, ajanlar aynı oturumlarla açılır ve kaldıkları yerden devam eder. Senin duraklattığın projeler duraklatılmış kalır.',
+      confirmLabel: 'Başlat',
+    });
+    if (!ok) return;
+    try {
+      await api('POST', '/system/safe-restart', {});
+    } catch (e: any) {
+      alert('Başlatılamadı', e.message);
+    }
+  };
+  return (
+    <>
+      <button className="with-icon" disabled={!!busy} onClick={run}>
+        <RefreshCw /> Güvenli yeniden başlat
+      </button>
+      <small className="muted">Güncelleme sonrası ya da takılan bir durumda. Ajanlar 15 dakikada güvenli noktaya gelmezse turları kesilir.</small>
+    </>
+  );
+}
+
 const CAFF_LABEL = { off: 'kapalı', running: 'proje çalışırken', always: 'her zaman' } as const;
 
 export function SettingsView() {
@@ -329,6 +358,10 @@ export function SettingsView() {
             SelfDrive açılınca çalışan projelere otomatik devam et
           </label>
           <small className="muted">Kapalıysa SelfDrive açıldığında ajanlar kapalı gelir; projede Aç ile kaldıkları yerden başlarlar.</small>
+        </Section>
+
+        <Section id="system" icon={RefreshCw} title="Sistem" summary="güvenli güncelleme">
+          <SafeRestart />
         </Section>
 
         <Section id="security" icon={Lock} title="Güvenlik" summary="parola">

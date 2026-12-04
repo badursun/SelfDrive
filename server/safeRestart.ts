@@ -1,0 +1,104 @@
+import { spawn } from 'node:child_process';
+import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { bus } from './bus.ts';
+import { DATA_DIR } from './config.ts';
+import { allRuntimes, runtime } from './orchestrator.ts';
+import type { Role } from './types.ts';
+
+/**
+ * "Güvenli güncelleme": restart the daemon without losing work.
+ * 1. Every project with live agents is paused (agents bring their step to a safe point; see ProjectRuntime.hold).
+ * 2. When all have settled (or after a timeout, by interrupting), the plan is written to restart-plan.json.
+ * 3. A detached helper waits for this process to exit and starts the daemon again with the same command.
+ * 4. The new daemon reads the plan, opens those projects' agents on their saved sessions and lifts the pauses
+ *    it made (a project the user had paused stays paused).
+ */
+export interface UpdateState {
+  phase: 'idle' | 'pausing' | 'restarting' | 'resuming';
+  detail: string;
+  /** Projects still settling while pausing. */
+  waiting: string[];
+  since: number | null;
+}
+
+const PLAN = join(DATA_DIR, 'restart-plan.json');
+let state: UpdateState = { phase: 'idle', detail: '', waiting: [], since: null };
+
+function set(next: Partial<UpdateState>) {
+  state = { ...state, ...next };
+  bus.send({ type: 'update', state });
+}
+export const updateState = () => state;
+
+export async function safeRestart(opts: { timeoutMin?: number } = {}) {
+  if (state.phase !== 'idle') throw new Error('Güvenli güncelleme zaten sürüyor');
+  const live = allRuntimes().filter((rt) => rt.isActive());
+  // Only the agents that were actually running come back (a stopped manager stays stopped).
+  const plan = live.map((rt) => ({ id: rt.project.id, name: rt.project.name, wasHeld: !!rt.project.hold, roles: rt.runningRoles() }));
+  set({ phase: 'pausing', detail: live.length ? 'Projeler duraklatılıyor' : 'Çalışan proje yok', waiting: [], since: Date.now() });
+  try {
+    for (const rt of live) if (!rt.project.hold) await rt.hold();
+    const deadline = Date.now() + (opts.timeoutMin ?? 15) * 60_000;
+    for (;;) {
+      const waiting = live.filter((rt) => rt.project.hold?.state === 'pausing' && rt.isActive()).map((rt) => rt.project.name);
+      if (!waiting.length) break;
+      if (Date.now() > deadline) {
+        // Waited long enough: cut the remaining turns (they were told to stop; this is the fallback).
+        for (const rt of live) if (rt.project.hold?.state === 'pausing') await rt.hold(true);
+        break;
+      }
+      set({ detail: `Ajanlar işini güvenli noktaya getiriyor: ${waiting.join(', ')}`, waiting });
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  } catch (e: any) {
+    set({ phase: 'idle', detail: `Durduruldu: ${e.message}`, waiting: [] });
+    throw e;
+  }
+  writeFileSync(PLAN, JSON.stringify({ at: Date.now(), projects: plan }, null, 2));
+  set({ phase: 'restarting', detail: 'SelfDrive yeniden başlatılıyor', waiting: [] });
+  restartProcess();
+}
+
+/** Start a detached helper that waits for this daemon to exit, then runs the same command again; then exit. */
+function restartProcess() {
+  const log = openSync(join(DATA_DIR, 'daemon.log'), 'a');
+  const cmd = [process.execPath, ...process.execArgv, ...process.argv.slice(1)].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
+  const helper = spawn('/bin/sh', ['-c', `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done; exec ${cmd}`], {
+    cwd: process.cwd(),
+    env: process.env,
+    detached: true,
+    stdio: ['ignore', log, log],
+  });
+  helper.unref();
+  // Graceful stop (agents saved), exactly like Ctrl+C.
+  setTimeout(() => process.kill(process.pid, 'SIGTERM'), 300);
+}
+
+export const hasRestartPlan = () => existsSync(PLAN);
+
+/** On boot: finish a restart that a previous daemon started. */
+export async function resumeAfterRestart() {
+  if (!existsSync(PLAN)) return;
+  let plan: { at: number; projects: { id: string; name: string; wasHeld: boolean; roles: Role[] }[] };
+  try {
+    plan = JSON.parse(readFileSync(PLAN, 'utf8'));
+  } finally {
+    rmSync(PLAN, { force: true });
+  }
+  if (Date.now() - plan.at > 30 * 60_000) return; // stale plan: do nothing on our own
+  set({ phase: 'resuming', detail: 'Ajanlar kayıtlı oturumlarıyla açılıyor', waiting: [], since: Date.now() });
+  for (const p of plan.projects) {
+    try {
+      const rt = runtime(p.id);
+      // A plan from an older daemon has no role list: open the project as a whole.
+      if (Array.isArray(p.roles)) await rt.resumeRoles(p.roles);
+      else await rt.run();
+      if (!p.wasHeld) await rt.unhold();
+      rt.event('project', 'resumed after a safe restart');
+    } catch (e: any) {
+      console.error('[safe-restart]', p.name, e.message);
+    }
+  }
+  set({ phase: 'idle', detail: `Güncelleme tamamlandı (${plan.projects.length} proje devam ediyor)`, waiting: [], since: Date.now() });
+}

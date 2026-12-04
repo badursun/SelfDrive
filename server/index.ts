@@ -13,6 +13,7 @@ import { claudeSessions, codexSessions } from './sessionList.ts';
 import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile } from './skills.ts';
 import * as docs from './projectDocs.ts';
 import { localApi, removeLocalFiles, writeLocalFiles } from './localApi.ts';
+import { hasRestartPlan, resumeAfterRestart, safeRestart, updateState } from './safeRestart.ts';
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { metrics, startMetrics } from './sysmetrics.ts';
@@ -275,6 +276,9 @@ api.get(
   '/projects/:id/history',
   wrap((req) => db.history.since(pid(req), Number(req.query.since) || 0, 1500, req.query.task != null ? Number(req.query.task) : undefined)),
 );
+// Safe restart (pause everything at a safe point, restart, resume); see server/safeRestart.ts.
+api.post('/system/safe-restart', wrap((req) => void safeRestart({ timeoutMin: Number(req.body?.timeoutMin) || undefined }).catch((e) => console.error('[safe-restart]', e.message))));
+api.get('/system/update', wrap(() => updateState()));
 // Machine load for the sidebar gauge: last 30 minutes, 5 s apart; `since` returns only newer samples.
 api.get('/metrics', wrap((req) => metrics(Number(req.query.since) || 0)));
 // Project documents for agents (docs/agents + a block in CLAUDE.md / AGENTS.md); see server/projectDocs.ts.
@@ -639,6 +643,7 @@ wss.on('connection', (ws) => {
   });
   ws.send(JSON.stringify({ type: 'projects', projects: db.projects.list() } satisfies ServerMessage));
   ws.send(JSON.stringify({ type: 'global', settings: db.globalSettings.get(), caffeinated: caffeinated() } satisfies ServerMessage));
+  ws.send(JSON.stringify({ type: 'update', state: updateState() } satisfies ServerMessage));
 });
 
 bus.on('message', (msg: ServerMessage) => {
@@ -659,7 +664,10 @@ server.listen(PORT, HOST, () => {
   console.log(`  Open: http://127.0.0.1:${uiPort}/${auth.isConfigured() ? '' : '  (first visit: set the password)'}\n`);
   updateCaffeinate();
   writeLocalFiles(PORT);
-  if (db.globalSettings.get().autoResume)
+  // A safe restart in progress decides which projects come back; auto-resume would race it.
+  const planned = hasRestartPlan();
+  void resumeAfterRestart().catch((e) => console.error('[safe-restart]', e));
+  if (!planned && db.globalSettings.get().autoResume)
     for (const p of db.projects.list().filter((x) => x.running)) {
       console.log(`  resuming ${p.name}`);
       void runtime(p.id).run().catch((e) => console.error('[resume]', e));
