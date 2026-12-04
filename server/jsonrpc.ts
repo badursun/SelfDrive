@@ -78,11 +78,29 @@ export class JsonRpcProcess extends EventEmitter {
   request<T = any>(method: string, params?: unknown, timeoutMs = 0): Promise<T> {
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
+      let timer: NodeJS.Timeout | undefined;
+      const clear = () => {
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+      };
+      this.pending.set(id, {
+        resolve: (v) => {
+          clear();
+          resolve(v);
+        },
+        reject: (e) => {
+          clear();
+          reject(e);
+        },
+        method,
+      });
       this.write(params === undefined ? { id, method } : { id, method, params });
       if (timeoutMs > 0)
-        setTimeout(() => {
-          if (this.pending.delete(id)) reject(new Error(`${method}: timed out`));
+        timer = setTimeout(() => {
+          if (this.pending.delete(id)) {
+            clear();
+            reject(new Error(`${method}: timed out`));
+          }
         }, timeoutMs);
     });
   }

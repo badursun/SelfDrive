@@ -5,6 +5,8 @@ import { agentEnv } from './env.ts';
 import { t } from './i18n.ts';
 
 const run = promisify(execFile);
+// macOS ships zsh at this path; Linux systems do not, but every supported platform has a POSIX shell.
+const CHECK_SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh';
 
 /** One tool call the developer made, as SelfDrive saw it (hooks, Codex items, rollout). */
 export interface ToolEntry {
@@ -104,7 +106,7 @@ export async function runChecks(cwd: string, cmds: string[], onStep: (i: number)
     const cmd = cmds[i];
     const started = Date.now();
     const result = await new Promise<CheckResult>((resolve) => {
-      const child = spawn('/bin/zsh', ['-lc', cmd], { cwd, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(CHECK_SHELL, ['-lc', cmd], { cwd, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       const keep = (d: Buffer) => {
         out += d.toString('utf8');

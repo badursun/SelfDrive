@@ -38,6 +38,16 @@ test('removing every document restores the file exactly; referenced repo files a
   assert.ok(existsSync(join(dir, 'arch.md')));
 });
 
+test('document round-trip preserves user-owned leading whitespace', () => {
+  for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+    const original = '\n\n# Rules\nKeep it simple.\n';
+    const dir = repo({ [name]: original });
+    createDoc(dir, 'notes', '# Notes\n');
+    for (const d of listDocs(dir)) removeDoc(dir, d.path);
+    assert.equal(read(dir, name), original, `${name} should be restored byte-for-byte`);
+  }
+});
+
 test('paths outside the project are refused', () => {
   const dir = repo({ 'CLAUDE.md': '' });
   for (const bad of ['../x.md', '/etc/passwd', 'docs/../../x']) assert.throws(() => linkDoc(dir, bad));

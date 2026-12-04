@@ -225,7 +225,6 @@ function putBlock(root: string, name: string, b: string | null) {
   if (re.test(old)) next = b ? old.replace(re, `\n\n${b}\n`) : old.replace(re, '\n');
   else if (b) next = `${old.replace(/\s*$/, '')}${old.trim() ? '\n\n' : ''}${b}\n`;
   else return;
-  next = next.replace(/^\n+/, '');
   if (next !== old) writeIn(root, name, next);
 }
 
