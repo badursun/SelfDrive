@@ -432,6 +432,7 @@
   "bana sor": "ask me",
   "base64 çözüp çalıştırma kalıbı": "base64 decode-and-run pattern",
   "Başka bilgisayarlarda da SelfDrive çalışıyorsa hepsini buradan yönetebilirsin. Her proje kodunun olduğu makinede çalışır; sol üstteki makine seçiciyle ekranı o makineye çevirirsin.": "If SelfDrive is running on other computers too, you can manage them all from here. Each project runs on the machine where its code is; the machine switcher at the top left turns the screen to that machine.",
+  "başka klasörde başlatılmış": "started in another folder",
   "başka klasörde…": "another folder…",
   "başka uygulamada açık": "open in another app",
   "Başlangıç": "Startup",
