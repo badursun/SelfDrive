@@ -14,6 +14,8 @@ test('Claude: a usage limit with a reset time is a limit, a bare rate_limit/over
 test('Claude: auth and billing go to the next link; a bad model is a task error with badModel', () => {
   assert.equal(classifyClaude('authentication_failed', 'Please run /login').kind, 'auth');
   assert.equal(classifyClaude('billing_error', 'credit balance too low').kind, 'auth');
+  // The explicit CLI code wins over generic limit wording: billing needs a sign-in/credential fix, not a fallback link.
+  assert.equal(classifyClaude('billing_error', 'billing hard limit reached').kind, 'auth');
   const m = classifyClaude('invalid_request', 'model: claude-foo not found');
   assert.equal(m.kind, 'task');
   assert.equal(m.badModel, true);
