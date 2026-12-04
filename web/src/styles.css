@@ -5290,3 +5290,312 @@ html[data-fs='15'] #root {
     animation: none;
   }
 }
+
+/* ---------- Bekçi: image button + modal ---------- */
+.buddy {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50% !important;
+  margin-bottom: 8px;
+  --b: var(--ok);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--b) 55%, transparent);
+  transition: box-shadow 0.2s;
+}
+.buddy img {
+  width: 30px;
+  height: 30px;
+  display: block;
+  margin: 0 auto;
+  user-select: none;
+}
+.buddy:hover,
+.buddy.active {
+  box-shadow: 0 0 0 2px var(--b), 0 0 12px color-mix(in srgb, var(--b) 60%, transparent);
+}
+.buddy-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--b);
+  box-shadow: 0 0 0 2px #000;
+}
+.buddy.mood-watch {
+  --b: var(--amber);
+}
+.buddy.mood-alert {
+  --b: var(--coral);
+}
+.buddy.mood-act {
+  --b: var(--work);
+}
+.buddy.mood-sleep {
+  --b: #6b6b6b;
+}
+.buddy.mood-sleep img {
+  opacity: 0.45;
+}
+/* line art is white: dark it on the light theme */
+html[data-theme='light'] .buddy img,
+html[data-theme='light'] .wd-hero-img {
+  filter: invert(1);
+}
+.modal.wide:has(.wd-modal) {
+  width: min(860px, 94vw);
+}
+.wd-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wd-hero {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 10px;
+  --b: var(--ok);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--b) 14%, var(--sunken)), var(--sunken) 70%);
+  border: 1px solid color-mix(in srgb, var(--b) 35%, var(--line));
+}
+.wd-hero.mood-watch {
+  --b: var(--amber);
+}
+.wd-hero.mood-alert {
+  --b: var(--coral);
+}
+.wd-hero.mood-act {
+  --b: var(--work);
+}
+.wd-hero.mood-sleep {
+  --b: #6b6b6b;
+}
+.wd-hero-img {
+  width: 128px;
+  height: 128px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--b) 40%, transparent));
+}
+.wd-hero-text p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+.wd-mood {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--bright);
+}
+.wd-mood-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--b);
+  box-shadow: 0 0 8px var(--b);
+}
+.wd-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.wd-timeline {
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.wd-timeline .wd-act {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+}
+.wd-toggle {
+  display: flex !important;
+  align-items: center;
+  gap: 4px;
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  cursor: pointer;
+}
+.wd-toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s;
+}
+.wd-toggle svg.open {
+  transform: rotate(90deg);
+}
+.wd-cfg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sunken);
+}
+@media (max-width: 640px) {
+  .wd-cards {
+    grid-template-columns: 1fr;
+  }
+  .wd-hero-img {
+    width: 84px;
+    height: 84px;
+  }
+}
+
+.wd-switch {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+.wd-mood {
+  width: 100%;
+}
+.wd-hero-text {
+  flex: 1;
+  min-width: 0;
+}
+.wd-switch-row {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+/* ---------- start-up splash ---------- */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.5s ease;
+  cursor: default;
+}
+.splash.out {
+  opacity: 0;
+  pointer-events: none;
+}
+.splash-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 26px;
+  animation: splash-in 0.6s ease-out both;
+}
+.splash-logo {
+  width: min(360px, 70vw);
+  height: auto;
+  user-select: none;
+}
+.splash-bar {
+  width: min(240px, 50vw);
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.splash-bar > div {
+  height: 100%;
+  width: 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #ffffff, #4daafc);
+  animation: splash-progress 1.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.splash-credits {
+  position: absolute;
+  bottom: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  color: rgba(255, 255, 255, 0.38);
+  animation: splash-in 0.8s 0.3s ease-out both;
+}
+.splash-credits a {
+  color: rgba(255, 255, 255, 0.5);
+  text-decoration: none;
+}
+.splash-credits a:hover {
+  color: #fff;
+}
+.splash-credits b {
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 600;
+}
+@keyframes splash-progress {
+  0% {
+    width: 0;
+  }
+  60% {
+    width: 72%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+@keyframes splash-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-center,
+  .splash-credits {
+    animation: none;
+  }
+}
+/* the guard must fit the 40 px right bar, halo and dot included */
+.right-bar .buddy {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 0;
+  padding: 0 !important;
+  margin: 0 auto 10px !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+.right-bar .buddy img {
+  width: 24px;
+  height: 24px;
+}
+.right-bar .buddy-dot {
+  width: 8px;
+  height: 8px;
+  right: -2px;
+  bottom: -2px;
+}
+.right-bar {
+  overflow: visible;
+  align-items: center;
+}
+/* the pause overlay leaves the right bar (Bekçi, panels) usable */
+.hold-overlay {
+  right: 40px !important;
+}

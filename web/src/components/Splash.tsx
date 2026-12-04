@@ -1,0 +1,34 @@
+import { useEffect, useState } from 'react';
+import logo from '../assets/self-drive-logo.png';
+import { CREDITS } from '../credits.ts';
+
+/** Start-up screen: logo, a short progress bar, a small credits line; fades out after ~1.6 s. */
+export function Splash() {
+  const [phase, setPhase] = useState<'show' | 'fade' | 'gone'>('show');
+  useEffect(() => {
+    const a = setTimeout(() => setPhase('fade'), 1600);
+    const b = setTimeout(() => setPhase('gone'), 2100);
+    return () => (clearTimeout(a), clearTimeout(b));
+  }, []);
+  if (phase === 'gone') return null;
+  return (
+    <div className={`splash ${phase === 'fade' ? 'out' : ''}`} onClick={() => setPhase('fade')} role="status" aria-label="SelfDrive yükleniyor">
+      <div className="splash-center">
+        <img src={logo} alt="SelfDrive" className="splash-logo" draggable={false} />
+        <div className="splash-bar">
+          <div />
+        </div>
+      </div>
+      <div className="splash-credits">
+        {CREDITS.repo && (
+          <a href={CREDITS.repo} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+            {CREDITS.repo.replace(/^https?:\/\//, '')}
+          </a>
+        )}
+        <span>
+          crafted by <b>{CREDITS.author}</b>
+        </span>
+      </div>
+    </div>
+  );
+}

@@ -18,7 +18,7 @@ import { ProjectToolbar } from './ProjectToolbar.tsx';
 import { ChevronDown, FileBarChart, FileText, GitCommitHorizontal, History, Library, Maximize2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { DocsPanel } from './DocsPanel.tsx';
-import { WatchdogBuddy, WatchdogPanel } from './Watchdog.tsx';
+import { WatchdogBuddy, WatchdogModal } from './Watchdog.tsx';
 import { PointsPanel } from './PointsPanel.tsx';
 import { VerificationPanel } from './VerificationPanel.tsx';
 import { AuditorPanel } from './AuditorPanel.tsx';
@@ -39,6 +39,7 @@ export function ProjectView({ project }: { project: Project }) {
   const bottom = usePanelRef();
   /** Set when the user comes back after a while: the moment they left, for "sen yokken" and the history tab. */
   const away = useAway();
+  const [guardOpen, setGuardOpen] = useState(false);
   /** "Göz at": the pause overlay is shrunk into the address bar. */
   const [holdPeek, setHoldPeek] = useState(false);
   useEffect(() => {
@@ -62,7 +63,10 @@ export function ProjectView({ project }: { project: Project }) {
   const vLayout = useDefaultLayout({ id: 'selfdrive-vertical', storage: localStorage });
   const hLayout = useDefaultLayout({ id: 'selfdrive-agents', storage: localStorage });
   const rLayout = useDefaultLayout({ id: 'selfdrive-right', storage: localStorage });
-  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points' | null>(() => (localStorage.getItem('selfdrive.right') as any) || null);
+  const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points' | null>(() => {
+    const v = localStorage.getItem('selfdrive.right');
+    return v && v !== 'watchdog' ? (v as any) : null; // the watchdog moved to a modal
+  });
   const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points') => {
     const next = right === v ? null : v;
     setRight(next);
@@ -136,6 +140,7 @@ export function ProjectView({ project }: { project: Project }) {
           </button>
         </div>
       )}
+      {guardOpen && <WatchdogModal onClose={() => setGuardOpen(false)} />}
       {reportSrc && <ReportView projectId={project.id} src={reportSrc} tasks={st.tasks} onClose={() => setReportSrc(null)} />}
       <div className="project-body">
         {project.hold && !holdPeek && <HoldOverlay project={project} agents={st.agents} onPeek={() => setHoldPeek(true)} />}
@@ -225,7 +230,6 @@ export function ProjectView({ project }: { project: Project }) {
                 )}
                 {right === 'skills' && <SkillsPanel project={project} />}
                 {right === 'docs' && <DocsPanel project={project} />}
-                {right === 'watchdog' && <WatchdogPanel />}
                 {right === 'points' && <PointsPanel project={project} />}
                 {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} flash={turnFlash.auditor} />}
               </Panel>
@@ -279,7 +283,7 @@ export function ProjectView({ project }: { project: Project }) {
             </button>
           </Tip>
           <span className="rb-spacer" />
-          <WatchdogBuddy active={right === 'watchdog'} onClick={() => toggleRight('watchdog')} />
+          <WatchdogBuddy active={guardOpen} onClick={() => setGuardOpen(true)} />
         </nav>
       </div>
       {shown && <AttentionDialog projectId={project.id} projectName={project.name} attention={shown} onLater={() => setLater([...later, shown.id])} />}
