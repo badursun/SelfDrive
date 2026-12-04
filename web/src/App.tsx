@@ -7,6 +7,7 @@ import { ProjectView } from './components/ProjectView.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
 import { SystemMonitor } from './components/SystemMonitor.tsx';
 import { UsageBars } from './components/UsageBars.tsx';
+import { useNarrow } from './narrow.ts';
 
 /** Height of a folded sidebar section: just its header. */
 const HEAD = 28;
@@ -114,7 +115,17 @@ export function App() {
 
   const current = projects.find((p) => p.id === active) ?? null;
 
+  const narrow = useNarrow();
+  const [drawer, setDrawer] = useState(false);
   const pickActivity = (id: SideView) => {
+    if (narrow) {
+      if (side === id && drawer) setDrawer(false);
+      else {
+        setSide(id);
+        setDrawer(true);
+      }
+      return;
+    }
     const panel = sidePanel.current;
     if (id === side && panel && !panel.isCollapsed()) panel.collapse();
     else {
@@ -123,45 +134,7 @@ export function App() {
     }
   };
 
-  return (
-    <div className="shell">
-      <div className="workbench">
-        <nav className="activity-bar">
-          <img className="brand-logo" src={logo} alt="SelfDrive" title="SelfDrive" draggable={false} />
-          {ACTIVITIES.map((a) => (
-            <button key={a.id} className={side === a.id ? 'active' : ''} title={a.label} onClick={() => pickActivity(a.id)}>
-              <a.icon />
-            </button>
-          ))}
-          <div className="spacer" />
-          <button className="help-btn" title="Kullanım kılavuzu" onClick={() => setHelp(true)}>
-            <HelpIcon />
-          </button>
-        </nav>
-        <Group orientation="horizontal" className="workbench-split" defaultLayout={layout.defaultLayout} onLayoutChanged={layout.onLayoutChanged}>
-          <Panel id="sidebar" panelRef={sidePanel} defaultSize={260} minSize={190} maxSize="45%" collapsible collapsedSize={0}>
-            <aside className="sidebar">
-              {side === 'projects' && (
-                <Group orientation="vertical" className="fill" groupRef={sideGroup} defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
-                  <Panel id="projects" panelRef={secRefs.projects} elementRef={secEls.projects} minSize={80} collapsible collapsedSize={HEAD} onResize={secResize('projects')}>
-                    <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} collapsed={folded.projects} onToggle={() => toggleSec('projects')} />
-                  </Panel>
-                  <Separator className="sep horizontal" />
-                  <Panel id="usage" panelRef={secRefs.usage} elementRef={secEls.usage} defaultSize={110} minSize={60} collapsible collapsedSize={HEAD} onResize={secResize('usage')}>
-                    <UsageBars collapsed={folded.usage} onToggle={() => toggleSec('usage')} />
-                  </Panel>
-                  <Separator className="sep horizontal" />
-                  <Panel id="system" panelRef={secRefs.system} elementRef={secEls.system} defaultSize={300} minSize={120} collapsible collapsedSize={HEAD} onResize={secResize('system')}>
-                    <SystemMonitor collapsed={folded.system} onToggle={() => toggleSec('system')} />
-                  </Panel>
-                </Group>
-              )}
-              {side === 'agents' && <AgentsView project={current} />}
-              {side === 'settings' && <SettingsView />}
-            </aside>
-          </Panel>
-          <Separator className="sep vertical" />
-          <Panel id="main" minSize="40%">
+  const editorMain = (
             <main className="editor">
               <div className="editor-tabs">
                 {projects.map((p) => {
@@ -197,8 +170,79 @@ export function App() {
                 </div>
               )}
             </main>
+  );
+  // Phone: no resizable split; the sidebar is a drawer over the page.
+  const sideContent =
+    side === 'projects' ? (
+      <div className="m-side-stack">
+        <ProjectsView
+          active={active}
+          onSelect={(id) => (setActive(id), setDrawer(false))}
+          onNew={() => (setCreating(true), setDrawer(false))}
+        />
+        <UsageBars />
+        <SystemMonitor />
+      </div>
+    ) : side === 'agents' ? (
+      <AgentsView project={current} />
+    ) : (
+      <SettingsView />
+    );
+
+  return (
+    <div className="shell">
+      <div className="workbench">
+        <nav className="activity-bar">
+          <img className="brand-logo" src={logo} alt="SelfDrive" title="SelfDrive" draggable={false} />
+          {ACTIVITIES.map((a) => (
+            <button key={a.id} className={side === a.id ? 'active' : ''} title={a.label} onClick={() => pickActivity(a.id)}>
+              <a.icon />
+            </button>
+          ))}
+          <div className="spacer" />
+          <button className="help-btn" title="Kullanım kılavuzu" onClick={() => setHelp(true)}>
+            <HelpIcon />
+          </button>
+        </nav>
+        {narrow ? (
+          <div className="m-main">
+            {editorMain}
+            {drawer && (
+              <>
+                <div className="m-drawer-bg" onClick={() => setDrawer(false)} />
+                <aside className="sidebar m-drawer">{sideContent}</aside>
+              </>
+            )}
+          </div>
+        ) : (
+        <Group orientation="horizontal" className="workbench-split" defaultLayout={layout.defaultLayout} onLayoutChanged={layout.onLayoutChanged}>
+          <Panel id="sidebar" panelRef={sidePanel} defaultSize={260} minSize={190} maxSize="45%" collapsible collapsedSize={0}>
+            <aside className="sidebar">
+              {side === 'projects' && (
+                <Group orientation="vertical" className="fill" groupRef={sideGroup} defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
+                  <Panel id="projects" panelRef={secRefs.projects} elementRef={secEls.projects} minSize={80} collapsible collapsedSize={HEAD} onResize={secResize('projects')}>
+                    <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} collapsed={folded.projects} onToggle={() => toggleSec('projects')} />
+                  </Panel>
+                  <Separator className="sep horizontal" />
+                  <Panel id="usage" panelRef={secRefs.usage} elementRef={secEls.usage} defaultSize={110} minSize={60} collapsible collapsedSize={HEAD} onResize={secResize('usage')}>
+                    <UsageBars collapsed={folded.usage} onToggle={() => toggleSec('usage')} />
+                  </Panel>
+                  <Separator className="sep horizontal" />
+                  <Panel id="system" panelRef={secRefs.system} elementRef={secEls.system} defaultSize={300} minSize={120} collapsible collapsedSize={HEAD} onResize={secResize('system')}>
+                    <SystemMonitor collapsed={folded.system} onToggle={() => toggleSec('system')} />
+                  </Panel>
+                </Group>
+              )}
+              {side === 'agents' && <AgentsView project={current} />}
+              {side === 'settings' && <SettingsView />}
+            </aside>
+          </Panel>
+          <Separator className="sep vertical" />
+          <Panel id="main" minSize="40%">
+            {editorMain}
           </Panel>
         </Group>
+        )}
       </div>
       <StatusBar online={online} project={current} />
       <ScreenFlash />

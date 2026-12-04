@@ -23,13 +23,14 @@ import { PointsPanel } from './PointsPanel.tsx';
 import { VerificationPanel } from './VerificationPanel.tsx';
 import { AuditorPanel } from './AuditorPanel.tsx';
 import { Tip } from './ui.tsx';
-import { STATE_LABEL } from './bits.tsx';
+import { STATE_LABEL, StateDot } from './bits.tsx';
 import { KanbanHistory } from './KanbanHistory.tsx';
 import { ReportView } from './ReportView.tsx';
 import { clearReportNotice } from '../store.ts';
 import { HoldOverlay } from './HoldOverlay.tsx';
 import { PlanningWizard } from './PlanningWizard.tsx';
 import { useAway } from '../away.ts';
+import { useNarrow } from '../narrow.ts';
 import { useTurnFlash } from '../flash.tsx';
 
 type BottomTab = 'kanban' | 'history' | 'messages' | 'subagents' | 'processes' | 'timeline' | 'triggers';
@@ -76,11 +77,18 @@ export function ProjectView({ project }: { project: Project }) {
   const vLayout = useDefaultLayout({ id: 'selfdrive-vertical', storage: localStorage });
   const hLayout = useDefaultLayout({ id: 'selfdrive-agents', storage: localStorage });
   const rLayout = useDefaultLayout({ id: 'selfdrive-right', storage: localStorage });
+  const narrow = useNarrow();
+  const [mtab, setMtab] = useState<'manager' | 'developer' | 'auditor' | 'board'>('manager');
   const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points' | null>(() => {
     const v = localStorage.getItem('selfdrive.right');
     return v && v !== 'watchdog' ? (v as any) : null; // the watchdog moved to a modal
   });
   const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points') => {
+    // On a phone the auditor is a tab of its own, not a side sheet.
+    if (narrow && v === 'auditor' && project.settings.auditor) {
+      setMtab('auditor');
+      return;
+    }
     const next = right === v ? null : v;
     setRight(next);
     if (next) localStorage.setItem('selfdrive.right', next);
@@ -111,6 +119,85 @@ export function ProjectView({ project }: { project: Project }) {
       bottom.current?.expand();
     }
   };
+
+  const managerPane = (
+    <section className={`pane role-manager is-${st.agents.manager.state} ${turnFlash.manager ? `flash-${turnFlash.manager}` : ''}`}>
+                      <AgentBar project={project} role="manager" status={st.agents.manager} />
+                      <Approvals projectId={project.id} status={st.agents.manager} />
+                      <ManagerChat project={project} items={st.chat.manager ?? []} status={st.agents.manager} />
+                    </section>
+  );
+  const developerPane = (
+    <section className={`pane role-developer is-${st.agents.developer.state} ${turnFlash.developer ? `flash-${turnFlash.developer}` : ''}`}>
+                      <AgentBar project={project} role="developer" status={st.agents.developer} />
+                      <Approvals projectId={project.id} status={st.agents.developer} />
+                      <DevTerminal project={project} status={st.agents.developer} chat={st.chat.developer ?? []} />
+                    </section>
+  );
+  const bottomPane = (
+    <section className="pane bottom">
+                  <div className="panel-tabs">
+                    <button className={tab === 'kanban' ? 'active' : ''} onClick={() => openTab('kanban')}>
+                      KANBAN <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
+                    </button>
+                    <button className={tab === 'history' ? 'active' : ''} onClick={() => openTab('history')} title="Kanban geçmişi: hangi görev ne zaman nereye gitti">
+                      GEÇMİŞ
+                    </button>
+                    <button className={tab === 'messages' ? 'active' : ''} onClick={() => openTab('messages')}>
+                      İLETİŞİM {pendingMsgs > 0 && <span className="count warn">{pendingMsgs}</span>}
+                    </button>
+                    <button className={tab === 'subagents' ? 'active' : ''} onClick={() => openTab('subagents')}>
+                      SUBAGENTLAR {runningSubs > 0 ? <span className="count live">{runningSubs}</span> : <span className="count">{st.subagents.length}</span>}
+                    </button>
+                    <button className={tab === 'processes' ? 'active' : ''} onClick={() => openTab('processes')}>
+                      SÜREÇLER{' '}
+                      {(() => {
+                        const n = (st.processes ?? []).reduce((acc, a) => acc + a.processes.filter((p) => p.kind !== 'system').length, 0);
+                        const live = st.agents.manager.tool || st.agents.developer.tool;
+                        return <span className={`count ${live ? 'live' : ''}`}>{n}</span>;
+                      })()}
+                    </button>
+                    <button className={tab === 'timeline' ? 'active' : ''} onClick={() => openTab('timeline')}>
+                      AKIŞ
+                    </button>
+                    <button className={tab === 'triggers' ? 'active' : ''} onClick={() => openTab('triggers')}>
+                      TETİKLEYİCİLER <span className="count">{st.triggers.length}</span>
+                    </button>
+                    <span className="spacer" />
+                    <button className="ghost" title="Kanban'ı tam ekran aç" onClick={() => setKanbanFull(true)}>
+                      <Maximize2 />
+                    </button>
+                    <button
+                      className="ghost"
+                      title="Paneli daralt / genişlet"
+                      onClick={() => (bottom.current?.isCollapsed() ? bottom.current.expand() : bottom.current?.collapse())}
+                    >
+                      <ChevronDown />
+                    </button>
+                  </div>
+                  <div className="panel-body">
+                    {tab === 'kanban' && <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} active={st.runtime?.currentTask ?? null} working={st.agents.developer.state === 'working'} settings={project.settings} />}
+                    {tab === 'history' && <KanbanHistory projectId={project.id} tasks={st.tasks} evidence={st.evidence ?? []} awayFrom={away.since} />}
+                    {tab === 'messages' && <Messages messages={st.messages} />}
+                    {tab === 'subagents' && <Subagents projectId={project.id} subagents={st.subagents} />}
+                    {tab === 'processes' && <Processes projectId={project.id} data={st.processes ?? []} agents={st.agents} />}
+                    {tab === 'timeline' && <Timeline events={st.events} />}
+                    {tab === 'triggers' && <Triggers projectId={project.id} triggers={st.triggers} />}
+                  </div>
+                </section>
+  );
+  const showRight = !!right && (right !== 'verify' || project.settings.auditor);
+  const rightContent = (
+    <>
+      {right === 'verify' && project.settings.auditor && (
+                  <VerificationPanel project={project} tasks={st.tasks} evidence={st.evidence ?? []} verifying={st.verifying ?? []} />
+                )}
+                {right === 'skills' && <SkillsPanel project={project} />}
+                {right === 'docs' && <DocsPanel project={project} />}
+                {right === 'points' && <PointsPanel project={project} />}
+                {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} flash={turnFlash.auditor} />}
+    </>
+  );
 
   return (
     <div className="project">
@@ -174,98 +261,72 @@ export function ProjectView({ project }: { project: Project }) {
       {reportSrc && <ReportView projectId={project.id} src={reportSrc} tasks={st.tasks} onClose={() => setReportSrc(null)} />}
       <div className="project-body">
         {project.hold && !holdPeek && <HoldOverlay project={project} agents={st.agents} onPeek={() => setHoldPeek(true)} />}
+        {narrow ? (
+        <div className="m-work">
+          <div className="m-tabs" role="tablist">
+            <button className={`role-manager ${mtab === 'manager' ? 'on' : ''}`} onClick={() => setMtab('manager')}>
+              <StateDot state={st.agents.manager.state} /> Yönetici
+            </button>
+            <button className={`role-developer ${mtab === 'developer' ? 'on' : ''}`} onClick={() => setMtab('developer')}>
+              <StateDot state={st.agents.developer.state} /> Yazılımcı
+            </button>
+            {project.settings.auditor && (
+              <button className={`role-auditor ${mtab === 'auditor' ? 'on' : ''}`} onClick={() => setMtab('auditor')}>
+                <StateDot state={st.agents.auditor.state} /> Denetçi
+              </button>
+            )}
+            <button className={mtab === 'board' ? 'on' : ''} onClick={() => setMtab('board')}>
+              Kanban <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
+            </button>
+          </div>
+          <div className="m-body">
+            {mtab === 'manager' && managerPane}
+            {mtab === 'developer' && developerPane}
+            {mtab === 'auditor' && project.settings.auditor && (
+              <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} flash={turnFlash.auditor} />
+            )}
+            {mtab === 'board' && bottomPane}
+          </div>
+          {showRight && !(right === 'auditor' && project.settings.auditor) && (
+            <div className="m-sheet">
+              <button className="m-sheet-back" onClick={() => toggleRight(right!)}>
+                ‹ Geri
+              </button>
+              {rightContent}
+            </div>
+          )}
+        </div>
+        ) : (
         <Group orientation="horizontal" className="fill" defaultLayout={rLayout.defaultLayout} onLayoutChanged={rLayout.onLayoutChanged}>
           <Panel id="work" minSize="40%">
             <Group orientation="vertical" className="fill" defaultLayout={vLayout.defaultLayout} onLayoutChanged={vLayout.onLayoutChanged}>
               <Panel id="agents" minSize="20%">
                 <Group orientation="horizontal" className="fill" defaultLayout={hLayout.defaultLayout} onLayoutChanged={hLayout.onLayoutChanged}>
                   <Panel id="manager" defaultSize="38" minSize={300}>
-                    <section className={`pane role-manager is-${st.agents.manager.state} ${turnFlash.manager ? `flash-${turnFlash.manager}` : ''}`}>
-                      <AgentBar project={project} role="manager" status={st.agents.manager} />
-                      <Approvals projectId={project.id} status={st.agents.manager} />
-                      <ManagerChat project={project} items={st.chat.manager ?? []} status={st.agents.manager} />
-                    </section>
+                    {managerPane}
                   </Panel>
                   <Separator className="sep vertical" />
                   <Panel id="developer" minSize={320}>
-                    <section className={`pane role-developer is-${st.agents.developer.state} ${turnFlash.developer ? `flash-${turnFlash.developer}` : ''}`}>
-                      <AgentBar project={project} role="developer" status={st.agents.developer} />
-                      <Approvals projectId={project.id} status={st.agents.developer} />
-                      <DevTerminal project={project} status={st.agents.developer} chat={st.chat.developer ?? []} />
-                    </section>
+                    {developerPane}
                   </Panel>
                 </Group>
               </Panel>
               <Separator className="sep horizontal" />
               <Panel id="bottom" panelRef={bottom} defaultSize="34" minSize={120} collapsible collapsedSize={30}>
-                <section className="pane bottom">
-                  <div className="panel-tabs">
-                    <button className={tab === 'kanban' ? 'active' : ''} onClick={() => openTab('kanban')}>
-                      KANBAN <span className="count">{st.tasks.filter((t) => t.status !== 'done').length}</span>
-                    </button>
-                    <button className={tab === 'history' ? 'active' : ''} onClick={() => openTab('history')} title="Kanban geçmişi: hangi görev ne zaman nereye gitti">
-                      GEÇMİŞ
-                    </button>
-                    <button className={tab === 'messages' ? 'active' : ''} onClick={() => openTab('messages')}>
-                      İLETİŞİM {pendingMsgs > 0 && <span className="count warn">{pendingMsgs}</span>}
-                    </button>
-                    <button className={tab === 'subagents' ? 'active' : ''} onClick={() => openTab('subagents')}>
-                      SUBAGENTLAR {runningSubs > 0 ? <span className="count live">{runningSubs}</span> : <span className="count">{st.subagents.length}</span>}
-                    </button>
-                    <button className={tab === 'processes' ? 'active' : ''} onClick={() => openTab('processes')}>
-                      SÜREÇLER{' '}
-                      {(() => {
-                        const n = (st.processes ?? []).reduce((acc, a) => acc + a.processes.filter((p) => p.kind !== 'system').length, 0);
-                        const live = st.agents.manager.tool || st.agents.developer.tool;
-                        return <span className={`count ${live ? 'live' : ''}`}>{n}</span>;
-                      })()}
-                    </button>
-                    <button className={tab === 'timeline' ? 'active' : ''} onClick={() => openTab('timeline')}>
-                      AKIŞ
-                    </button>
-                    <button className={tab === 'triggers' ? 'active' : ''} onClick={() => openTab('triggers')}>
-                      TETİKLEYİCİLER <span className="count">{st.triggers.length}</span>
-                    </button>
-                    <span className="spacer" />
-                    <button className="ghost" title="Kanban'ı tam ekran aç" onClick={() => setKanbanFull(true)}>
-                      <Maximize2 />
-                    </button>
-                    <button
-                      className="ghost"
-                      title="Paneli daralt / genişlet"
-                      onClick={() => (bottom.current?.isCollapsed() ? bottom.current.expand() : bottom.current?.collapse())}
-                    >
-                      <ChevronDown />
-                    </button>
-                  </div>
-                  <div className="panel-body">
-                    {tab === 'kanban' && <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} active={st.runtime?.currentTask ?? null} working={st.agents.developer.state === 'working'} settings={project.settings} />}
-                    {tab === 'history' && <KanbanHistory projectId={project.id} tasks={st.tasks} evidence={st.evidence ?? []} awayFrom={away.since} />}
-                    {tab === 'messages' && <Messages messages={st.messages} />}
-                    {tab === 'subagents' && <Subagents projectId={project.id} subagents={st.subagents} />}
-                    {tab === 'processes' && <Processes projectId={project.id} data={st.processes ?? []} agents={st.agents} />}
-                    {tab === 'timeline' && <Timeline events={st.events} />}
-                    {tab === 'triggers' && <Triggers projectId={project.id} triggers={st.triggers} />}
-                  </div>
-                </section>
+                {bottomPane}
               </Panel>
             </Group>
           </Panel>
-          {right && (right !== 'verify' || project.settings.auditor) && (
+          {showRight && (
             <>
               <Separator className="sep vertical" />
               <Panel id="right" defaultSize={380} minSize={280} maxSize="55%">
-                {right === 'verify' && project.settings.auditor && (
-                  <VerificationPanel project={project} tasks={st.tasks} evidence={st.evidence ?? []} verifying={st.verifying ?? []} />
-                )}
-                {right === 'skills' && <SkillsPanel project={project} />}
-                {right === 'docs' && <DocsPanel project={project} />}
-                {right === 'points' && <PointsPanel project={project} />}
-                {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} flash={turnFlash.auditor} />}
+                {rightContent}
               </Panel>
             </>
           )}
         </Group>
+        )}
         <nav className="right-bar">
           {/* Group 1: independent verification — the auditor, and (when it is on) its audit history right below */}
           <Tip

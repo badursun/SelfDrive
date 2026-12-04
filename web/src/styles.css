@@ -6149,3 +6149,251 @@ html[data-theme='light'] .wd-hero-img {
   border-radius: 8px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
 }
+
+/* ---------- phone / narrow window (≤ 860 px): tabs in the middle, bars on both sides ---------- */
+.m-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+.m-main > .editor {
+  flex: 1;
+  min-width: 0;
+}
+.m-drawer-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.5);
+}
+.m-drawer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 60;
+  width: min(330px, 86vw);
+  overflow-y: auto;
+  box-shadow: 8px 0 30px rgba(0, 0, 0, 0.5);
+  border-right: 1px solid var(--line);
+}
+.m-side-stack {
+  display: flex;
+  flex-direction: column;
+}
+.m-side-stack .side-view,
+.m-side-stack .usage-bars,
+.m-side-stack .sysmon {
+  height: auto;
+}
+.m-side-stack .sysmon-body {
+  overflow: visible;
+}
+.m-work {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.m-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 4px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.m-tabs::-webkit-scrollbar {
+  display: none;
+}
+.m-tabs button {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px !important;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 6px 6px 0 0 !important;
+  background: none !important;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.m-tabs button.on {
+  color: var(--bright);
+  background: rgba(var(--ov), 0.05) !important;
+  border-bottom-color: var(--accent2) !important;
+}
+.m-tabs button.role-manager.on {
+  border-bottom-color: var(--role-manager) !important;
+}
+.m-tabs button.role-developer.on {
+  border-bottom-color: var(--role-developer) !important;
+}
+.m-tabs button.role-auditor.on {
+  border-bottom-color: var(--role-auditor) !important;
+}
+.m-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.m-body > * {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.m-body > .pane.bottom .panel-body {
+  flex: 1;
+}
+.m-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--side);
+  display: flex;
+  flex-direction: column;
+}
+.m-sheet > :not(.m-sheet-close) {
+  flex: 1;
+  min-height: 0;
+}
+.m-sheet-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 2;
+}
+@media (max-width: 860px) {
+  .pbar-path,
+  .pbar-hold-text {
+    display: none;
+  }
+  .pbar {
+    gap: 4px !important;
+    padding: 4px 6px !important;
+  }
+  .pbar-addr-wrap,
+  .pbar-address {
+    min-width: 70px !important;
+  }
+  .pbar-group {
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .editor-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .statusbar .sb-model,
+  .statusbar .sb-agent > span:not(.dot) {
+    display: none;
+  }
+  .statusbar {
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .modal,
+  .modal.wide {
+    width: 96vw !important;
+    padding: 12px !important;
+  }
+  .brand-logo {
+    width: 32px;
+  }
+  .activity-bar {
+    width: 44px;
+  }
+  .activity-bar button {
+    width: 44px;
+  }
+}
+@media (max-width: 860px) {
+  /* toolbar on two rows: run / pause / project on top, the toggles below */
+  .pbar {
+    flex-wrap: wrap;
+    row-gap: 4px !important;
+  }
+  .pbar-addr-wrap {
+    flex: 1 1 calc(100% - 80px) !important;
+  }
+  .pbar-group {
+    order: 5;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .pbar > .spacer {
+    display: none;
+  }
+  /* agent header: left-aligned, no activity line (the tab dot shows the state), actions scroll if needed */
+  .m-body .agent-bar {
+    justify-content: flex-start !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .m-body .agent-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .m-body .agent-bar .ab-activity {
+    display: none;
+  }
+  .m-body .agent-bar .ab-pill,
+  .m-body .agent-bar .actions,
+  .m-body .agent-bar .ab-dot {
+    flex-shrink: 0;
+  }
+  .m-tabs button {
+    padding: 8px 8px !important;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+}
+@media (max-width: 860px) {
+  .phase-strip {
+    flex-wrap: wrap !important;
+  }
+  .phase-track {
+    flex: 1 1 100%;
+    margin: 0 8px !important;
+  }
+  .pt-node svg {
+    width: 13px;
+    height: 13px;
+  }
+  .pt-rail,
+  .pt-fill {
+    top: 5px;
+    height: 3px;
+  }
+  .pt-node {
+    top: 0;
+  }
+  .phase-track {
+    height: 26px;
+  }
+}
+
+.m-sheet-back {
+  flex: 0 0 auto !important;
+  text-align: left;
+  padding: 8px 12px !important;
+  border: none !important;
+  border-bottom: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  background: var(--sunken) !important;
+  color: var(--accent2) !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+.m-sheet > :not(.m-sheet-back) {
+  flex: 1;
+  min-height: 0;
+}
