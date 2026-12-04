@@ -1,5 +1,5 @@
-/** Shown on the start-up screen. Set `repo` to the project's repository URL. */
+/** Shown on the start-up screen. */
 export const CREDITS = {
   author: 'Anthony Burak Dursun',
-  repo: 'https://github.com/badursun',
+  repo: 'https://github.com/badursun/SelfDrive',
 };

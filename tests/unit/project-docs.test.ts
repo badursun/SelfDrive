@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createDoc, linkDoc, listDocs, removeDoc } from '../../server/projectDocs.ts';
+
+const repo = (files: Record<string, string>) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-docs-'));
+  for (const [f, c] of Object.entries(files)) writeFileSync(join(dir, f), c);
+  return dir;
+};
+const read = (dir: string, f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : null);
+
+test('only CLAUDE.md: the block goes there, the user text is kept, nothing else is created', () => {
+  const dir = repo({ 'CLAUDE.md': '# My rules\nKeep it simple.\n' });
+  createDoc(dir, 'Skill Matrix', '# Skill matrix\n', { mandatory: true });
+  const claude = read(dir, 'CLAUDE.md')!;
+  assert.match(claude, /^# My rules\nKeep it simple\.\n/);
+  assert.match(claude, /docs\/agents\/skill-matrix\.md.*MUST read/);
+  assert.equal(read(dir, 'AGENTS.md'), null);
+});
+
+test('only AGENTS.md: a CLAUDE.md importing it is created', () => {
+  const dir = repo({ 'AGENTS.md': '# Agents\n' });
+  createDoc(dir, 'notes', '# Notes\n');
+  assert.equal(read(dir, 'CLAUDE.md'), '@AGENTS.md\n');
+  assert.match(read(dir, 'AGENTS.md')!, /selfdrive:docs:start/);
+});
+
+test('removing every document restores the file exactly; referenced repo files are left alone', () => {
+  const original = '# My rules\nKeep it simple.\n';
+  const dir = repo({ 'CLAUDE.md': original, 'arch.md': '# Architecture\n' });
+  createDoc(dir, 'a', '# A\n');
+  linkDoc(dir, 'arch.md');
+  for (const d of listDocs(dir)) removeDoc(dir, d.path);
+  assert.equal(read(dir, 'CLAUDE.md'), original);
+  assert.ok(existsSync(join(dir, 'arch.md')));
+});
+
+test('paths outside the project are refused', () => {
+  const dir = repo({ 'CLAUDE.md': '' });
+  for (const bad of ['../x.md', '/etc/passwd', 'docs/../../x']) assert.throws(() => linkDoc(dir, bad));
+});

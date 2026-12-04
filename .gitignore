@@ -3,3 +3,8 @@ web/dist/
 *.log
 .DS_Store
 menubar/build/
+.env
+.env.*
+.claude/settings.local.json
+*.pem
+*.key

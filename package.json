@@ -2,8 +2,11 @@
   "name": "selfdrive",
   "version": "0.1.0",
   "private": true,
+  "description": "Run Claude Code, Codex and other CLI agents as a manager/developer team on a kanban board, from the browser.",
   "type": "module",
-  "description": "Browser UI that drives a manager agent and a developer agent (CLI agents) per project",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"pnpm dev:server\" \"pnpm dev:web\"",
     "dev:server": "tsx watch --clear-screen=false server/index.ts",
@@ -11,7 +14,8 @@
     "build": "vite build --config web/vite.config.ts",
     "start": "NODE_ENV=production tsx server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "postinstall": "node scripts/fix-pty.mjs"
+    "postinstall": "node scripts/fix-pty.mjs",
+    "test": "SELFDRIVE_HOME=$(mktemp -d) SELFDRIVE_PORT=4391 node --import tsx --test tests/unit/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
