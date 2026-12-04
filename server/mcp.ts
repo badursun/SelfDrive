@@ -499,7 +499,9 @@ export const TOOLS: ToolDef[] = [
       if (a.match) {
         // tested on the main thread against every event: short, and no nested repetition like (a+)+ that can hang it
         if (a.match.length > 200) throw new Error('match: at most 200 characters');
-        if (/\([^)]*[+*}][^)]*\)\s*[+*{]/.test(a.match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
+        if (/\([^)]*[+*}?][^)]*\)\s*[+*{]/.test(a.match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
+        // Overlapping alternatives under a quantifier (e.g. (a|aa)+) backtrack just as badly.
+        if (/\([^)]*\|[^)]*\)[)]*\s*[+*{]/.test(a.match)) throw new Error('match: alternation under repetition such as (a|aa)+ is not allowed');
         try {
           new RegExp(a.match, 'i');
         } catch (e: any) {
