@@ -5119,3 +5119,90 @@ html[data-fs='15'] #root {
   font-size: 11.5px;
   letter-spacing: 0.6px;
 }
+
+/* ---------- no horizontal scrollbars in the work area ---------- */
+/* Panels never scroll sideways; what is too wide shrinks, wraps or scrolls inside its own row. */
+.project [data-panel] {
+  overflow: hidden !important;
+  min-width: 0;
+}
+.project .pane,
+.project .side-panel,
+.project .panel-body {
+  min-width: 0;
+}
+/* bottom tabs: one row that scrolls by itself (no scrollbar) instead of widening the panel */
+.panel-tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  min-width: 0;
+}
+.panel-tabs::-webkit-scrollbar {
+  display: none;
+}
+.panel-tabs > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+/* agent header: the activity text gives way, the buttons stay */
+.agent-bar {
+  overflow: hidden;
+  min-width: 0;
+}
+.agent-bar .ab-activity {
+  min-width: 0;
+}
+.agent-bar .actions,
+.agent-bar .ab-pill {
+  flex-shrink: 0;
+}
+/* side panels: long lines wrap or ellipsize */
+.side-panel .sp-head {
+  min-width: 0;
+  overflow: hidden;
+}
+.side-panel .sp-head > * {
+  min-width: 0;
+}
+.side-panel .sp-list {
+  overflow-x: hidden;
+}
+.wd-grid {
+  grid-template-columns: minmax(0, 1fr) 56px auto;
+}
+.wd-grid input {
+  width: 56px;
+}
+/* kanban: narrower minimum columns; it scrolls sideways inside itself only when really narrow */
+.kanban {
+  grid-template-columns: repeat(6, minmax(130px, 1fr));
+  min-width: 0;
+}
+.kanban-wrap {
+  min-width: 0;
+}
+.phase-strip {
+  min-width: 0;
+  overflow: hidden;
+}
+/* columns scroll down only; a long word or a row of chips wraps instead of widening the card */
+.col {
+  overflow-x: hidden !important;
+  min-width: 0;
+}
+.col .card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.col .card .card-meta,
+.col .card > div:last-child {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.sysmon-body {
+  overflow-x: hidden;
+}
+.sysmon-proc {
+  grid-template-columns: minmax(0, 1fr) 40px 56px;
+}

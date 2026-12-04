@@ -11,7 +11,8 @@ export function UpdateOverlay({ online }: { online: boolean }) {
   const [lost, setLost] = useState(false);
   useEffect(() => {
     if (u?.phase === 'restarting') setLost(true);
-    if (u?.phase === 'idle' && u.detail.startsWith('Güncelleme tamamlandı')) {
+    // Only right after the update: the server keeps the last state, and every new page load receives it.
+    if (u?.phase === 'idle' && u.detail.startsWith('Güncelleme tamamlandı') && u.since && Date.now() - u.since < 60_000) {
       setLost(false);
       setDone(u.detail);
       const t = setTimeout(() => setDone(null), 7000);
