@@ -407,7 +407,7 @@ export type ServerMessage =
   | { type: 'tasks'; projectId: string; tasks: Task[] }
   | { type: 'event'; projectId: string; event: TimelineEvent }
   | { type: 'triggers'; projectId: string; triggers: Trigger[] }
-  | { type: 'runtime'; projectId: string; autoWakes: number; nextHeartbeat: number | null; pendingForManager: number }
+  | { type: 'runtime'; projectId: string; autoWakes: number; nextHeartbeat: number | null; pendingForManager: number; currentTask: number | null }
   | { type: 'message'; projectId: string; message: AgentMessage }
   | { type: 'subagent'; projectId: string; subagent: Subagent }
   | { type: 'global'; settings: GlobalSettings; caffeinated: boolean }

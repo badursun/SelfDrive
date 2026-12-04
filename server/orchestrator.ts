@@ -1217,6 +1217,8 @@ export class ProjectRuntime {
       autoWakes: this.autoWakes,
       nextHeartbeat: this.nextHeartbeat,
       pendingForManager: db.messages.pending(this.project.id, 'manager').length,
+      /** The task last dispatched to the developer and not yet reported done/blocked (highlighted on the board). */
+      currentTask: this.currentTask,
     };
   }
 

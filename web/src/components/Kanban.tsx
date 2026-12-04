@@ -24,12 +24,20 @@ export function Kanban({
   tasks,
   evidence = [],
   verifying = [],
+  active = null,
+  working = false,
 }: {
   projectId: string;
   tasks: Task[];
   evidence?: Evidence[];
   verifying?: { taskId: number; step: string }[];
+  /** The task the developer is on (filled card); `working` while its turn runs. */
+  active?: number | null;
+  working?: boolean;
 }) {
+  // After a daemon restart the dispatch is not remembered: if the developer works and only one task is in progress, it is that one.
+  const inProgress = tasks.filter((t) => t.status === 'in_progress');
+  const activeId = active ?? (working && inProgress.length === 1 ? inProgress[0].id : null);
   // Latest verification state per task, for the card badges.
   const vstate = new Map<number, { verdict?: Verdict; current: boolean }>();
   for (const e of evidence) {
@@ -75,7 +83,7 @@ export function Kanban({
             {list.slice(0, limit[col.id] ?? PAGE).map((t) => (
               <div
                 key={t.id}
-                className={`card p-${t.priority}`}
+                className={`card p-${t.priority} ${t.id === activeId && t.status === 'in_progress' ? `active ${working ? 'working' : ''}` : ''}`}
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData('text/task', String(t.id))}
                 onClick={() => setEditing(t)}

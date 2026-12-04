@@ -30,7 +30,7 @@ export interface ProjectState {
   processes?: AgentProcesses[];
   evidence: Evidence[];
   verifying: { taskId: number; step: string }[];
-  runtime: { autoWakes: number; nextHeartbeat: number | null; pendingForManager: number };
+  runtime: { autoWakes: number; nextHeartbeat: number | null; pendingForManager: number; currentTask: number | null };
 }
 
 interface State {
@@ -104,7 +104,7 @@ function reduce(msg: ServerMessage) {
     case 'runtime':
       patchProject(msg.projectId, (p) => ({
         ...p,
-        runtime: { autoWakes: msg.autoWakes, nextHeartbeat: msg.nextHeartbeat, pendingForManager: msg.pendingForManager },
+        runtime: { autoWakes: msg.autoWakes, nextHeartbeat: msg.nextHeartbeat, pendingForManager: msg.pendingForManager, currentTask: msg.currentTask },
       }));
       break;
     case 'chat':

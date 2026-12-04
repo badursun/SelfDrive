@@ -175,7 +175,7 @@ export function ProjectView({ project }: { project: Project }) {
                     </button>
                   </div>
                   <div className="panel-body">
-                    {tab === 'kanban' && <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} />}
+                    {tab === 'kanban' && <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} active={st.runtime?.currentTask ?? null} working={st.agents.developer.state === 'working'} />}
                     {tab === 'history' && <KanbanHistory projectId={project.id} tasks={st.tasks} evidence={st.evidence ?? []} awayFrom={away.since} />}
                     {tab === 'messages' && <Messages messages={st.messages} />}
                     {tab === 'subagents' && <Subagents projectId={project.id} subagents={st.subagents} />}
@@ -259,7 +259,7 @@ export function ProjectView({ project }: { project: Project }) {
                 <X />
               </button>
             </div>
-            <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} />
+            <Kanban projectId={project.id} tasks={st.tasks} evidence={st.evidence} verifying={st.verifying} active={st.runtime?.currentTask ?? null} working={st.agents.developer.state === 'working'} />
           </div>
         </div>
       )}

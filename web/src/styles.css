@@ -4035,3 +4035,34 @@ textarea.mono {
   text-align: left;
   line-height: 1.35;
 }
+
+/* The task the developer is on: a filled card; a slow sheen while its turn runs. */
+.card.active {
+  background: linear-gradient(135deg, #b8860b, #8a6508);
+  border-color: #e0b02a;
+  border-left-color: #ffd54a;
+  color: #fffaf0;
+  box-shadow: 0 0 0 1px rgba(255, 213, 74, 0.35), 0 4px 14px rgba(204, 167, 0, 0.25);
+}
+.card.active .muted,
+.card.active .card-meta {
+  color: rgba(255, 250, 240, 0.8);
+}
+.card.active.working {
+  background-image: linear-gradient(110deg, #b8860b 0%, #b8860b 40%, #d9a520 50%, #b8860b 60%, #8a6508 100%);
+  background-size: 250% 100%;
+  animation: card-sheen 2.6s linear infinite;
+}
+@keyframes card-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.active.working {
+    animation: none;
+  }
+}
