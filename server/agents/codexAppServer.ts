@@ -153,7 +153,10 @@ export class CodexAppServerAgent extends AgentRuntime {
         const status = p.turn?.status;
         if (status === 'failed') {
           this.host.onChat(chatItem(this.host.role, 'error', p.turn?.error?.message ?? 'turn failed'));
-          this.failure = classifyCodex(p.turn?.error?.codexErrorInfo, p.turn?.error?.message ?? '');
+          // An earlier error notification may carry the real Codex code. A completion with generic text must not erase it.
+          const info = p.turn?.error?.codexErrorInfo;
+          if (info !== undefined || !this.failure || this.failure.kind === 'task')
+            this.failure = classifyCodex(info, p.turn?.error?.message ?? '');
         }
         this.setState('idle', null);
         if (this.failure) {

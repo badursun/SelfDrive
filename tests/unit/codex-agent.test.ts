@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+const home = mkdtempSync(join(tmpdir(), 'sd-codex-agent-'));
+process.env.SELFDRIVE_HOME = home;
+process.env.SELFDRIVE_PORT = '4391';
+
+const { CodexAppServerAgent } = await import('../../server/agents/codexAppServer.ts');
+
+function harness() {
+  const failures: any[] = [];
+  const turns: any[] = [];
+  const host = {
+    project: { id: 'p', path: '/tmp', name: 'Test' },
+    role: 'developer',
+    mcpUrl: 'http://127.0.0.1:1',
+    hookUrl: 'http://127.0.0.1:1',
+    systemPrompt: '',
+    session: null,
+    termSize: null,
+    autoApprove: false,
+    livePermission: 'auto',
+    pendingRestart: false,
+    onStatus() {},
+    onChat() {},
+    onChatDelta() {},
+    onPty() {},
+    onTurnStart() {},
+    onTurnEnd: (info: any) => turns.push(info),
+    onEvent() {},
+    onFailure: (f: any) => failures.push(f),
+    onSubagent() {},
+    onToolDone() {},
+    runningSubagents: () => 0,
+    saveSession() {},
+  };
+  const agent = new (CodexAppServerAgent as any)(host, { adapter: 'codex', model: null, effort: null, permission: 'auto' }, '/bin/true');
+  agent.threadId = 'thread-1';
+  return { agent, failures, turns };
+}
+
+test('a classified Codex error survives a generic failed completion', () => {
+  const control = harness();
+  control.agent.onNotification('turn/completed', {
+    turn: { status: 'failed', error: { codexErrorInfo: 'usageLimitExceeded', message: 'usage limit reached' } },
+  });
+  assert.equal(control.failures.at(-1)?.kind, 'limit', 'direct completion error should classify as limit');
+
+  const target = harness();
+  target.agent.onNotification('error', { error: { codexErrorInfo: 'usageLimitExceeded', message: 'usage limit reached' } });
+  target.agent.onNotification('turn/completed', { turn: { status: 'failed', error: { message: 'turn failed' } } });
+  assert.equal(target.failures.length, 1, 'the failure should be reported once');
+  assert.equal(target.failures[0]?.kind, 'limit', 'generic completion must not erase the classified error');
+});
