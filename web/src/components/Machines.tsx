@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, Download, KeyRound, Monitor, Plus, RefreshCw, Search, Trash2, Wrench } from 'lucide-react';
+import { Check, ChevronDown, Download, KeyRound, Loader2, Monitor, Plus, RefreshCw, Search, Trash2, Wrench } from 'lucide-react';
 import { ToolsModal } from './Tools.tsx';
 import { consumeOpenTools } from './Inbox.tsx';
 import { api, machine, onConnection, switchMachine } from '../api.ts';
@@ -19,6 +19,8 @@ interface PeerView {
   online: boolean;
   checked: number;
   error?: string;
+  build?: string | null;
+  installed?: boolean;
 }
 interface MeshState {
   node: { id: string; name: string; enabled: boolean; publicUrl: string | null; version: string };
@@ -301,10 +303,11 @@ export function MachinesModal({ onClose }: { onClose: () => void }) {
               <div className="mp-main">
                 <b>{p.name}</b> <span className="chip">{VIA_TR[p.via]}</span>
                 <div className="small muted">
-                  {p.online ? `çevrimiçi · sürüm ${p.version ?? '?'}` : p.error ?? 'ulaşılamıyor'}
+                  {p.online ? `çevrimiçi · sürüm ${p.version ?? '?'}${p.build ? ` (${p.build})` : ''}` : p.error ?? 'ulaşılamıyor'}
                   {p.url ? ` · ${p.url}` : ' · bu makineden ulaşılamıyor (yalnızca o buraya bağlanır)'}
                 </div>
               </div>
+              <PeerUpdate peer={p} onDone={() => void load()} />
               {p.canReach && (
                 <button disabled={machine === p.id} onClick={() => switchMachine(p.id)}>
                   {machine === p.id ? 'Ekranda' : 'Ekrana getir'}
@@ -447,6 +450,49 @@ export function MachinesModal({ onClose }: { onClose: () => void }) {
         <InstallCard enabled={n.enabled} reachable={!!myAddr} />
       </div>
     </Modal>
+  );
+}
+
+/** "Güncelle" for an installed paired machine that runs another build than this machine's release. */
+function PeerUpdate({ peer, onDone }: { peer: PeerView; onDone: () => void }) {
+  const [rel, setRel] = useState<{ version: string; commit: string } | null>(null);
+  const [step, setStep] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    void api<{ version: string; commit: string } | null>('GET', '/mesh/release').then(setRel).catch(() => {});
+  }, []);
+  if (!rel || !peer.online || !peer.canReach || !peer.installed || !peer.build || peer.build === rel.commit) return err ? <span className="small warn-text">{err}</span> : null;
+  const go = async () => {
+    setErr(null);
+    try {
+      setStep('başlatılıyor');
+      await api('POST', `/mesh/peers/${peer.id}/update`);
+      // follow its steps, then wait until it is back with the new build
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = await api<{ job: { state: string; step: string; error?: string } | null; build: { commit: string | null } }>('GET', `/mesh/peers/${peer.id}/update`).catch(() => null);
+        if (st?.build.commit === rel.commit) {
+          setStep(null);
+          onDone();
+          return;
+        }
+        if (st?.job?.state === 'error') throw new Error(st.job.error ?? 'olmadı');
+        setStep(st?.job ? st.job.step : 'yeniden başlıyor…');
+      }
+      throw new Error('makine geri gelmedi; selfdrive status ile bak');
+    } catch (e: any) {
+      setStep(null);
+      setErr(e.message);
+    }
+  };
+  return step ? (
+    <span className="small muted">
+      <Loader2 className="spin" /> {step}
+    </span>
+  ) : (
+    <button className="with-icon" onClick={() => void go()} title={`Çalışan: ${peer.build} → ${rel.commit} (bu makinedeki sürüm paketi)`}>
+      <Download /> Güncelle
+    </button>
   );
 }
 

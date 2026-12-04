@@ -33,6 +33,7 @@ import * as fsb from './fsBrowse.ts';
 import * as models from './models.ts';
 import * as shared from './shared.ts';
 import * as mail from './mail.ts';
+import { build, selfUpdate, updateJob } from './selfUpdate.ts';
 import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
@@ -1000,6 +1001,34 @@ api.post(
 );
 api.post('/mesh/check', wrap(async (req) => (ownerOnly(req), await mesh.checkPeers(), meshState())));
 api.delete('/mesh/peers/:peer', wrap(async (req) => (ownerOnly(req), await mesh.unpair(String(req.params.peer)))));
+// Update a paired machine: give it a fresh invite and ask it to update itself (server/selfUpdate.ts).
+api.post(
+  '/mesh/peers/:peer/update',
+  wrap(async (req) => {
+    ownerOnly(req);
+    const p = mesh.peer(String(req.params.peer));
+    if (!p?.url || !p.token) throw new Error('Bu makineye ulaşılamıyor');
+    const inv = mesh.createInvite();
+    return mesh.call(p.url, '/mesh/api/system/self-update', { token: p.token, body: { from: inv.from }, timeoutMs: 15_000 });
+  }),
+);
+api.get('/mesh/peers/:peer/update', wrap(async (req) => {
+  ownerOnly(req);
+  const p = mesh.peer(String(req.params.peer));
+  if (!p?.url || !p.token) throw new Error('Bu makineye ulaşılamıyor');
+  return mesh.call(p.url, '/mesh/api/system/self-update', { token: p.token, timeoutMs: 8000 });
+}));
+// This machine updating itself: asked by a paired machine (it sends the release URL) or by the local user.
+api.post(
+  '/system/self-update',
+  wrap((req) => {
+    const from = String((req.body ?? {}).from ?? '');
+    if (!/^https?:\/\//.test(from)) throw new Error('kaynak adres gerekli');
+    const busy = db.projects.list().flatMap((p) => runtime(p.id).busyRoles().map((r) => `${p.name}/${r}`));
+    return selfUpdate(from, () => busy, () => process.kill(process.pid, 'SIGTERM'));
+  }),
+);
+api.get('/system/self-update', wrap(() => ({ job: updateJob(), build: build() })));
 
 app.use('/api', api);
 // Other machines: hello, pairing, and the same API for a paired peer (server/mesh.ts).

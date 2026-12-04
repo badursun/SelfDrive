@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { WebSocket } from 'ws';
 import { DATA_DIR, PORT, ROOT } from './config.ts';
+import { build } from './selfUpdate.ts';
 
 /**
  * Several machines, one screen.
@@ -207,15 +208,19 @@ export interface Hello {
   id: string;
   name: string;
   version: string;
+  /** commit of the running code, and whether it is an installed bundle (can update itself) */
+  build?: string | null;
+  installed?: boolean;
   pairing: boolean;
 }
 export const hello = (): Hello => {
   const n = node();
-  return { selfdrive: true, proto: MESH_PROTO, id: n.id, name: n.name, version: VERSION, pairing: !!activeCode() };
+  const b = build();
+  return { selfdrive: true, proto: MESH_PROTO, id: n.id, name: n.name, version: VERSION, build: b.commit, installed: b.installed, pairing: !!activeCode() };
 };
 
 /** Online state of each peer, refreshed in the background (the switcher reads it). */
-const status = new Map<string, { online: boolean; checked: number; error?: string; version?: string; name?: string }>();
+const status = new Map<string, { online: boolean; checked: number; error?: string; version?: string; name?: string; build?: string | null; installed?: boolean }>();
 export const peerStatus = (id: string) => status.get(id) ?? { online: false, checked: 0 };
 export async function checkPeers() {
   await Promise.all(
@@ -224,7 +229,7 @@ export async function checkPeers() {
       try {
         const h = await call<Hello>(p.url, '/mesh/hello', { timeoutMs: 4000 });
         if (h.id !== p.id) throw new Error('Bu adreste başka bir SelfDrive var');
-        status.set(p.id, { online: true, checked: Date.now(), version: h.version, name: h.name });
+        status.set(p.id, { online: true, checked: Date.now(), version: h.version, name: h.name, build: h.build ?? null, installed: !!h.installed });
       } catch (e: any) {
         status.set(p.id, { online: false, checked: Date.now(), error: e.message });
       }
@@ -396,6 +401,8 @@ export function createInvite() {
   const { code: c } = newCode(INVITE_MS);
   invites.set(token, { expires: Date.now() + INVITE_MS, code: c, url: base });
   return {
+    /** release base URL (for a paired machine updating itself, server/selfUpdate.ts) */
+    from: `${base}/mesh/release/${token}`,
     command: `curl -fsSL ${base}/mesh/install/${token} | sh`,
     expires: Date.now() + INVITE_MS,
     version: rel.manifest.version,

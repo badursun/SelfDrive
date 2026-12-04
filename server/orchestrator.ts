@@ -445,7 +445,7 @@ export class ProjectRuntime {
     this.broadcastRuntime();
   }
 
-  private busyRoles(): Role[] {
+  busyRoles(): Role[] {
     return ROLES.filter((r) => {
       const st = this.agents[r]?.state;
       return st === 'working' || st === 'starting';
