@@ -25,6 +25,7 @@ import { STATE_LABEL } from './bits.tsx';
 import { KanbanHistory } from './KanbanHistory.tsx';
 import { HoldOverlay } from './HoldOverlay.tsx';
 import { useAway } from '../away.ts';
+import { useTurnFlash } from '../flash.tsx';
 
 type BottomTab = 'kanban' | 'history' | 'messages' | 'subagents' | 'processes' | 'timeline' | 'triggers';
 
@@ -34,6 +35,7 @@ export function ProjectView({ project }: { project: Project }) {
   const bottom = usePanelRef();
   /** Set when the user comes back after a while: the moment they left, for "sen yokken" and the history tab. */
   const away = useAway();
+  const turnFlash = useTurnFlash(project.id, { manager: st?.agents.manager.state, developer: st?.agents.developer.state, auditor: st?.agents.auditor.state });
   const [kanbanFull, setKanbanFull] = useState(false);
   /** Alerts the user put aside with "Sonra" (until reopened from the bell). */
   const [later, setLater] = useState<number[]>([]);
@@ -114,7 +116,7 @@ export function ProjectView({ project }: { project: Project }) {
               <Panel id="agents" minSize="20%">
                 <Group orientation="horizontal" className="fill" defaultLayout={hLayout.defaultLayout} onLayoutChanged={hLayout.onLayoutChanged}>
                   <Panel id="manager" defaultSize="38" minSize={300}>
-                    <section className={`pane is-${st.agents.manager.state}`}>
+                    <section className={`pane is-${st.agents.manager.state} ${turnFlash.manager ? `flash-${turnFlash.manager}` : ''}`}>
                       <AgentBar project={project} role="manager" status={st.agents.manager} />
                       <Approvals projectId={project.id} status={st.agents.manager} />
                       <ManagerChat project={project} items={st.chat.manager ?? []} status={st.agents.manager} />
@@ -122,7 +124,7 @@ export function ProjectView({ project }: { project: Project }) {
                   </Panel>
                   <Separator className="sep vertical" />
                   <Panel id="developer" minSize={320}>
-                    <section className={`pane is-${st.agents.developer.state}`}>
+                    <section className={`pane is-${st.agents.developer.state} ${turnFlash.developer ? `flash-${turnFlash.developer}` : ''}`}>
                       <AgentBar project={project} role="developer" status={st.agents.developer} />
                       <Approvals projectId={project.id} status={st.agents.developer} />
                       <DevTerminal project={project} status={st.agents.developer} chat={st.chat.developer ?? []} />
@@ -194,7 +196,7 @@ export function ProjectView({ project }: { project: Project }) {
                 )}
                 {right === 'skills' && <SkillsPanel project={project} />}
                 {right === 'docs' && <DocsPanel project={project} />}
-                {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} />}
+                {right === 'auditor' && <AuditorPanel project={project} status={st.agents.auditor} items={st.chat.auditor ?? []} flash={turnFlash.auditor} />}
               </Panel>
             </>
           )}

@@ -3860,3 +3860,111 @@ textarea.mono {
 .md > .md-h:first-child {
   margin-top: 0;
 }
+
+/* ---------- flash effects (alerts, turn changes) ---------- */
+.screen-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  border-radius: 0;
+}
+.screen-flash.alert {
+  animation: flash-alert 1.1s ease-out 2;
+}
+.screen-flash.turn {
+  animation: flash-turn 1.2s ease-out 1;
+}
+@keyframes flash-alert {
+  0% {
+    box-shadow: inset 0 0 0 0 rgba(233, 196, 106, 0);
+    background: rgba(233, 196, 106, 0);
+  }
+  18% {
+    box-shadow: inset 0 0 0 3px rgba(233, 196, 106, 0.95), inset 0 0 90px 10px rgba(233, 196, 106, 0.45);
+    background: rgba(233, 196, 106, 0.06);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0 rgba(233, 196, 106, 0);
+    background: rgba(233, 196, 106, 0);
+  }
+}
+@keyframes flash-turn {
+  0% {
+    box-shadow: inset 0 0 0 0 rgba(78, 201, 176, 0);
+  }
+  25% {
+    box-shadow: inset 0 0 60px 4px rgba(78, 201, 176, 0.22);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0 rgba(78, 201, 176, 0);
+  }
+}
+.pane.flash-start {
+  animation: pane-flash-start 1.3s ease-out;
+}
+.pane.flash-end {
+  animation: pane-flash-end 1.3s ease-out;
+}
+@keyframes pane-flash-start {
+  0% {
+    box-shadow: inset 0 0 0 1px rgba(77, 170, 252, 0);
+  }
+  20% {
+    box-shadow: inset 0 0 0 2px rgba(77, 170, 252, 0.95), inset 0 0 40px rgba(77, 170, 252, 0.28);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(77, 170, 252, 0.55);
+  }
+}
+@keyframes pane-flash-end {
+  0% {
+    box-shadow: inset 0 0 0 1px rgba(78, 201, 176, 0);
+  }
+  20% {
+    box-shadow: inset 0 0 0 2px rgba(78, 201, 176, 0.95), inset 0 0 40px rgba(78, 201, 176, 0.25);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(78, 201, 176, 0);
+  }
+}
+/* "Reduce motion" (macOS accessibility): a single soft glow instead of pulses. */
+@media (prefers-reduced-motion: reduce) {
+  .screen-flash.alert {
+    animation: flash-alert 1.6s ease-out 1;
+  }
+  .screen-flash.turn,
+  .pane.flash-start,
+  .pane.flash-end {
+    animation: none;
+  }
+}
+
+.effects .fx-grid {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.effects .fx-grid b {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 11px;
+}
+.effects .mini-btn {
+  padding: 1px 8px;
+  font-size: 11px;
+}
+.fx-volume {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin: 8px 0 4px;
+}
+.fx-volume input {
+  flex: 1;
+}

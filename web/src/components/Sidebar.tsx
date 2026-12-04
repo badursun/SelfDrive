@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AgentBrief, GlobalSettings, Project, Role } from '../../../server/types.ts';
 import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
+import { chime, useEffects } from '../flash.tsx';
 import { StateDot, STATE_LABEL } from './bits.tsx';
 import { Coffee, Pause, Play, Plus, Power } from 'lucide-react';
 
@@ -205,6 +206,38 @@ function PasswordForm() {
   );
 }
 
+function EffectsSetting() {
+  const [e, set] = useEffects();
+  return (
+    <div className="field effects">
+      <span>Görsel ve sesli uyarılar (bu tarayıcı için)</span>
+      <div className="fx-grid">
+        <span />
+        <b>Parlama</b>
+        <b>Ses</b>
+        <span />
+        <span>Ajan seni beklediğinde</span>
+        <input type="checkbox" checked={e.flashAlert} onChange={(x) => set({ flashAlert: x.target.checked })} />
+        <input type="checkbox" checked={e.soundAlert} onChange={(x) => set({ soundAlert: x.target.checked })} />
+        <button className="ghost mini-btn" onClick={() => chime('alert', e.volume)}>
+          Dene
+        </button>
+        <span>Ajan turu başlayınca / bitince</span>
+        <input type="checkbox" checked={e.flashTurn} onChange={(x) => set({ flashTurn: x.target.checked })} />
+        <input type="checkbox" checked={e.soundTurn} onChange={(x) => set({ soundTurn: x.target.checked })} title="Ses yalnızca tur bitince çalar" />
+        <button className="ghost mini-btn" onClick={() => chime('turn', e.volume)}>
+          Dene
+        </button>
+      </div>
+      <label className="fx-volume">
+        Ses seviyesi
+        <input type="range" min={0} max={1} step={0.05} value={e.volume} onChange={(x) => set({ volume: Number(x.target.value) })} />
+      </label>
+      <small className="muted">Tarayıcılar sesi sayfaya bir kez tıkladıktan sonra çalar. Sekme arka plandayken de çalar.</small>
+    </div>
+  );
+}
+
 export function SettingsView() {
   const global = useStore((s) => s.global);
   if (!global) return <div className="side-view muted pad">Yükleniyor…</div>;
@@ -216,6 +249,7 @@ export function SettingsView() {
         <span>GENEL AYARLAR</span>
       </div>
       <div className="pad form">
+        <EffectsSetting />
         <label className="field">
           Ajanların dili
           <select value={s.language ?? 'Turkish'} onChange={(e) => save({ language: e.target.value })}>

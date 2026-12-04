@@ -8,7 +8,7 @@ import { ChatPanel } from './ManagerChat.tsx';
 import { useAlert } from './ui.tsx';
 
 /** The independent auditor: off by default; one switch turns it on. */
-export function AuditorPanel({ project, status, items }: { project: Project; status: AgentStatus; items: ChatItem[] }) {
+export function AuditorPanel({ project, status, items, flash }: { project: Project; status: AgentStatus; items: ChatItem[]; flash?: 'start' | 'end' }) {
   const alert = useAlert();
   if (!project.settings.auditor)
     return (
@@ -36,7 +36,7 @@ export function AuditorPanel({ project, status, items }: { project: Project; sta
     );
   return (
     <div className="side-panel">
-      <section className={`pane is-${status.state}`}>
+      <section className={`pane is-${status.state} ${flash ? `flash-${flash}` : ''}`}>
         <AgentBar project={project} role="auditor" status={status} />
         {/* The panel is narrow, so the bar's activity text gets squeezed out: say it here in full, always. */}
         <div className={`auditor-state s-${status.state}`}>
