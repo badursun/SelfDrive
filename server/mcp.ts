@@ -350,7 +350,8 @@ export const TOOLS: ToolDef[] = [
       // The planning procedure is readable while planning even if the project has not switched it on.
       if (!c.rt.settings.skills.includes(id) && !(id === 'project-planning' && c.rt.planningActive))
         throw new Error(`skill "${id}" is not enabled for this project`);
-      const entry = catalog().find((s) => s.id === id)!;
+      const entry = catalog().find((s) => s.id === id);
+      if (!entry) throw new Error(`skill "${id}" is no longer available; remove it from the project's skills`);
       const rel = path ?? `${entry.dirs[0]}/SKILL.md`;
       return readSkillFile(id, rel);
     },
