@@ -871,6 +871,7 @@ api.post(
     if (!/^[0-9a-f-]{16,}$/i.test(sessionId)) throw new Error('bad session id');
     const adapter = rt.settings.agents[r].adapter;
     db.sessions.set(rt.project.id, r, adapter, sessionId, true);
+    db.kv.set(`picked:${rt.project.id}:${r}`, sessionId);
     rt.event('agent', `${r}: continuing ${adapter} session ${sessionId.slice(0, 8)} picked by the user`);
     if (rt.agents[r]) await rt.restartAgent(r);
     else await rt.startAgent(r);

@@ -571,6 +571,7 @@
   "Bu klasör için kayıtlı oturum bulunamadı.": "No se encontraron sesiones guardadas para esta carpeta.",
   "Bu klasörde mevcut kod var (yönetici önce onu okusun)": "Esta carpeta ya tiene código (que el gestor lo lea primero)",
   "Bu klasördeki eski bir konuşmadan devam et (SelfDrive öncesi dahil)": "Continuar una conversación anterior de esta carpeta (incluidas las de antes de SelfDrive)",
+  "Bu konuşma şu an başka bir uygulamada (ör. Codex uygulaması) açık. Orada kapatıp oturumu yeniden seç.": "Esta conversación está abierta ahora en otra app (p. ej. la app de Codex). Ciérrala allí y vuelve a elegir la sesión.",
   "Bu konuşma şu an başka bir uygulamada açık (yazma kilidi tutuluyor)": "Esta conversación está abierta ahora en otra aplicación (tiene el bloqueo de escritura)",
   "bu kurulum bağlantısı geçersiz ya da süresi dolmuş.": "este enlace de instalación no es válido o ha caducado.",
   "bu makine": "esta máquina",
@@ -1305,6 +1306,11 @@
   "Sayaç sıfırlanır, otopilot açılır, bekleyen mesajlar yöneticiye teslim edilir": "El contador se reinicia, el Piloto automático se activa y los mensajes pendientes se entregan al gestor",
   "Sebebi ve senden ne istediğini açıkça yaz": "Escribe con claridad el motivo y lo que te pide",
   "Sebep": "Motivo",
+  "Seçilen konuşma açılamadı: {error}": "No se pudo abrir la conversación elegida: {error}",
+  "Seçilen konuşmanın son {n} mesajı (önceki geçmiş Codex'te duruyor)": {
+    "one": "Último {n} mensaje de la conversación elegida (el historial anterior sigue en Codex)",
+    "other": "Últimos {n} mensajes de la conversación elegida (el historial anterior sigue en Codex)"
+  },
   "Seçilenlerden bazılarında uyarı var": "Algunas de las seleccionadas tienen advertencias",
   "Seçtiğin oturumla ajan yeniden başlar ve oradan devam eder. Çok büyük oturumlar açılırken context'i sıkıştırılabilir.": "El agente se reinicia con la sesión que elijas y continúa desde ahí. Al abrir sesiones muy grandes, puede compactarse su contexto.",
   "SelfDrive açık olduğu sürece": "Mientras SelfDrive esté abierto",

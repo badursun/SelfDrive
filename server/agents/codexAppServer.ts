@@ -67,12 +67,25 @@ export class CodexAppServerAgent extends AgentRuntime {
         config: { mcp_servers: { selfdrive: { url: this.host.mcpUrl } }, project_doc_fallback_filenames: ['CLAUDE.md'] },
       };
       const prev = this.host.session;
+      const picked = prev?.resumable && this.host.takePickedSession() === prev.sessionId;
       let res: any;
       if (prev?.resumable) {
         try {
           res = await rpc.request('thread/resume', { threadId: prev.sessionId, ...common }, 30000);
         } catch (err: any) {
-          this.host.onEvent('agent', `${this.host.role}: could not resume thread (${err.message}), starting a new one`);
+          this.host.onEvent('agent', `${this.host.role}: could not resume thread (${err.message})${picked ? '' : ', starting a new one'}`);
+          // the user asked for THIS conversation: say why it did not open instead of quietly starting another one
+          if (picked) {
+            const busy = /active writer|already has an active/i.test(err.message);
+            const msg = busy
+              ? t('Bu konuşma şu an başka bir uygulamada (ör. Codex uygulaması) açık. Orada kapatıp oturumu yeniden seç.')
+              : t('Seçilen konuşma açılamadı: {error}', { error: err.message });
+            this.host.onChat(chatItem(this.host.role, 'error', msg));
+            this.host.saveSession(prev.sessionId, true);
+            this.setState('error', msg);
+            rpc.kill();
+            return;
+          }
         }
       }
       let fresh = false;
@@ -84,10 +97,38 @@ export class CodexAppServerAgent extends AgentRuntime {
       this.threadId = res.thread.id;
       // A new thread is written to disk only with its first turn; until then there is nothing to resume.
       this.host.saveSession(this.threadId!, !fresh);
+      if (picked && !fresh) await this.importHistory(rpc, res.itemsBackwardsCursor ?? null);
       this.setState('idle', null);
     } catch (err: any) {
       this.setState('error', err.message);
       rpc.kill();
+    }
+  }
+
+  /** A conversation picked from the list: its last messages, so the chat shows where it left off. */
+  private async importHistory(rpc: JsonRpcProcess, cursor: string | null) {
+    try {
+      const page = await rpc.request('thread/items/list', { threadId: this.threadId, cursor, sortDirection: 'desc', limit: 120 }, 30000);
+      const role = this.host.role;
+      const items = ((page?.data ?? []) as any[])
+        .slice()
+        .reverse()
+        .flatMap((e) => {
+          const it = e.item ?? {};
+          const ts = e.completedAtMs ?? e.startedAtMs ?? Date.now();
+          if (it.type === 'userMessage') {
+            const text = (it.content ?? []).map((c: any) => (c.type === 'text' ? c.text : '')).join('\n').trim();
+            return text ? [chatItem(role, 'user', text, { id: `hist-${it.id}`, ts })] : [];
+          }
+          if (it.type === 'agentMessage' && it.text?.trim()) return [chatItem(role, 'agent', it.text, { id: `hist-${it.id}`, ts })];
+          return [];
+        })
+        .slice(-40);
+      if (!items.length) return;
+      this.host.onChat(chatItem(role, 'system', t('Seçilen konuşmanın son {n} mesajı (önceki geçmiş Codex\'te duruyor)', { n: items.length }), { ts: items[0].ts - 1 }));
+      for (const c of items) this.host.onChat(c);
+    } catch (err: any) {
+      this.host.onEvent('agent', `${this.host.role}: could not load the conversation's history (${err.message})`);
     }
   }
 

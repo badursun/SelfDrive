@@ -544,6 +544,7 @@
   "Bu klasör için kayıtlı oturum bulunamadı.": "Für diesen Ordner wurde keine gespeicherte Sitzung gefunden.",
   "Bu klasörde mevcut kod var (yönetici önce onu okusun)": "In diesem Ordner gibt es bereits Code (der Manager soll ihn zuerst lesen)",
   "Bu klasördeki eski bir konuşmadan devam et (SelfDrive öncesi dahil)": "Eine ältere Unterhaltung in diesem Ordner fortsetzen (auch aus der Zeit vor SelfDrive)",
+  "Bu konuşma şu an başka bir uygulamada (ör. Codex uygulaması) açık. Orada kapatıp oturumu yeniden seç.": "Diese Unterhaltung ist gerade in einer anderen App geöffnet (z. B. in der Codex-App). Schließe sie dort und wähle die Sitzung erneut.",
   "Bu konuşma şu an başka bir uygulamada açık (yazma kilidi tutuluyor)": "Diese Unterhaltung ist gerade in einer anderen App geöffnet (Schreibsperre aktiv)",
   "bu kurulum bağlantısı geçersiz ya da süresi dolmuş.": "dieser Einrichtungslink ist ungültig oder abgelaufen.",
   "bu makine": "dieser Rechner",
@@ -1278,6 +1279,11 @@
   "Sayaç sıfırlanır, otopilot açılır, bekleyen mesajlar yöneticiye teslim edilir": "Der Zähler wird zurückgesetzt, der Autopilot eingeschaltet und wartende Nachrichten werden dem Manager zugestellt",
   "Sebebi ve senden ne istediğini açıkça yaz": "Schreib klar den Grund und was du von ihm willst",
   "Sebep": "Grund",
+  "Seçilen konuşma açılamadı: {error}": "Die gewählte Unterhaltung ließ sich nicht öffnen: {error}",
+  "Seçilen konuşmanın son {n} mesajı (önceki geçmiş Codex'te duruyor)": {
+    "one": "Letzte {n} Nachricht der gewählten Unterhaltung (der frühere Verlauf bleibt in Codex)",
+    "other": "Letzte {n} Nachrichten der gewählten Unterhaltung (der frühere Verlauf bleibt in Codex)"
+  },
   "Seçilenlerden bazılarında uyarı var": "Bei einigen der ausgewählten gibt es Warnungen",
   "Seçtiğin oturumla ajan yeniden başlar ve oradan devam eder. Çok büyük oturumlar açılırken context'i sıkıştırılabilir.": "Der Agent startet mit der gewählten Sitzung neu und macht dort weiter. Bei sehr großen Sitzungen kann der Kontext beim Öffnen komprimiert werden.",
   "SelfDrive açık olduğu sürece": "Solange SelfDrive läuft",

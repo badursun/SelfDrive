@@ -538,6 +538,7 @@
   "Bu klasör için kayıtlı oturum bulunamadı.": "No saved sessions found for this folder.",
   "Bu klasörde mevcut kod var (yönetici önce onu okusun)": "This folder has existing code (the manager should read it first)",
   "Bu klasördeki eski bir konuşmadan devam et (SelfDrive öncesi dahil)": "Continue an old conversation in this folder (including ones from before SelfDrive)",
+  "Bu konuşma şu an başka bir uygulamada (ör. Codex uygulaması) açık. Orada kapatıp oturumu yeniden seç.": "This conversation is open in another app right now (e.g. the Codex app). Close it there, then pick the session again.",
   "Bu konuşma şu an başka bir uygulamada açık (yazma kilidi tutuluyor)": "This conversation is open in another app right now (it holds the write lock)",
   "bu kurulum bağlantısı geçersiz ya da süresi dolmuş.": "this setup link is invalid or has expired.",
   "bu makine": "this machine",
@@ -1272,6 +1273,11 @@
   "Sayaç sıfırlanır, otopilot açılır, bekleyen mesajlar yöneticiye teslim edilir": "The counter is reset, autopilot is turned on and pending messages are delivered to the manager",
   "Sebebi ve senden ne istediğini açıkça yaz": "Write clearly the reason and what you need from them",
   "Sebep": "Reason",
+  "Seçilen konuşma açılamadı: {error}": "The selected conversation could not be opened: {error}",
+  "Seçilen konuşmanın son {n} mesajı (önceki geçmiş Codex'te duruyor)": {
+    "one": "Last {n} message of the selected conversation (the earlier history stays in Codex)",
+    "other": "Last {n} messages of the selected conversation (the earlier history stays in Codex)"
+  },
   "Seçilenlerden bazılarında uyarı var": "Some of the selected ones have warnings",
   "Seçtiğin oturumla ajan yeniden başlar ve oradan devam eder. Çok büyük oturumlar açılırken context'i sıkıştırılabilir.": "The agent restarts with the session you chose and continues from there. Very large sessions may have their context compacted when opened.",
   "SelfDrive açık olduğu sürece": "While SelfDrive is open",

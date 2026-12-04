@@ -31,6 +31,8 @@ export interface AgentHost {
   readonly systemPrompt: string;
   readonly session: { sessionId: string; resumable: boolean } | null;
   saveSession(sessionId: string, resumable: boolean): void;
+  /** The session the user just picked in the session list (once), so the agent can bring its history over. */
+  takePickedSession(): string | null;
   onStatus(): void;
   onChat(item: ChatItem): void;
   onChatDelta(itemId: string, delta: string): void;

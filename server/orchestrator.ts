@@ -163,6 +163,12 @@ export class ProjectRuntime {
         return rt.pendingRestart[role];
       },
       saveSession: (id, resumable) => db.sessions.set(rt.project.id, role, cfg().adapter, id, resumable),
+      takePickedSession: () => {
+        const key = `picked:${rt.project.id}:${role}`;
+        const id = db.kv.get<string>(key);
+        if (id) db.kv.set(key, null);
+        return id || null;
+      },
       onStatus: () => {
         this.broadcastStatus(role);
         const a = this.agents[role];
