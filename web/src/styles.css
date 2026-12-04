@@ -5206,3 +5206,87 @@ html[data-fs='15'] #root {
 .sysmon-proc {
   grid-template-columns: minmax(0, 1fr) 40px 56px;
 }
+
+/* address bar split in two while paused: left = project, right = the pause notice */
+.pbar-addr-wrap {
+  flex: 1;
+  min-width: 120px;
+  display: flex;
+  align-items: stretch;
+}
+.pbar-addr-wrap .pbar-address {
+  min-width: 0;
+}
+.pbar-addr-wrap.held .pbar-address {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: none;
+}
+.pbar-hold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px 0 12px;
+  border-radius: 0 15px 15px 0;
+  background: color-mix(in srgb, var(--warn) 22%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn) 70%, transparent);
+  color: var(--amber);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  animation: hold-glow 2.4s ease-in-out infinite;
+}
+.pbar-hold.pausing {
+  background: color-mix(in srgb, var(--work) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--work) 70%, transparent);
+  color: var(--work);
+}
+.pbar-hold > svg {
+  width: 15px;
+  height: 15px;
+}
+.pbar-hold-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pbar-hold-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 10px !important;
+  border-radius: 11px !important;
+  border: none !important;
+  background: var(--accent) !important;
+  color: #fff !important;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pbar-hold-go svg {
+  width: 12px;
+  height: 12px;
+}
+.pbar-hold-more {
+  height: 22px;
+  padding: 0 8px !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent) !important;
+  color: var(--amber) !important;
+  font-size: 11.5px;
+}
+@keyframes hold-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 10px 0 color-mix(in srgb, var(--warn) 45%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbar-hold {
+    animation: none;
+  }
+}

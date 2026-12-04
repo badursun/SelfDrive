@@ -11,6 +11,7 @@ import {
   FolderOpen,
   HeartPulse,
   Navigation2,
+  Loader2,
   Pause,
   Power,
   Play,
@@ -32,12 +33,17 @@ export function ProjectToolbar({
   hasWork,
   alerts,
   onShowAlerts,
+  peek = false,
+  onExpandHold,
 }: {
   project: Project;
   live: boolean;
   hasWork: boolean;
   alerts: number;
   onShowAlerts: () => void;
+  /** The pause overlay is shrunk ("Göz at"): the address bar carries the pause notice. */
+  peek?: boolean;
+  onExpandHold?: () => void;
 }) {
   const s = project.settings;
   const confirm = useConfirm();
@@ -105,6 +111,7 @@ export function ProjectToolbar({
         </Tip>
       )}
 
+      <div className={`pbar-addr-wrap ${project.hold ? 'held' : ''}`}>
       <Tip label={project.path} hint={copied ? 'Kopyalandı' : 'Tıkla: yolu kopyala'}>
         <button
           className="pbar-address"
@@ -119,6 +126,33 @@ export function ProjectToolbar({
           <span className="pbar-path">{home(project.path)}</span>
         </button>
       </Tip>
+      {project.hold && (
+        // The address bar splits in two while the project is paused: right half = the pause notice.
+        <div className={`pbar-hold ${project.hold.state} r-${project.hold.reason ?? 'user'}`}>
+          {project.hold.state === 'pausing' ? <Loader2 className="spin" /> : <Pause />}
+          <span className="pbar-hold-text">
+            {project.hold.reason === 'limit'
+              ? 'Limit doldu'
+              : project.hold.reason === 'memory'
+                ? 'Bellek baskısı'
+                : project.hold.state === 'pausing'
+                  ? 'Duraklatılıyor…'
+                  : 'Duraklatıldı'}
+            {project.hold.resumeAt
+              ? ` · ${new Date(project.hold.resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de devam`
+              : ` · ${Math.max(1, Math.round((Date.now() - project.hold.since) / 60000))} dk`}
+          </span>
+          <button className="pbar-hold-go" onClick={() => call('POST', `/projects/${project.id}/unhold`)}>
+            <Play /> Devam et
+          </button>
+          {peek && onExpandHold && (
+            <button className="pbar-hold-more" onClick={onExpandHold} title="Duraklatma ekranını büyüt">
+              Büyüt
+            </button>
+          )}
+        </div>
+      )}
+      </div>
 
       <div className="pbar-group">
         <Tip label={`Otopilot ${s.autopilot ? 'açık' : 'kapalı'}`} hint="Açıkken ajanlar birbirini kendiliğinden uyandırır; kapalıyken yalnızca sen yönetirsin">

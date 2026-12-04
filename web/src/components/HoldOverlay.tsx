@@ -13,9 +13,8 @@ function since(t: number) {
 }
 
 /** Covers the project while it is paused (or pausing); "Göz at" shrinks it to a pill so the screen can be read. */
-export function HoldOverlay({ project, agents }: { project: Project; agents: Record<Role, AgentStatus> }) {
+export function HoldOverlay({ project, agents, onPeek }: { project: Project; agents: Record<Role, AgentStatus>; onPeek: () => void }) {
   const alert = useAlert();
-  const [peek, setPeek] = useState(false);
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -35,23 +34,6 @@ export function HoldOverlay({ project, agents }: { project: Project; agents: Rec
   };
   const pausing = h.state === 'pausing';
   const roles = (['manager', 'developer', 'auditor'] as Role[]).filter((r) => r !== 'auditor' || project.settings.auditor);
-
-  if (peek)
-    return (
-      <div className="hold-pill">
-        {pausing ? <Loader2 className="spin" /> : <Pause />}
-        <span>
-          {h.reason === 'limit' ? 'Limit doldu' : pausing ? 'Duraklatılıyor…' : `Duraklatıldı · ${since(h.since)}`}
-          {h.resumeAt ? ` · ${new Date(h.resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de devam` : ''}
-        </span>
-        <button className="primary with-icon" disabled={busy} onClick={() => call('unhold')}>
-          <Play /> Devam et
-        </button>
-        <button className="ghost" onClick={() => setPeek(false)}>
-          Büyüt
-        </button>
-      </div>
-    );
 
   return (
     <div className="hold-overlay">
@@ -84,7 +66,7 @@ export function HoldOverlay({ project, agents }: { project: Project; agents: Rec
               <Square /> Hemen durdur
             </button>
           )}
-          <button className="ghost with-icon" onClick={() => setPeek(true)} title="Ekranı görmek için küçült">
+          <button className="ghost with-icon" onClick={onPeek} title="Ekranı görmek için küçült">
             <Eye /> Göz at
           </button>
           <button className="primary big with-icon" disabled={busy} onClick={() => call('unhold')}>

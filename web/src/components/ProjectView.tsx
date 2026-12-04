@@ -39,6 +39,11 @@ export function ProjectView({ project }: { project: Project }) {
   const bottom = usePanelRef();
   /** Set when the user comes back after a while: the moment they left, for "sen yokken" and the history tab. */
   const away = useAway();
+  /** "Göz at": the pause overlay is shrunk into the address bar. */
+  const [holdPeek, setHoldPeek] = useState(false);
+  useEffect(() => {
+    if (!project.hold) setHoldPeek(false);
+  }, [!!project.hold]);
   const [reportSrc, setReportSrc] = useState<{ since: number } | { id: string } | null>(null);
   const daily = useStore((s) => s.reportNotice);
   const turnFlash = useTurnFlash(project.id, { manager: st?.agents.manager.state, developer: st?.agents.developer.state, auditor: st?.agents.auditor.state });
@@ -98,6 +103,8 @@ export function ProjectView({ project }: { project: Project }) {
         hasWork={st.tasks.some((t) => t.status !== 'done')}
         alerts={asks.length}
         onShowAlerts={() => setLater([])}
+        peek={holdPeek}
+        onExpandHold={() => setHoldPeek(false)}
       />
 
       {away.banner && away.since && tab !== 'history' && (
@@ -131,7 +138,7 @@ export function ProjectView({ project }: { project: Project }) {
       )}
       {reportSrc && <ReportView projectId={project.id} src={reportSrc} tasks={st.tasks} onClose={() => setReportSrc(null)} />}
       <div className="project-body">
-        {project.hold && <HoldOverlay project={project} agents={st.agents} />}
+        {project.hold && !holdPeek && <HoldOverlay project={project} agents={st.agents} onPeek={() => setHoldPeek(true)} />}
         <Group orientation="horizontal" className="fill" defaultLayout={rLayout.defaultLayout} onLayoutChanged={rLayout.onLayoutChanged}>
           <Panel id="work" minSize="40%">
             <Group orientation="vertical" className="fill" defaultLayout={vLayout.defaultLayout} onLayoutChanged={vLayout.onLayoutChanged}>
