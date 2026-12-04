@@ -71,6 +71,23 @@ Son satırda `✓ SelfDrive … kuruldu` ve `Eşlendi: …` yazar.
 | `selfdrive rollback` | önceki sürüme döner |
 | `selfdrive uninstall` | servisi ve programı kaldırır (veriler kalır) |
 
+## Kaldırma
+
+O makinede bir terminalde (Linux'ta `root` ile ya da `sudo`):
+
+```
+selfdrive uninstall
+```
+
+Servisi durdurup kaldırır, programı ve kendi Node.js'ini siler. **Veriler kalır** (projeler, eşleşmeler, ajan araçları ve
+girişleri): `~/.selfdrive` (Linux sunucuda `/var/lib/selfdrive/.selfdrive`). Onları da silmek istersen komutun sonunda
+yazdığı `rm -rf …` satırını çalıştır. Linux'ta kurucunun oluşturduğu kullanıcı da kalır; tamamen silmek için
+`sudo userdel -r selfdrive` (ev klasörü, içindeki projeler ve SSH anahtarlarıyla birlikte gider).
+
+Makineyi diğer makinelerin listesinden de çıkar: ana makinede Makineler → o makinenin satırında **çöp kutusu**. Ona
+SelfDrive üzerinden verilmiş GitHub deploy key'leri de bu sırada GitHub'dan silinir (onay penceresinde hangi depolar
+olduğu yazar).
+
 ## Güncelleme
 
 Kaynak makinede `pnpm release` ile yeni paketi hazırla. Makineler penceresinde, farklı sürüm çalıştıran eşli makinenin

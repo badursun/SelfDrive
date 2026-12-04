@@ -93,7 +93,8 @@ istek, ilgili ajana başlığında konu ve kimden geldiği yazarak ulaşır.
 - Eşli bir makine seni tam yetkiyle yönetebilir (ajan başlatmak, mesaj göndermek dahil). Yalnızca kendi makinelerini eşle.
 - Eşli bir makine senin makine listeni yönetemez: eşleme kodu üretemez, yeni makine ekleyemez.
 - Tarayıcın hiçbir zaman başka makineye doğrudan bağlanmaz; istekler önünde oturduğun SelfDrive üzerinden gider. Giriş parolan makinede kalır.
-- **Kaldır** iki tarafta da eşleşmeyi siler (karşı makine açıksa ona da bildirilir). Projelere dokunulmaz.
+- **Kaldır** iki tarafta da eşleşmeyi siler (karşı makine açıksa ona da bildirilir). Projelere dokunulmaz. O makineye
+  "Git adresinden" ile verilmiş GitHub deploy key'leri de GitHub'dan silinir; hangi depolar olduğu onay penceresinde yazar.
 
 ## Bilinmesi gerekenler
 
