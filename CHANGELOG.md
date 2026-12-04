@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - **Interface languages:** English, Türkçe, Deutsch, Español and Русский for the whole interface, the daemon's
   messages, the built-in guide (14 pages per language) and the macOS menu bar app. It follows the browser; change it
