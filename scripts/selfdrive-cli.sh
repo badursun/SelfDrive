@@ -31,6 +31,21 @@ case "${1:-status}" in
     esac
     ;;
   logs) tail -n "${2:-100}" -f "$SD_HOME/daemon.log" ;;
+  pair-code | invite)
+    TOKEN="$(cat "$SD_HOME/local-token" 2>/dev/null)" || { echo "SelfDrive çalışmıyor ya da bu kullanıcı okuyamıyor (sudo ile dene)"; exit 1; }
+    EP=code; [ "$1" = invite ] && EP=invite
+    OUT="$(curl -sS -m 15 -X POST "http://127.0.0.1:$PORT/api/local/mesh/$EP" -H "x-selfdrive-local: $TOKEN")"
+    case "$OUT" in
+      *'"error"'*) echo "olmadı: $(printf '%s' "$OUT" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"; exit 1 ;;
+    esac
+    if [ "$EP" = code ]; then
+      echo "Eşleme kodu (10 dk, tek kullanımlık): $(printf '%s' "$OUT" | sed -n 's/.*"code":"\([^"]*\)".*/\1/p')"
+      echo "Diğer makinede: Makineler → Makine ekle → bu makineyi seç, kodu yaz."
+    else
+      echo "Yeni makinede çalıştır (30 dk geçerli):"
+      echo "  $(printf '%s' "$OUT" | sed -n 's/.*"command":"\([^"]*\)".*/\1/p')"
+    fi
+    ;;
   version) cat "$SD_HOME/app/current/RELEASE" ;;
   rollback)
     CUR="$(readlink "$SD_HOME/app/current")"
@@ -57,5 +72,5 @@ case "${1:-status}" in
     for l in /usr/local/bin/selfdrive "$HOME/.local/bin/selfdrive"; do [ -L "$l" ] && rm -f "$l" 2>/dev/null || true; done
     echo "Kaldırıldı. Verileri de silmek için: rm -rf $SD_HOME"
     ;;
-  *) echo "kullanım: selfdrive status | start | stop | restart | logs [n] | version | rollback | update | uninstall" ;;
+  *) echo "kullanım: selfdrive status | start | stop | restart | logs [n] | pair-code | invite | version | rollback | update | uninstall" ;;
 esac

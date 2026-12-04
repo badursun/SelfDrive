@@ -65,6 +65,18 @@ const STATE_TR: Record<string, string> = { stopped: 'kapalı', starting: 'açıl
 export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () => void) {
   const r = express.Router();
   r.use(gate);
+  // `selfdrive pair-code` / `selfdrive invite` on a machine you are not sitting at (no password needed, this machine only).
+  r.post('/mesh/code', (_req, res) => {
+    if (!mesh.node().enabled) return res.status(400).json({ error: 'makineler arası bağlantı kapalı' });
+    res.json(mesh.newCode());
+  });
+  r.post('/mesh/invite', (_req, res) => {
+    try {
+      res.json(mesh.createInvite());
+    } catch (e: any) {
+      res.status(400).json({ error: e.message });
+    }
+  });
   // The installer (scripts/install.sh), on this machine: turn the mesh on and pair with the machine it came from.
   r.post('/mesh/setup', async (req, res) => {
     try {

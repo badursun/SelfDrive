@@ -1,0 +1,88 @@
+# Yeni makineye kurulum
+
+SelfDrive'ı başka bir bilgisayara ya da sunucuya, çalışan SelfDrive'ından tek komutla kurarsın. Kurulum bitince yeni
+makine seninkiyle eşlenir ve makine seçicide görünür.
+
+## Gerekenler
+
+| Nerede | Ne |
+|---|---|
+| **Kaynak makine** (SelfDrive'ın çalıştığı) | Makineler arası bağlantı **açık**; Tailscale açık; bir sürüm paketi hazır (aşağıda). |
+| **Yeni makine** | macOS ya da Linux (x64/arm64, glibc — Ubuntu, Debian, Fedora…). Aynı Tailscale hesabında ve açık. `curl` ve `tar`. |
+
+Yeni makinede Node.js, derleyici ya da npm **gerekmez**; kurucu kendi Node'unu getirir. Alpine gibi musl tabanlı sistemler
+desteklenmez.
+
+## Adım adım
+
+**1. Sürüm paketini hazırla (kaynak makinede, bir kez).** SelfDrive klasöründe:
+
+```
+pnpm release
+```
+
+Yalnızca commit edilmiş kodu alır; macOS, Linux x64 ve Linux arm64 için bağımlılıkları hazır paketler üretir (Linux
+paketleri Docker ile derlenir, birkaç dakika sürer). SelfDrive'ı güncelledikçe yeniden çalıştır.
+
+**2. Kurulum komutunu al.** Makine seçici → **Makine ekle ve yönet…** → **Yeni makineye kur** → **Kurulum komutu oluştur**.
+Şuna benzer bir komut çıkar (30 dakika geçerli):
+
+```
+curl -fsSL http://100.x.y.z:1881/mesh/install/… | sh
+```
+
+Başında olmadığın, parolası olmayan bir makinedeysen aynı komutu terminalde `selfdrive invite` da verir.
+
+**3. Komutu yeni makinede çalıştır.**
+
+- **Linux sunucu:** `root` olarak (`sudo -i` ya da root ile SSH). Kurucu `selfdrive` adında bir sistem kullanıcısı oluşturur
+  ve SelfDrive'ı onunla çalıştırır; ajanlar **hiçbir zaman root olarak çalışmaz**. Veriler `/var/lib/selfdrive/.selfdrive`.
+- **Mac ya da kendi Linux hesabın:** kendi kullanıcınla (root değil). Veriler `~/.selfdrive`.
+
+Kurucu sırasıyla şunları yapar ve her adımı ekrana yazar:
+
+1. Platformu tanır, sürüm bilgisini alır.
+2. Node.js'i nodejs.org'dan, SelfDrive paketini kaynak makineden indirir; ikisinin **SHA-256 özetini** sürüm bilgisindeki
+   değerle karşılaştırır. Tutmazsa hiçbir şey kurmadan durur.
+3. Kurar, servis olarak başlatır (macOS: launchd, Linux: systemd). Açılışta kendiliğinden başlar, çökerse yeniden kalkar.
+4. Makineler arası bağlantıyı açar ve kaynak makineyle **eşlenir**.
+
+Son satırda `✓ SelfDrive … kuruldu` ve `Eşlendi: …` yazar.
+
+**4. Yeni makineyi kullanmaya başla.** Kaynak makinede makine seçiciden yeni makineyi seç; ekran ona geçer.
+
+- **Ajan araçları:** makine seçici → **… ajan araçları**. Claude Code, Codex ya da opencode'u oradan kur.
+- **Giriş yap:** aynı pencerede **Giriş yap**; aracın giriş akışı o makinede açılır, sen tarayıcında görürsün. Aboneliğini
+  böyle etkinleştirirsin; giriş bilgileri o makinede kalır.
+- **Proje:** her proje kodunun bulunduğu makinede çalışır. Yeni makinede proje eklerken klasör yolu o makinenin yoludur
+  (Linux sunucuda ör. `/var/lib/selfdrive/projeler/...`).
+
+## Yeni makinede komutlar
+
+| Komut | Ne yapar |
+|---|---|
+| `selfdrive status` | sürüm, servis, çalışıyor mu |
+| `selfdrive logs` | günlüğü izler |
+| `selfdrive restart` / `stop` / `start` | servisi yönetir |
+| `selfdrive pair-code` | bu makine için 10 dakikalık eşleme kodu (başka bir makineden eklemek için) |
+| `selfdrive invite` | bu makineden başka bir makineye kurulum komutu |
+| `selfdrive rollback` | önceki sürüme döner |
+| `selfdrive uninstall` | servisi ve programı kaldırır (veriler kalır) |
+
+## Güncelleme
+
+Kaynak makinede `pnpm release` ile yeni paketi hazırla, yeni bir kurulum komutu al ve makinede yeniden çalıştır. Veriler,
+eşleşmeler, kurulu ajan araçları ve girişler korunur; bir önceki sürüm `selfdrive rollback` için saklanır.
+
+## Sorun olursa
+
+- **"özet tutmuyor"**: indirilen dosya bozuk ya da değiştirilmiş. Kurulum yapılmadı; yeniden dene, sürerse kaynak
+  makinede `pnpm release`'i yeniden çalıştır.
+- **"bu kurulum bağlantısı geçersiz ya da süresi dolmuş"**: 30 dakika geçti; yeni komut al.
+- **"127.0.0.1:1881 kullanımda"**: o makinede zaten bir SelfDrive (ya da başka bir şey) bu portu kullanıyor.
+  Güncelliyorsan kurucu kendi servisini durdurur; değilse `SELFDRIVE_PORT=1882` ile başka port ver.
+- **Eşleme olmadı**: kurulum yine de tamamdır. Makineler penceresinden elle eşle; yeni makinede kodu
+  `selfdrive pair-code` verir.
+- **Ayrıntı**: `selfdrive logs` ya da `~/.selfdrive/daemon.log` (Linux sunucuda `/var/lib/selfdrive/.selfdrive/daemon.log`).
+
+Sıradaki: [Sorun giderme](13-sorun-giderme.md)

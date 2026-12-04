@@ -27,27 +27,8 @@ Tailscale yolunda SelfDrive yalnızca o makinenin Tailscale adresinde (`100.x.y.
 
 ## Yeni bir makineye SelfDrive kurmak
 
-SelfDrive olmayan bir makineye (ör. Tailscale ağındaki bir Linux sunucu) tek komutla kurabilirsin:
-
-1. Makineler penceresinde **Yeni makineye kur** → **Kurulum komutu oluştur**. 30 dakika geçerli bir komut çıkar:
-   `curl -fsSL http://100.x.y.z:1881/mesh/install/… | sh`
-2. Komutu yeni makinede bir terminalde çalıştır (Linux sunucuda `root` ile, Mac'te kendi kullanıcınla).
-3. Bitince yeni makine bu makineyle kendiliğinden eşlenir ve listede görünür.
-
-Kurucu ne yapar:
-
-- Platformu tanır (macOS; Linux x64/arm64, glibc). SelfDrive paketini bu makineden, Node.js'i nodejs.org'dan indirir ve
-  ikisinin özetini (SHA-256) sürüm bilgisindeki değerle karşılaştırır; tutmazsa durur.
-- `~/.selfdrive` altına kurar; sistemdeki Node'a ve paketlere dokunmaz.
-- Sistem servisi kurar (macOS'ta launchd, Linux'ta systemd): açılışta başlar, çökerse yeniden kalkar.
-- Linux'ta `root` ile çalıştırılırsa ayrı bir **`selfdrive`** kullanıcısı oluşturur ve SelfDrive'ı onunla çalıştırır;
-  ajanlar hiçbir zaman root olarak çalışmaz.
-- `selfdrive` komutunu bırakır: `selfdrive status`, `logs`, `restart`, `stop`, `rollback` (önceki sürüme dön), `uninstall`.
-
-Aynı komutu sonradan yeniden çalıştırmak SelfDrive'ı günceller; veriler, eşleşmeler ve kurulu ajan araçları korunur.
-
-Kurulum komutu oluşturmak için bu makinede hazır bir **sürüm paketi** olmalı: SelfDrive klasöründe `pnpm release`
-(Linux paketleri Docker ile derlenir).
+SelfDrive olmayan bir makineye buradan tek komutla kurabilirsin: **Yeni makineye kur** → komutu yeni makinede çalıştır →
+kurulum bitince kendiliğinden eşlenir. Adım adım anlatım: [Yeni makineye kurulum](12-yeni-makineye-kurulum.md).
 
 ## Ajan araçları ve giriş
 
@@ -74,4 +55,4 @@ sürümünü ve giriş yapılıp yapılmadığını gösterir.
 - İki makinede SelfDrive sürümü aynı protokolde olmalı; uyumsuzsa eşleme sırasında söylenir.
 - Bir projenin ajanlarını farklı makinelere dağıtmak (yönetici bir makinede, yazılımcı diğerinde) henüz yok; her proje tek makinede çalışır.
 
-Sıradaki: [Sorun giderme](12-sorun-giderme.md)
+Sıradaki: [Yeni makineye kurulum](12-yeni-makineye-kurulum.md)
