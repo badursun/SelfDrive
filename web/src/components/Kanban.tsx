@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Evidence, ProjectSettings, Task, TaskComment, TaskHistoryItem, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
-import { phaseOf, phaseStatus } from '../../../server/phases.ts';
+import { phaseOf, phaseStatus, type PhaseInfo } from '../../../server/phases.ts';
 import { api } from '../api.ts';
 import { Markdown, Modal, timeOf } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
@@ -70,31 +70,13 @@ export function Kanban({
     <div className="kanban-wrap">
       {(ph.phases.length > 0 || settings) && (
         <div className="phase-strip">
-          {ph.phases.length > 0 && <span className="muted small">Fazlar</span>}
-          {ph.phases.map((p) => {
-            const complete = p.done === p.total;
-            const cur = ph.current?.phase === p.phase;
-            return (
-              <button
-                key={p.phase}
-                className={`phase-pill ${complete ? 'complete' : ''} ${cur ? 'current' : ''} ${phase === p.phase ? 'on' : ''}`}
-                onClick={() => setPhase(phase === p.phase ? null : p.phase)}
-                title={`${p.phase}: ${p.done}/${p.total} bitti · ${p.active} aktif · ${p.blocked} engelli · ${p.backlog} backlog'da${cur ? ' — şu anki faz' : ''}${ph.next?.phase === p.phase ? ' — sıradaki faz' : ''}\nTıkla: panoyu bu faza süz`}
-              >
-                <span>{p.phase}</span>
-                <span className="pp-bar">
-                  <span style={{ width: `${(p.done / Math.max(1, p.total)) * 100}%` }} />
-                </span>
-                {complete ? <span className="pp-num">✓</span> : <span className="pp-num">{Math.round((p.done / Math.max(1, p.total)) * 100)}%</span>}
-              </button>
-            );
-          })}
+          {ph.phases.length > 0 && <PhaseTrack phases={ph.phases} current={ph.current?.phase ?? null} next={ph.next?.phase ?? null} selected={phase} onSelect={setPhase} />}
           {phase && (
-            <button className="ghost small" onClick={() => setPhase(null)}>
-              süzmeyi kaldır
+            <button className="ghost small" onClick={() => setPhase(null)} title="Süzmeyi kaldır">
+              {phase} ✕
             </button>
           )}
-          <span className="spacer" />
+          {ph.phases.length === 0 && <span className="spacer" />}
           {settings && (
             <>
               <label className="strip-ctl" title="Yazılımcının aynı anda yapabileceği görev sayısı; yönetici fazlasını gönderemez">
@@ -495,4 +477,59 @@ export function HistoryLine({ h, withTask }: { h: TaskHistoryItem; withTask?: bo
         </span>
       );
   }
+}
+
+/**
+ * Phases as one track: a dot per phase, evenly spaced over the full width. Done phases are filled green, the one being
+ * worked on is blue, later ones faded; a ring around each dot shows how much of that phase is done. Hover for details,
+ * click to filter the board.
+ */
+function PhaseTrack({
+  phases,
+  current,
+  next,
+  selected,
+  onSelect,
+}: {
+  phases: PhaseInfo[];
+  current: string | null;
+  next: string | null;
+  selected: string | null;
+  onSelect: (p: string | null) => void;
+}) {
+  const n = phases.length;
+  const curIdx = phases.findIndex((p) => p.phase === current);
+  // Progress along the track: every done phase, plus the share of the current one.
+  const cur = curIdx >= 0 ? phases[curIdx] : null;
+  const fill = n <= 1 ? (cur ? cur.done / Math.max(1, cur.total) : 1) * 100 : ((curIdx >= 0 ? curIdx + (cur ? cur.done / Math.max(1, cur.total) : 0) : n - 1) / (n - 1)) * 100;
+  const R = 7;
+  const C = 2 * Math.PI * R;
+  return (
+    <div className="phase-track" role="list" aria-label="Fazlar">
+      <div className="pt-rail" />
+      <div className="pt-fill" style={{ width: `${Math.min(100, fill)}%` }} />
+      {phases.map((p, i) => {
+        const pct = p.done / Math.max(1, p.total);
+        const state = pct >= 1 ? 'done' : p.phase === current ? 'current' : curIdx >= 0 && i < curIdx ? 'partial' : 'todo';
+        const left = n === 1 ? 50 : (i / (n - 1)) * 100;
+        return (
+          <button
+            key={p.phase}
+            role="listitem"
+            className={`pt-node ${state} ${selected === p.phase ? 'sel' : ''}`}
+            style={{ left: `${left}%` }}
+            onClick={() => onSelect(selected === p.phase ? null : p.phase)}
+            title={`${p.phase}${p.phase === current ? ' · şu anki faz' : p.phase === next ? ' · sıradaki faz' : ''}\n${p.done}/${p.total} bitti (%${Math.round(pct * 100)})\n${p.active} aktif · ${p.blocked} engelli · ${p.backlog} backlog'da\nTıkla: panoyu bu faza süz`}
+          >
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden>
+              <circle cx="10" cy="10" r={R} className="pt-ring-bg" />
+              {pct > 0 && <circle cx="10" cy="10" r={R} className="pt-ring" strokeDasharray={`${C * pct} ${C}`} transform="rotate(-90 10 10)" />}
+              <circle cx="10" cy="10" r="3.6" className="pt-dot" />
+            </svg>
+            {(p.phase === current || selected === p.phase || i === 0 || i === n - 1) && <span className="pt-label">{p.phase}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
 }

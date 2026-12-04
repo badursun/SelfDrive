@@ -4637,3 +4637,105 @@ textarea.mono {
   font-weight: 600;
   margin-top: 8px;
 }
+
+/* ---------- phase track (one line, one dot per phase) ---------- */
+.phase-strip {
+  flex-wrap: nowrap !important;
+  gap: 10px !important;
+  padding: 6px 10px 2px !important;
+}
+.phase-track {
+  position: relative;
+  flex: 1;
+  min-width: 120px;
+  height: 30px;
+  margin: 0 12px;
+}
+.pt-rail,
+.pt-fill {
+  position: absolute;
+  left: 0;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+}
+.pt-rail {
+  right: 0;
+  background: rgba(255, 255, 255, 0.09);
+}
+.pt-fill {
+  background: linear-gradient(90deg, #3fa98f, var(--ok));
+  transition: width 0.4s ease;
+}
+.pt-node {
+  position: absolute;
+  top: 1px;
+  transform: translateX(-50%);
+  padding: 0 !important;
+  background: none !important;
+  border: none !important;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+.pt-node svg {
+  display: block;
+  transition: transform 0.15s;
+}
+.pt-node:hover svg,
+.pt-node.sel svg {
+  transform: scale(1.3);
+}
+.pt-ring-bg {
+  fill: #1e1e1e;
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 2.2;
+}
+.pt-ring {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.pt-dot {
+  fill: rgba(255, 255, 255, 0.18);
+}
+.pt-node.done .pt-dot {
+  fill: var(--ok);
+}
+.pt-node.done .pt-ring-bg {
+  stroke: var(--ok);
+}
+.pt-node.current .pt-ring {
+  stroke: var(--work);
+}
+.pt-node.current .pt-dot {
+  fill: var(--work);
+}
+.pt-node.current svg {
+  filter: drop-shadow(0 0 4px rgba(77, 170, 252, 0.7));
+}
+.pt-node.partial .pt-ring {
+  stroke: #e9c46a;
+}
+.pt-node.partial .pt-dot {
+  fill: #e9c46a;
+}
+.pt-node.todo {
+  opacity: 0.7;
+}
+.pt-node.sel .pt-ring-bg {
+  stroke: #fff;
+}
+.pt-label {
+  font-size: 9.5px;
+  color: var(--muted);
+  margin-top: 1px;
+  white-space: nowrap;
+}
+.pt-node.current .pt-label {
+  color: var(--work);
+  font-weight: 600;
+}
