@@ -7,6 +7,10 @@ that plans and reviews, a **developer** that writes the code in a real terminal,
 **auditor** that verifies finished work before it is accepted. They share a kanban board, wake each other up,
 and keep going while you are away. You follow and steer everything from a browser.
 
+<p align="center">
+  <img src="docs/assets/selfdrive-board.png" alt="SelfDrive: manager, developer and auditor around one kanban board" width="900">
+</p>
+
 The agents are the CLIs you already use: [Claude Code](https://code.claude.com/docs),
 [Codex](https://github.com/openai/codex), [opencode](https://opencode.ai), or any CLI that speaks the Agent
 Client Protocol. Each role can use a different one.

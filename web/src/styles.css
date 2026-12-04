@@ -7170,3 +7170,14 @@ html[data-theme='light'] .wd-hero-img {
   overflow-wrap: anywhere;
   user-select: all;
 }
+
+.browser-quick {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: -4px;
+}
+.browser-quick button {
+  font-size: 12px;
+  padding: 3px 8px !important;
+}

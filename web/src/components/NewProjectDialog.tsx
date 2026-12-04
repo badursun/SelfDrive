@@ -1,10 +1,23 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { Modal } from './bits.tsx';
-import { ArrowUp, Folder } from 'lucide-react';
+import { ArrowUp, Folder, FolderGit2, House } from 'lucide-react';
+
+/** A folder name from a project name: lowercase, dashes, no odd characters. */
+const slug = (s: string) =>
+  s
+    .trim()
+    .toLocaleLowerCase('tr')
+    .replace(/[çğıöşü]/g, (c) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u' })[c]!)
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 
 export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
-  const [browse, setBrowse] = useState<{ path: string; parent: string; dirs: string[] } | null>(null);
+  const [browse, setBrowse] = useState<{ path: string; parent: string; dirs: string[]; note?: string | null; home?: string; projects?: string } | null>(
+    null,
+  );
+  // this machine's projects folder (the one shown first); kept when browsing elsewhere
+  const [projects, setProjects] = useState<string | null>(null);
   const [path, setPath] = useState('');
   const [name, setName] = useState('');
   const [create, setCreate] = useState(false);
@@ -13,8 +26,13 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
 
   const open = (p?: string) =>
     api('GET', `/dirs${p ? `?path=${encodeURIComponent(p)}` : ''}`)
-      .then(setBrowse)
+      .then((b) => {
+        setBrowse(b);
+        if (b.projects) setProjects(b.projects);
+      })
       .catch((e) => setError(e.message));
+  // no folder picked, only a name: a new folder for it in this machine's projects folder
+  const target = path || (name.trim() && projects ? `${projects}/${slug(name)}` : '');
 
   useEffect(() => {
     void open();
@@ -28,7 +46,7 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
   const submit = async () => {
     setError(null);
     try {
-      const p = await api('POST', '/projects', { name, path, create });
+      const p = await api('POST', '/projects', { name, path: target, create: create || !path });
       // The project view opens the Projelendirme wizard for it once.
       if (plan) sessionStorage.setItem('selfdrive.planFor', p.id);
       onCreated(p.id);
@@ -42,8 +60,21 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
       <div className="form">
         <label>
           Klasör
-          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/…/projects/my-app" autoFocus />
+          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder={projects ? `${projects}/…` : 'klasör yolu'} autoFocus />
         </label>
+        <div className="browser-quick">
+          {browse?.projects && (
+            <button className="ghost with-icon" onClick={() => open(browse.projects)} title={browse.projects}>
+              <FolderGit2 /> Proje klasörü
+            </button>
+          )}
+          {browse?.home && (
+            <button className="ghost with-icon" onClick={() => open(browse.home)} title={browse.home}>
+              <House /> Ev klasörü
+            </button>
+          )}
+        </div>
+        {browse?.note && <div className="small warn-text">{browse.note}</div>}
         {browse && (
           <div className="browser">
             <div className="browser-head">
@@ -65,13 +96,19 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
                 );
               })}
             </ul>
+            {!browse.dirs.length && <small className="muted">Bu klasörde alt klasör yok.</small>}
             <small>Tek tık seçer, çift tık içine girer.</small>
           </div>
         )}
         <label>
           Ad
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="klasör adı" />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="proje adı" />
         </label>
+        {!path && target && (
+          <div className="small muted">
+            Klasör seçmedin: proje <code>{target}</code> klasöründe oluşturulur.
+          </div>
+        )}
         <label className="check">
           <input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} /> Klasör yoksa oluştur
         </label>
@@ -82,7 +119,7 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
         {error && <div className="error">{error}</div>}
         <div className="row end">
           <button onClick={onClose}>Vazgeç</button>
-          <button className="primary" disabled={!path} onClick={submit}>
+          <button className="primary" disabled={!target} onClick={submit}>
             Ekle
           </button>
         </div>

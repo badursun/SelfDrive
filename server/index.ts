@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -242,15 +242,34 @@ api.post(
   }),
 );
 
+/**
+ * Where this machine keeps its projects: ~/Developer/projects if there is one (a developer's Mac), otherwise
+ * ~/selfdrive-projects (created on first use) — e.g. /var/lib/selfdrive/selfdrive-projects on an installed server.
+ */
+const projectsDir = () => {
+  const dev = join(homedir(), 'Developer', 'projects');
+  return existsSync(dev) ? dev : join(homedir(), 'selfdrive-projects');
+};
 api.get(
   '/dirs',
   wrap((req) => {
-    const base = resolve(String(req.query.path || join(homedir(), 'Developer', 'projects')));
-    const dirs = readdirSync(base, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
-      .map((d) => d.name)
-      .sort((a, b) => a.localeCompare(b));
-    return { path: base, parent: resolve(base, '..'), dirs };
+    const projects = projectsDir();
+    const asked = req.query.path ? resolve(String(req.query.path).replace(/^~(?=$|\/)/, homedir())) : projects;
+    if (asked === projects) mkdirSync(projects, { recursive: true });
+    // a path that is not on this machine (e.g. typed for another one): show the nearest folder that exists
+    let base = asked;
+    while (!existsSync(base) && dirname(base) !== base) base = dirname(base);
+    let dirs: string[] = [];
+    let note: string | null = base !== asked ? `${asked} bu makinede yok; en yakın üst klasör gösteriliyor.` : null;
+    try {
+      dirs = readdirSync(base, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+        .map((d) => d.name)
+        .sort((a, b) => a.localeCompare(b));
+    } catch (e: any) {
+      note = e.code === 'EACCES' ? `${base} klasörünü okuma iznin yok.` : `${base} okunamadı (${e.code ?? e.message}).`;
+    }
+    return { path: base, parent: dirname(base), dirs, note, home: homedir(), projects };
   }),
 );
 
@@ -263,7 +282,7 @@ api.post(
     if (!path) throw new Error('path is required');
     const full = resolve(path.replace(/^~(?=$|\/)/, homedir()));
     if (!existsSync(full)) {
-      if (!create) throw new Error(`folder does not exist: ${full}`);
+      if (!create) throw new Error(`Bu makinede böyle bir klasör yok: ${full} ("Klasör yoksa oluştur"u işaretle)`);
       mkdirSync(full, { recursive: true });
     } else if (!statSync(full).isDirectory()) throw new Error('not a folder');
     const p = db.projects.create(name?.trim() || full.split('/').pop()!, full, defaultSettings());

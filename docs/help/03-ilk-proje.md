@@ -6,7 +6,9 @@ Sol üstte **PROJELER** başlığındaki **+** düğmesine bas.
 
 ![Yeni proje](img/new-project.png)
 
-- **Klasör**: projenin duracağı yer. Yoksa "Klasör yoksa oluştur"u işaretle.
+- **Klasör**: projenin duracağı yer. Pencere o makinenin **proje klasörü**nden başlar (`~/Developer/projects` varsa o, yoksa
+  `~/selfdrive-projects`); **Proje klasörü** / **Ev klasörü** düğmeleri oraya döndürür. Klasör seçmeyip yalnızca **Ad**
+  yazarsan proje, proje klasöründe kendi alt klasörüyle oluşturulur. Var olmayan bir yolu yazdıysan "Klasör yoksa oluştur"u işaretle.
 - **Projelendirme sihirbazıyla başla**: sıfırdan başlıyorsan açık bırak.
 
 ## 2. Ne yapacaksın?

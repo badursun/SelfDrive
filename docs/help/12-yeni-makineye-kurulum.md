@@ -54,8 +54,10 @@ Son satırda `✓ SelfDrive … kuruldu` ve `Eşlendi: …` yazar.
 - **Ajan araçları:** makine seçici → **… ajan araçları**. Claude Code, Codex ya da opencode'u oradan kur.
 - **Giriş yap:** aynı pencerede **Giriş yap**; aracın giriş akışı o makinede açılır, sen tarayıcında görürsün. Aboneliğini
   böyle etkinleştirirsin; giriş bilgileri o makinede kalır.
-- **Proje:** her proje kodunun bulunduğu makinede çalışır. Yeni makinede proje eklerken klasör yolu o makinenin yoludur
-  (Linux sunucuda ör. `/var/lib/selfdrive/projeler/...`).
+- **Proje:** her proje kodunun bulunduğu makinede çalışır. Yeni proje penceresi o makinenin klasörlerini gösterir ve
+  **Proje klasörü**'nden başlar: `~/Developer/projects` varsa o, yoksa `~/selfdrive-projects` (Linux sunucuda
+  `/var/lib/selfdrive/selfdrive-projects`). Klasör seçmeden yalnızca ad yazarsan proje bu klasörde kendi alt klasörüyle
+  oluşturulur.
 
 ## Yeni makinede komutlar
 
