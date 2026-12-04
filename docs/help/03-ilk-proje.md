@@ -6,9 +6,16 @@ Sol üstte **PROJELER** başlığındaki **+** düğmesine bas.
 
 ![Yeni proje](img/new-project.png)
 
-- **Klasör**: projenin duracağı yer. Pencere o makinenin **proje klasörü**nden başlar (`~/Developer/projects` varsa o, yoksa
-  `~/selfdrive-projects`); **Proje klasörü** / **Ev klasörü** düğmeleri oraya döndürür. Klasör seçmeyip yalnızca **Ad**
-  yazarsan proje, proje klasöründe kendi alt klasörüyle oluşturulur. Var olmayan bir yolu yazdıysan "Klasör yoksa oluştur"u işaretle.
+- **Klasör**: projenin duracağı yer. Pencerenin üstündeki gezgin ekrandaki makinenin klasörlerini gösterir ve o makinenin
+  **proje klasörü**nden başlar (`~/Developer/projects` varsa o, yoksa `~/selfdrive-projects`).
+  - Yol çubuğundaki her parça tıklanır; **Proje klasörü** / **Ev** oraya döner; **süz** kutusu listeyi daraltır; göz
+    simgesi gizli dosyaları açar; **Yeni klasör** bulunduğun yerde klasör oluşturup seçer.
+  - Klasörler önce, dosyalar soluk renkte (boyut ve tarihle) listelenir. Git depoları kırmızı klasörle, teknoloji
+    (Node, Go, Python…) ve zaten SelfDrive projesi olanlar etiketle görünür.
+  - Tıklamak seçer, çift tık ya da Enter içine girer, Backspace üst klasöre çıkar, ok tuşları gezer.
+  - Sağdaki önizleme seçili klasörü anlatır: içindekiler, git dalı, CLAUDE.md / AGENTS.md, README'nin başı.
+  - **Klasör** alanına bir yol yazıp Enter'a basarsan gezgin oraya gider. Hiç klasör seçmeyip yalnızca **Ad** yazarsan
+    proje, proje klasöründe kendi alt klasörüyle oluşturulur.
 - **Projelendirme sihirbazıyla başla**: sıfırdan başlıyorsan açık bırak.
 
 ## 2. Ne yapacaksın?

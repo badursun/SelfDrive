@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { Modal } from './bits.tsx';
-import { ArrowUp, Folder, FolderGit2, House } from 'lucide-react';
+import { FolderExplorer } from './FolderExplorer.tsx';
 
 /** A folder name from a project name: lowercase, dashes, no odd characters. */
 const slug = (s: string) =>
@@ -13,34 +13,20 @@ const slug = (s: string) =>
     .replace(/^-+|-+$/g, '');
 
 export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
-  const [browse, setBrowse] = useState<{ path: string; parent: string; dirs: string[]; note?: string | null; home?: string; projects?: string } | null>(
-    null,
-  );
-  // this machine's projects folder (the one shown first); kept when browsing elsewhere
+  // this machine's projects folder (from the explorer); a name-only project goes there
   const [projects, setProjects] = useState<string | null>(null);
   const [path, setPath] = useState('');
   const [name, setName] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
   const [create, setCreate] = useState(false);
   const [plan, setPlan] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [go, setGo] = useState<{ path: string } | null>(null);
 
-  const open = (p?: string) =>
-    api('GET', `/dirs${p ? `?path=${encodeURIComponent(p)}` : ''}`)
-      .then((b) => {
-        setBrowse(b);
-        if (b.projects) setProjects(b.projects);
-      })
-      .catch((e) => setError(e.message));
-  // no folder picked, only a name: a new folder for it in this machine's projects folder
   const target = path || (name.trim() && projects ? `${projects}/${slug(name)}` : '');
-
-  useEffect(() => {
-    void open();
-  }, []);
-
-  const pick = (dir: string) => {
-    setPath(dir);
-    if (!name) setName(dir.split('/').pop() ?? '');
+  const select = (p: string) => {
+    setPath(p);
+    if (!nameTouched) setName(p.split('/').pop() ?? '');
   };
 
   const submit = async () => {
@@ -56,54 +42,28 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
   };
 
   return (
-    <Modal title="Yeni proje" onClose={onClose}>
-      <div className="form">
-        <label>
-          Klasör
-          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder={projects ? `${projects}/…` : 'klasör yolu'} autoFocus />
-        </label>
-        <div className="browser-quick">
-          {browse?.projects && (
-            <button className="ghost with-icon" onClick={() => open(browse.projects)} title={browse.projects}>
-              <FolderGit2 /> Proje klasörü
-            </button>
-          )}
-          {browse?.home && (
-            <button className="ghost with-icon" onClick={() => open(browse.home)} title={browse.home}>
-              <House /> Ev klasörü
-            </button>
-          )}
+    <Modal title="Yeni proje" onClose={onClose} wide>
+      <div className="form np">
+        <FolderExplorer selected={path} onSelect={select} onProjects={setProjects} go={go} />
+        <div className="np-fields">
+          <label>
+            Klasör
+            <input
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && path.trim() && setGo({ path: path.trim() })}
+              placeholder={projects ? `${projects}/…  (yol yaz + Enter: oraya git · boş: adla oluştur)` : 'klasör yolu'}
+            />
+          </label>
+          <label>
+            Ad
+            <input
+              value={name}
+              onChange={(e) => (setName(e.target.value), setNameTouched(true))}
+              placeholder="proje adı"
+            />
+          </label>
         </div>
-        {browse?.note && <div className="small warn-text">{browse.note}</div>}
-        {browse && (
-          <div className="browser">
-            <div className="browser-head">
-              <button className="ghost icon" onClick={() => open(browse.parent)} title="Üst klasör">
-                <ArrowUp />
-              </button>
-              <code>{browse.path}</code>
-              <button className="ghost" onClick={() => pick(browse.path)}>
-                bunu seç
-              </button>
-            </div>
-            <ul>
-              {browse.dirs.map((d) => {
-                const full = `${browse.path}/${d}`;
-                return (
-                  <li key={d} className={path === full ? 'sel' : ''} onClick={() => pick(full)} onDoubleClick={() => open(full)}>
-                    <Folder /> {d}
-                  </li>
-                );
-              })}
-            </ul>
-            {!browse.dirs.length && <small className="muted">Bu klasörde alt klasör yok.</small>}
-            <small>Tek tık seçer, çift tık içine girer.</small>
-          </div>
-        )}
-        <label>
-          Ad
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="proje adı" />
-        </label>
         {!path && target && (
           <div className="small muted">
             Klasör seçmedin: proje <code>{target}</code> klasöründe oluşturulur.

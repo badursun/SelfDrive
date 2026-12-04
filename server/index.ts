@@ -28,6 +28,7 @@ import { buildMcpServer, toolsFor } from './mcp.ts';
 import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime } from './orchestrator.ts';
 import { adapterInfo, getAdapter, resolveBin } from './adapters/registry.ts';
 import * as tools from './tools.ts';
+import * as fsb from './fsBrowse.ts';
 import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
@@ -254,22 +255,23 @@ api.get(
   '/dirs',
   wrap((req) => {
     const projects = projectsDir();
-    const asked = req.query.path ? resolve(String(req.query.path).replace(/^~(?=$|\/)/, homedir())) : projects;
+    const asked = req.query.path ? fsb.expand(String(req.query.path)) : projects;
     if (asked === projects) mkdirSync(projects, { recursive: true });
-    // a path that is not on this machine (e.g. typed for another one): show the nearest folder that exists
-    let base = asked;
-    while (!existsSync(base) && dirname(base) !== base) base = dirname(base);
-    let dirs: string[] = [];
-    let note: string | null = base !== asked ? `${asked} bu makinede yok; en yakın üst klasör gösteriliyor.` : null;
-    try {
-      dirs = readdirSync(base, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
-        .map((d) => d.name)
-        .sort((a, b) => a.localeCompare(b));
-    } catch (e: any) {
-      note = e.code === 'EACCES' ? `${base} klasörünü okuma iznin yok.` : `${base} okunamadı (${e.code ?? e.message}).`;
-    }
-    return { path: base, parent: dirname(base), dirs, note, home: homedir(), projects };
+    const known = new Map(db.projects.list().map((p) => [p.path, p.name] as [string, string]));
+    const r = fsb.listDir(asked, { hidden: req.query.hidden === '1', projects: known });
+    // `dirs` kept for older clients (a newer UI talking to an older machine, or the reverse)
+    return { ...r, dirs: r.entries.filter((e) => e.dir).map((e) => e.name), home: homedir(), projects };
+  }),
+);
+api.get(
+  '/dirs/peek',
+  wrap((req) => fsb.peek(String(req.query.path ?? ''), new Map(db.projects.list().map((p) => [p.path, p.name] as [string, string])))),
+);
+api.post(
+  '/dirs/mkdir',
+  wrap((req) => {
+    const { parent, name } = (req.body ?? {}) as { parent?: string; name?: string };
+    return fsb.makeDir(String(parent ?? ''), String(name ?? ''));
   }),
 );
 
