@@ -151,6 +151,7 @@ export function handleClaudeSharedHook(agent: AgentRuntime, host: AgentHost, eve
           options,
           autoOption: 'allow',
           source: 'permission',
+          readOnlySafe: /^(Read|Glob|Grep|LS|WebSearch|WebFetch|TodoWrite)$|^mcp__selfdrive__/.test(String(p?.tool_name ?? '')),
         });
         if (choice === 'defer') return {};
         return {

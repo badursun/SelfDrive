@@ -147,11 +147,16 @@ const codex: AdapterDef = {
     if (view === 'chat') return new CodexAppServerAgent(host, config, bin);
     // A terminal Codex has no approval hook we can answer from the UI: unattended, it must never stop to ask.
     let permission = config.permission;
-    if (host.autoApprove && (permission === 'read-only' || permission === 'auto')) {
+    let perm = codexPermission(permission);
+    if (host.autoApprove && permission === 'read-only') {
+      // still read-only, it just never stops to ask (what it would ask for is refused)
+      perm = { approval: 'never', sandbox: 'read-only' };
+      host.onEvent('agent', `${host.role}: full-auto, so Codex runs with "read-only, never ask"`);
+    } else if (host.autoApprove && permission === 'auto') {
       permission = 'full-auto';
+      perm = codexPermission(permission);
       host.onEvent('agent', `${host.role}: full-auto, so Codex runs with "workspace write, never ask"`);
     }
-    const perm = codexPermission(permission);
     const args: string[] = [];
     if (host.session?.resumable) args.push('resume', host.session.sessionId);
     args.push('-C', host.project.path);

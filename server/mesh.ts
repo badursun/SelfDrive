@@ -287,7 +287,7 @@ export const codeView = () => {
 const norm = (s: string) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** Their side of pairing: a peer presents our code and its own token for us. */
-function acceptPair(body: any, ip = '?'): { id: string; name: string; version: string; token: string } {
+function acceptPair(body: any, ip = '?', fromHere = false): { id: string; name: string; version: string; token: string } {
   const c = activeCode();
   if (!c) throw Object.assign(new Error('Bu makinede geçerli bir eşleme kodu yok (süresi dolmuş olabilir)'), { status: 403 });
   const mine = c.byIp.get(ip) ?? 0;
@@ -307,6 +307,8 @@ function acceptPair(body: any, ip = '?'): { id: string; name: string; version: s
   let url: string | null = null;
   try {
     url = from.url ? checkUrl(String(from.url), via) : null;
+    // a machine elsewhere cannot point us at this machine's own ports
+    if (url && !fromHere && isLoopback(new URL(url).hostname)) throw Object.assign(new Error('Geçersiz geri dönüş adresi'), { status: 400 });
   } catch {
     url = null;
   }
@@ -434,7 +436,10 @@ export function meshRouter(api: express.Router) {
   r.post('/pair', express.json(), (req, res) => {
     if (!node().enabled) return res.status(404).json({ error: 'makineler arası bağlantı kapalı' });
     try {
-      res.json(acceptPair(req.body, req.socket.remoteAddress ?? '?'));
+      const addr = req.socket.remoteAddress ?? '?';
+      const h = req.headers;
+      const fromHere = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr) && !h['x-forwarded-for'] && !h['cf-connecting-ip'] && !h['x-real-ip'] && !h['forwarded'];
+      res.json(acceptPair(req.body, addr, fromHere));
     } catch (e: any) {
       res.status(e.status ?? 400).json({ error: e.message });
     }

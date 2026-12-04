@@ -12,7 +12,13 @@ seç ya da sigorta sınırını yükselt. Otopilotun açık olduğundan emin ol.
 **Limit doldu.** Proje kendiliğinden duraklar ve sıfırlanma saatinde devam eder. Adres çubuğunda ne zaman devam edeceği
 yazar.
 
-**Parolayı unuttum.** Bu bilgisayarda `node scripts/reset-password.mjs` çalıştır, sonra `127.0.0.1` üzerinden yenisini belirle.
+**Parolayı unuttum.** SelfDrive'ın çalıştığı makinede `selfdrive reset-password` (kaynaktan: `node scripts/reset-password.mjs`).
+Herkesin oturumu kapanır ve yeni parola için tek kullanımlık bir bağlantı yazılır; onu o makinede aç.
+
+**"Girişler herkese kapalı" diyor.** On dakikada farklı adreslerden 30'dan fazla hatalı parola denenirse SelfDrive girişleri
+herkese (sana da) en fazla 10 dakika kapatır; açılınca **Bana düşenler**'de ne zaman, kaç deneme olduğu yazar. Sen değilsen
+tünel adresin başkasının elinde: tüneli kapat ya da adresini değiştir, parolan kısaysa değiştir. Bu arada ajanlar çalışmaya
+devam eder.
 
 **Veriler nerede?** `~/.selfdrive/`: veritabanı, eklediğin skill'ler, günlük (`daemon.log`). Başka bir yer için
 `SELFDRIVE_HOME`, başka bir port için `SELFDRIVE_PORT` kullan.

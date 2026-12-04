@@ -66,7 +66,9 @@ async function client(base) {
     if (!r.ok) throw Object.assign(new Error(`${method} ${path}: ${data.error ?? r.status}`), { status: r.status });
     return data;
   };
-  await call('POST', '/api/auth/setup', { password: PASS }).catch(() => {});
+  const home = daemons.find((d) => base.endsWith(`:${d.port}`))?.home;
+  const code = home && existsSync(join(home, 'setup-code')) ? readFileSync(join(home, 'setup-code'), 'utf8').trim() : '';
+  await call('POST', '/api/auth/setup', { password: PASS, code }).catch(() => {});
   await call('POST', '/api/auth/login', { password: PASS });
   return call;
 }

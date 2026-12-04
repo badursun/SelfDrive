@@ -11,9 +11,9 @@ pnpm install
 pnpm dev          # daemon (127.0.0.1:1881) + arayüz (127.0.0.1:5317)
 ```
 
-İlk açılışta, **bu bilgisayardan** `http://127.0.0.1:1881/` adresine girip bir parola belirlersin. Sonraki girişler
+İlk açılışta, **bu bilgisayardan** kurulumun verdiği tek kullanımlık bağlantıyla (`http://127.0.0.1:1881/#kurulum=…`) bir parola belirlersin. Sonraki girişler
 (tünel üzerinden dahil) bu parolayla olur. Oturum çerezi 30 gün geçerlidir; ⚙ Ayarlar'dan parola değiştirilir/çıkış yapılır.
-Parolayı unutursan: `node scripts/reset-password.mjs` (yalnızca bu bilgisayarda), sonra 127.0.0.1'den yenisini belirle.
+Parolayı unutursan: `selfdrive reset-password` (kaynaktan: `node scripts/reset-password.mjs`); yazdığı tek kullanımlık bağlantıyla yenisini belirle.
 
 Veri: `~/.selfdrive/` (SQLite, erişim anahtarı, özel adapter tanımları). `SELFDRIVE_HOME` / `SELFDRIVE_PORT` ile değişir.
 
@@ -114,7 +114,8 @@ Daha sıkı entegrasyon (hook'lar, model listesi) için `server/adapters/registr
 
 - Daemon yalnızca `127.0.0.1`'e bağlanır; dışarıdan erişim bir tünel (cloudflared, ngrok…) ile olur.
 - Tek parola (scrypt), HttpOnly + SameSite=Strict oturum çerezi, aynı köken kontrolü ve API'de özel başlık (CSRF).
-  İlk parola yalnızca yerel istekle (proxy başlığı yok) belirlenebilir. Hatalı girişler IP başına yavaşlatılır.
+  İlk parola yalnızca yerel istekle (proxy başlığı yok) ve kurulumun verdiği tek kullanımlık kodla belirlenebilir. Hatalı girişler
+  IP başına yavaşlatılır; farklı adreslerden toplu denemede girişler herkese 10 dakika kapanır ve Bana düşenler'de görünür.
 - Bypass modundaki bir ajan uzak kabuk demektir: tünel açarken güçlü parola kullan; mümkünse tünelin önüne
   Cloudflare Access gibi ikinci bir kapı koy.
 - Hook ve MCP uçları her ajan için daemon başına üretilen gizli anahtarla korunur.

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -44,11 +44,40 @@ function stored(): Stored | null {
 
 export const isConfigured = () => !!stored();
 
+/**
+ * First-run setup needs more than "the request came from this machine" (another user or service on a server can
+ * reach 127.0.0.1 too): a one-time code in the data folder, which only the account SelfDrive runs as can read.
+ * The installer and the daemon print it as a link (http://127.0.0.1:1881/#kurulum=CODE); used up by setup.
+ */
+export const SETUP_FILE = join(DATA_DIR, 'setup-code');
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function setupCode(): string | null {
+  if (isConfigured()) {
+    rmSync(SETUP_FILE, { force: true });
+    return null;
+  }
+  const old = existsSync(SETUP_FILE) ? readFileSync(SETUP_FILE, 'utf8').trim() : '';
+  if (old) return old;
+  const v = Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+  const code = `${v.slice(0, 4)}-${v.slice(4)}`;
+  writeFileSync(SETUP_FILE, code + '\n', { mode: 0o600 });
+  return code;
+}
+export function checkSetupCode(given: unknown): boolean {
+  const want = setupCode();
+  if (!want) return false;
+  const n = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const a = Buffer.from(n(String(given ?? ''))),
+    b = Buffer.from(n(want));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export function setPassword(pw: string) {
   if (typeof pw !== 'string' || pw.length < MIN_LENGTH) throw new Error(`Parola en az ${MIN_LENGTH} karakter olmalı`);
   const salt = randomBytes(16).toString('hex');
   const N = 2 ** 15;
   writeFileSync(AUTH_FILE, JSON.stringify({ salt, N, hash: derive(pw, salt, N) }), { mode: 0o600 });
+  rmSync(SETUP_FILE, { force: true });
   // A new password signs everybody out.
   db.exec('DELETE FROM auth_sessions');
 }
@@ -147,6 +176,17 @@ const failures = new Map<string, { count: number; until: number }>();
 const GLOBAL_MAX = 30;
 const GLOBAL_WINDOW = 10 * 60_000;
 let recent: number[] = [];
+/** The last time the shared brake engaged: shown in "Bana düşenler" so the lock is never a mystery. */
+let spray: { from: number; count: number; until: number } | null = null;
+export const sprayView = () => (spray && spray.until > Date.now() - 24 * 3600_000 ? spray : null);
+export const dismissSpray = () => void (spray = null);
+/** Why a login is refused right now: everybody (spray) or this address. */
+export function lockReason(ip: string): 'global' | 'ip' | null {
+  const now = Date.now();
+  if (recent.filter((t) => t > now - GLOBAL_WINDOW).length >= GLOBAL_MAX) return 'global';
+  const f = failures.get(ip);
+  return f && f.until > now ? 'ip' : null;
+}
 
 /** Milliseconds this IP (or everybody, under a spray) still has to wait, or 0. */
 export function lockedFor(ip: string): number {
@@ -159,6 +199,11 @@ export function lockedFor(ip: string): number {
 
 export function recordFailure(ip: string) {
   recent.push(Date.now());
+  recent = recent.filter((t) => t > Date.now() - GLOBAL_WINDOW);
+  if (recent.length >= GLOBAL_MAX) {
+    if (!spray || spray.until < recent[0]) console.warn(`[auth] ${recent.length} wrong passwords in 10 min from different addresses: logins locked for everybody`);
+    spray = { from: spray && spray.until >= recent[0] ? spray.from : recent[0], count: (spray && spray.until >= recent[0] ? spray.count : recent.length - 1) + 1, until: recent[0] + GLOBAL_WINDOW };
+  }
   const f = failures.get(ip) ?? { count: 0, until: 0 };
   f.count++;
   // bounded: forget the oldest addresses (Map keeps insertion order)

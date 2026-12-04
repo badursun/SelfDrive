@@ -60,3 +60,42 @@ test('a manifest that lists .git/config or a hidden file cannot get it written',
   for (const d of docs) assert.throws(() => writeDoc(repo, d.path, 'evil'));
   assert.equal(readFileSync(join(repo, '.git', 'config'), 'utf8'), '[core]\n');
 });
+
+test('first-run setup needs the one-time code from the data folder', async () => {
+  const { setupCode, checkSetupCode, isConfigured } = auth;
+  assert.equal(isConfigured(), false);
+  const code = setupCode()!;
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal(setupCode(), code, 'stable until used');
+  assert.equal(checkSetupCode(''), false);
+  assert.equal(checkSetupCode('AAAA-BBBB'), false);
+  assert.equal(checkSetupCode(code.toLowerCase().replace('-', ' ')), true);
+});
+
+test('full-auto does not lift a read-only role: escalations are refused, reading is allowed', async () => {
+  const { AgentRuntime } = await import('../../server/agents/base.ts');
+  class Probe extends (AgentRuntime as any) {
+    canSteer = false;
+    transport = 'test';
+  }
+  const events: string[] = [];
+  const agent = (livePermission: string) =>
+    new (Probe as any)({ role: 'auditor', autoApprove: true, livePermission, onEvent: (_t: string, x: string) => events.push(x), onStatus() {} }, {});
+  const ask = (readOnlySafe = false) => ({
+    id: 'x',
+    role: 'auditor',
+    title: 'Write file',
+    detail: '',
+    source: 'permission',
+    autoOption: 'allow',
+    readOnlySafe,
+    options: [
+      { id: 'allow', label: 'Allow', kind: 'allow' },
+      { id: 'deny', label: 'Deny', kind: 'deny' },
+    ],
+  });
+  assert.equal(await agent('read-only').addApproval(ask()), 'deny');
+  assert.equal(await agent('plan').addApproval(ask()), 'deny');
+  assert.equal(await agent('plan').addApproval(ask(true)), 'allow');
+  assert.equal(await agent('workspace-write').addApproval(ask()), 'allow');
+});

@@ -276,7 +276,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     @objc func openMain() { openBrowser(project: nil) }
     @objc func openProject(_ s: NSMenuItem) { openBrowser(project: s.representedObject as? String) }
     func openBrowser(project: String?) {
-        if let url = URL(string: baseURL + "/" + (project.map { "?project=\($0)" } ?? "")) { NSWorkspace.shared.open(url) }
+        // before the first password: the one-time setup code goes along (only this user can read the file)
+        let code = (try? String(contentsOf: dataDir.appendingPathComponent("setup-code"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hash = code.isEmpty ? "" : "#kurulum=\(code)"
+        if let url = URL(string: baseURL + "/" + (project.map { "?project=\($0)" } ?? "") + hash) { NSWorkspace.shared.open(url) }
     }
     func projectAction(_ s: NSMenuItem, _ verb: String) {
         guard let id = s.representedObject as? String else { return }

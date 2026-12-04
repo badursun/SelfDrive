@@ -1,4 +1,5 @@
 import type {
+
   AgentConfig,
   AgentState,
   RunningTool,
@@ -9,6 +10,9 @@ import type {
   Project,
   Role,
 } from '../types.ts';
+
+/** Permission presets that mean "look, don't touch" (Codex read-only, Claude and opencode plan). */
+const READ_ONLY = new Set(['read-only', 'plan']);
 
 export interface TurnEnd {
   /** Final assistant text of the turn, when the transport can tell. */
@@ -122,6 +126,15 @@ export abstract class AgentRuntime {
 
   addApproval(a: Approval): Promise<string> {
     if (this.host.autoApprove && a.autoOption) {
+      // Full-auto answers for you, but a role you set to read-only stays read-only: what it asks beyond that
+      // (write, run outside its sandbox, more permissions) is refused, not granted. Its independence depends on it.
+      if (a.source === 'permission' && READ_ONLY.has(this.host.livePermission) && !a.readOnlySafe) {
+        const deny = a.options.find((o) => o.kind === 'deny');
+        if (deny) {
+          this.host.onEvent('approval', `${this.host.role}: refused "${a.title}" (read-only role, full-auto)`);
+          return Promise.resolve(deny.id);
+        }
+      }
       this.host.onEvent('approval', `${this.host.role}: auto-approved "${a.title}" (full-auto)`);
       return Promise.resolve(a.autoOption);
     }

@@ -345,6 +345,8 @@ export interface Approval {
   /** Option chosen automatically in full-auto mode. */
   autoOption?: string;
   source: 'permission' | 'dialog' | 'question';
+  /** Harmless even for a read-only agent (reading, SelfDrive's own tools): full-auto may allow it there too. */
+  readOnlySafe?: boolean;
 }
 
 export interface ContextUsage {

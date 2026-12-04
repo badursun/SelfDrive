@@ -76,6 +76,16 @@ case "${1:-status}" in
     fi
     ;;
   version) cat "$SD_HOME/app/current/RELEASE" ;;
+  setup-link)
+    C="$(cat "$SD_HOME/setup-code" 2>/dev/null || true)"
+    if [ -n "$C" ]; then echo "Parolayı belirlemek için bu makinede aç: http://127.0.0.1:$PORT/#kurulum=$C"; else echo "Parola zaten belirlenmiş (unuttuysan: selfdrive reset-password)"; fi
+    ;;
+  reset-password)
+    printf 'Parola silinsin ve herkesin oturumu kapansın mı? [e/H] '
+    read -r a
+    [ "$a" = e ] || [ "$a" = E ] || exit 0
+    cd "$SD_HOME/app/current" && SELFDRIVE_HOME="$SD_HOME" "$SD_HOME/runtime/node/bin/node" scripts/reset-password.mjs "$PORT"
+    ;;
   rollback)
     CUR="$(readlink "$SD_HOME/app/current")"
     OTHER="$(for d in "$SD_HOME"/app/*; do [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$CUR" ] && echo "$d"; done | tail -n 1)"
@@ -101,5 +111,5 @@ case "${1:-status}" in
     for l in /usr/local/bin/selfdrive "$HOME/.local/bin/selfdrive"; do [ -L "$l" ] && rm -f "$l" 2>/dev/null || true; done
     echo "Kaldırıldı. Verileri de silmek için: rm -rf $SD_HOME"
     ;;
-  *) echo "kullanım: selfdrive status | start | stop | restart | logs [n] | pair-code | invite | version | rollback | update | uninstall" ;;
+  *) echo "kullanım: selfdrive status | start | stop | restart | logs [n] | pair-code | invite | setup-link | reset-password | version | rollback | update | uninstall" ;;
 esac

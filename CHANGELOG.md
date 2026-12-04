@@ -37,5 +37,9 @@ manager, developer, optional auditor — around a kanban board, unattended if yo
     page here, self-update accepts plain names and tailnet/https sources only;
   - Linux install as root: `sudo selfdrive` is a root-owned copy that hands everything in the data folder to the
     service user, the service logs to the journal, and a re-run refuses symlinks in the data folder.
+  - first-run password setup needs a one-time code only SelfDrive's own account can read (the installer opens or
+    prints the link; `selfdrive setup-link`, `selfdrive reset-password`);
+  - a role set to read-only stays read-only in full-auto (escalations are refused, reading is allowed);
+  - a shared login lock shows its cause in "Bana düşenler"; a pairing from elsewhere cannot give a loopback address.
 - **Performance:** a task change sends that task instead of the whole board (≈0.5 KB instead of ≈5 MB on an
   8,000-task board), board indexes, gzip for large answers and compression on the live connection.

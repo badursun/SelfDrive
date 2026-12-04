@@ -287,4 +287,12 @@ printf '\n%s✓ SelfDrive %s kuruldu%s\n' "$B" "$VERSION" "$R"
 [ -n "$PAIRED" ] && note "Eşlendi: $PAIRED — bu makineyi oradaki makine seçiciden yönetebilirsin."
 note "Veriler: $SD_HOME   Servis: $SERVICE   Kullanıcı: $RUN_USER"
 note "Komut: ${LINK:-$SD_HOME/bin/selfdrive} status | logs | restart | stop | update | rollback | uninstall"
-note "Bu makinede arayüz: http://127.0.0.1:$PORT (ilk girişte parola belirlenir; yalnızca bu makineden)"
+SETUP_CODE="$(cat "$SD_HOME/setup-code" 2>/dev/null || true)"
+if [ -n "$SETUP_CODE" ] && [ -z "$PAIRED" ]; then
+  SETUP_URL="http://127.0.0.1:$PORT/#kurulum=$SETUP_CODE"
+  note "Parolanı belirlemek için bu makinede aç: $SETUP_URL"
+  note "(tek kullanımlık; yeniden görmek için: selfdrive setup-link)"
+  if [ "$OS" = Darwin ] && [ -z "$NO_SERVICE" ]; then open "$SETUP_URL" 2>/dev/null || true; fi
+else
+  note "Bu makinede arayüz: http://127.0.0.1:$PORT"
+fi

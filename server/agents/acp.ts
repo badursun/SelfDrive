@@ -192,6 +192,7 @@ export class AcpAgent extends AgentRuntime {
             options: opts.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind.startsWith('allow') ? 'allow' : 'deny' })),
             autoOption: (opts.find((o) => o.kind === 'allow_always') ?? opts.find((o) => o.kind.startsWith('allow')))?.optionId,
             source: 'permission',
+            readOnlySafe: ['read', 'search', 'think', 'fetch'].includes(p.toolCall?.kind) || /selfdrive/i.test(String(p.toolCall?.title ?? '')),
           });
           rpc.respond(r.id, { outcome: { outcome: 'selected', optionId: choice } });
           break;

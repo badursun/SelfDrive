@@ -132,7 +132,8 @@ Custom agent CLIs can be added without code in `~/.selfdrive/adapters.json`; see
 - Paired machines (opt-in, off by default) talk over Tailscale on a separate listener bound to the tailnet address that
   serves only machine-to-machine routes, or over https. Each side keeps only a hash of the token it issued; a peer
   cannot add or remove machines on the other side.
-- The first password can only be set from the machine itself. Forgot it: `node scripts/reset-password.mjs`.
+- The first password can only be set from the machine itself, with the one-time setup link the installer prints
+  (`selfdrive setup-link` shows it again). Forgot it: `selfdrive reset-password`.
 - An agent in a bypass permission mode is a remote shell. Put strong authentication in front of any tunnel.
 
 ## Project layout

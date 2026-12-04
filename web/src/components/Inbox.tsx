@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Ban, Bell, CircleHelp, KeyRound, Loader2, Monitor, PauseCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Ban, Bell, CircleHelp, KeyRound, Loader2, Monitor, PauseCircle, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { api, apiAt, machine, switchMachine } from '../api.ts';
 import { Modal } from './bits.tsx';
 
 export interface InboxItem {
-  kind: 'ask' | 'hold' | 'blocked' | 'login';
+  kind: 'ask' | 'hold' | 'blocked' | 'login' | 'security';
   projectId?: string;
   projectName?: string;
   id?: number;
@@ -29,6 +29,7 @@ const KIND = {
   hold: { icon: PauseCircle, cls: 'hold' },
   blocked: { icon: Ban, cls: 'blocked' },
   login: { icon: KeyRound, cls: 'login' },
+  security: { icon: ShieldAlert, cls: 'blocked' },
 } as const;
 const OPEN_TOOLS = 'selfdrive.openTools';
 
@@ -181,7 +182,11 @@ function InboxModal({
                         Devam et
                       </button>
                     )}
-                    {it.kind === 'login' ? (
+                    {it.kind === 'security' ? (
+                      <button disabled={busy === key} onClick={() => void run(key, () => apiAt(b.id, 'POST', '/auth/spray/dismiss'))}>
+                        Anladım
+                      </button>
+                    ) : it.kind === 'login' ? (
                       <button className="primary" onClick={() => go(b.id, undefined, true)}>
                         Giriş yap
                       </button>

@@ -133,6 +133,13 @@ authApi.post('/setup', (req, res) => {
   // First-run only, and only from this Mac: nobody on a tunnel can claim the app.
   if (auth.isConfigured()) return res.status(409).json({ error: 'Parola zaten belirlenmiş' });
   if (!auth.isLocal(req)) return res.status(403).json({ error: 'İlk parola yalnızca bu bilgisayardan (127.0.0.1) belirlenebilir' });
+  const ip = auth.clientIp(req);
+  const wait = auth.lockedFor(ip);
+  if (wait) return res.status(429).json({ error: `Çok fazla hatalı deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.` });
+  if (!auth.checkSetupCode(req.body?.code)) {
+    auth.recordFailure(ip);
+    return res.status(403).json({ error: 'Kurulum kodu hatalı. Bağlantıyı terminalde görmek için: selfdrive setup-link' });
+  }
   try {
     auth.setPassword(String(req.body?.password ?? ''));
   } catch (e: any) {
@@ -143,7 +150,13 @@ authApi.post('/setup', (req, res) => {
 authApi.post('/login', async (req, res) => {
   const ip = auth.clientIp(req);
   const wait = auth.lockedFor(ip);
-  if (wait) return res.status(429).json({ error: `Çok fazla hatalı deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.` });
+  if (wait)
+    return res.status(429).json({
+      error:
+        auth.lockReason(ip) === 'global'
+          ? `Son 10 dakikada farklı adreslerden çok sayıda hatalı parola denendi; güvenlik için girişler herkese ${Math.ceil(wait / 60_000)} dk kapalı. Bu sen değilsen tünel adresin başkasının elinde olabilir.`
+          : `Çok fazla hatalı deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.`,
+    });
   if (!(await auth.verifyPassword(String(req.body?.password ?? '')))) {
     auth.recordFailure(ip);
     console.warn(`[auth] failed login from ${ip}`);
@@ -484,7 +497,7 @@ api.get(
   '/inbox',
   wrap(async () => {
     const items: {
-      kind: 'ask' | 'hold' | 'blocked' | 'login';
+      kind: 'ask' | 'hold' | 'blocked' | 'login' | 'security';
       projectId?: string;
       projectName?: string;
       id?: number;
@@ -539,9 +552,23 @@ api.get(
     }
     for (const [id, st] of Object.entries(loginCache.v))
       if (st.loggedIn === false) items.push({ kind: 'login', title: `${getAdapter(id)?.name ?? id}: giriş yapılmamış`, detail: 'Kurulu ama giriş yapılmadığı için ajan bu araçla çalışamaz.', at: 0 });
+    const s = auth.sprayView();
+    if (s) {
+      const hm = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      items.push({
+        kind: 'security',
+        title: s.until > Date.now() ? 'Parola saldırısı: girişler geçici olarak kapalı' : 'Parola saldırısı oldu',
+        detail: `${hm(s.from)}–${hm(s.until)} arasında farklı adreslerden ${s.count} hatalı parola denendi; girişler ${hm(s.until)}'e kadar herkese (sana da) kapatıldı. Sen değilsen tünel adresin başkasının elinde: tüneli kapat ya da adresini değiştir, parolan kısaysa değiştir.`,
+        at: s.from,
+      });
+    }
     return { items };
   }),
 );
+api.post('/auth/spray/dismiss', (_req, res) => {
+  auth.dismissSpray();
+  res.json({ ok: true });
+});
 
 api.post(
   '/projects',
@@ -1245,6 +1272,8 @@ onAnyAgentStatus(() => updateCaffeinate());
 server.listen(PORT, HOST, () => {
   const uiPort = IS_PROD ? PORT : WEB_DEV_PORT;
   console.log(`\n  SelfDrive daemon on ${BASE_URL}`);
+  const firstRun = auth.setupCode();
+  if (firstRun) console.log(`  İlk kurulum (parolayı belirlemek için, yalnızca bu makinede aç): ${BASE_URL}/#kurulum=${firstRun}`);
   console.log(`  Open: http://127.0.0.1:${uiPort}/${auth.isConfigured() ? '' : '  (first visit: set the password)'}\n`);
   updateCaffeinate();
   writeLocalFiles(PORT);
