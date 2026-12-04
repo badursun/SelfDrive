@@ -43,6 +43,8 @@ sürümünü ve giriş yapılıp yapılmadığını gösterir.
 
 ## Ortak proje: aynı proje iki makinede
 
+Baştan sona örnek (kurulum, giriş, depo erişimi, bağlama, günlük akış): [İki makinede ortak proje](13-iki-makine-ortak-proje.md).
+
 Aynı git deposu iki makinede de proje olarak açıksa ikisini bağlayabilirsin; örneğin Mac'te ve sunucuda aynı uygulama
 üzerinde ayrı ajan ekipleri çalışır.
 

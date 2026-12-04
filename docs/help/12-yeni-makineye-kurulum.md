@@ -73,8 +73,11 @@ Son satırda `✓ SelfDrive … kuruldu` ve `Eşlendi: …` yazar.
 
 ## Güncelleme
 
-Kaynak makinede `pnpm release` ile yeni paketi hazırla, yeni bir kurulum komutu al ve makinede yeniden çalıştır. Veriler,
-eşleşmeler, kurulu ajan araçları ve girişler korunur; bir önceki sürüm `selfdrive rollback` için saklanır.
+Kaynak makinede `pnpm release` ile yeni paketi hazırla. Makineler penceresinde, farklı sürüm çalıştıran eşli makinenin
+satırında **Güncelle** çıkar: basınca o makine paketi indirir, özetini doğrular, yeni sürüme geçip yeniden başlar ve satır
+yeni sürümle güncellenir. Çalışan ajanı olan makine güncellenmez (önce projeyi duraklat). Node sürümü değişen bir pakette
+kurulum komutunu makinede yeniden çalıştır. Veriler, eşleşmeler, kurulu ajan araçları ve girişler korunur; bir önceki
+sürüm `selfdrive rollback` için saklanır.
 
 ## Sorun olursa
 
@@ -87,4 +90,4 @@ eşleşmeler, kurulu ajan araçları ve girişler korunur; bir önceki sürüm `
   `selfdrive pair-code` verir.
 - **Ayrıntı**: `selfdrive logs` ya da `~/.selfdrive/daemon.log` (Linux sunucuda `/var/lib/selfdrive/.selfdrive/daemon.log`).
 
-Sıradaki: [Sorun giderme](13-sorun-giderme.md)
+Sıradaki: [İki makinede ortak proje](13-iki-makine-ortak-proje.md)

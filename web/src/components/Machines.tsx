@@ -307,7 +307,7 @@ export function MachinesModal({ onClose }: { onClose: () => void }) {
                   {p.url ? ` · ${p.url}` : ' · bu makineden ulaşılamıyor (yalnızca o buraya bağlanır)'}
                 </div>
               </div>
-              <PeerUpdate peer={p} onDone={() => void load()} />
+              <PeerUpdate peer={p} onDone={() => void api<MeshState>('POST', '/mesh/check').then(setS).catch(() => load())} />
               {p.canReach && (
                 <button disabled={machine === p.id} onClick={() => switchMachine(p.id)}>
                   {machine === p.id ? 'Ekranda' : 'Ekrana getir'}
