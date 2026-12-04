@@ -18,7 +18,9 @@ struct ProjectSummary: Decodable {
     let agents: [Agent]; let tasks: Tasks; let alerts: [Alert]
 }
 struct SystemSample: Decodable { let cpu: Double; let memUsedMb: Double; let memTotalMb: Double; let pressure: Int; let agentsCpu: Double }
-struct Summary: Decodable { let pid: Int; let caffeinated: Bool; let projects: [ProjectSummary]; let system: SystemSample? }
+struct UsageWindow: Decodable { let label: String; let usedPercent: Double; let resetsAt: Double? }
+struct ProviderUsage: Decodable { let name: String; let windows: [UsageWindow]; let limitedUntil: Double?; let loginExpiresAt: Double? }
+struct Summary: Decodable { let pid: Int; let caffeinated: Bool; let projects: [ProjectSummary]; let system: SystemSample?; let usage: [ProviderUsage]? }
 struct DaemonInfo: Decodable {
     let pid: Int; let port: Int; let node: String; let args: [String]; let cwd: String
     let env: [String: String]; let log: String
@@ -202,6 +204,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         if let sys = s.system {
             let pressure = [2: " · bellek uyarı", 4: " · bellek KRİTİK"][sys.pressure] ?? ""
             info(String(format: "CPU %%%.0f · RAM %.1f / %.0f GB%@ · ajanlar %%%.0f", sys.cpu, sys.memUsedMb / 1024, sys.memTotalMb / 1024, pressure, sys.agentsCpu), symbol: "gauge.with.dots.needle.33percent")
+        }
+        for u in s.usage ?? [] where !u.windows.isEmpty {
+            let parts = u.windows.map { "\($0.label.lowercased()) %\(Int($0.usedPercent))" }.joined(separator: " · ")
+            let limited = (u.limitedUntil ?? 0) > Date().timeIntervalSince1970 * 1000 ? " · LİMİT DOLDU" : ""
+            info("\(u.name): \(parts)\(limited)", symbol: limited.isEmpty ? "chart.bar" : "exclamationmark.octagon")
+        }
+        if let exp = s.usage?.compactMap({ $0.loginExpiresAt }).min(), exp - Date().timeIntervalSince1970 * 1000 < 4 * 86_400_000 {
+            let f = DateFormatter(); f.locale = Locale(identifier: "tr_TR"); f.dateFormat = "d MMM HH:mm"
+            info("Claude oturumu \(f.string(from: Date(timeIntervalSince1970: exp / 1000)))'de bitiyor — claude auth login", symbol: "key")
         }
         menu.addItem(.separator())
 

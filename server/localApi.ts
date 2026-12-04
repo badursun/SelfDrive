@@ -7,6 +7,7 @@ import { caffeinated } from './caffeinate.ts';
 import { DATA_DIR, ROOT } from './config.ts';
 import * as db from './db.ts';
 import { metrics } from './sysmetrics.ts';
+import { usageView } from './usage.ts';
 import { safeRestart, updateState } from './safeRestart.ts';
 import { ROLES, type Role } from './types.ts';
 import type { ProjectRuntime } from './orchestrator.ts';
@@ -86,7 +87,7 @@ export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () =
       };
     });
     const last = metrics().samples.at(-1) ?? null;
-    res.json({ pid: process.pid, caffeinated: caffeinated(), projects, system: last });
+    res.json({ pid: process.pid, caffeinated: caffeinated(), projects, system: last, usage: usageView() });
   });
   const act = (fn: (rt: ProjectRuntime) => Promise<unknown>) => async (req: Request, res: Response) => {
     try {

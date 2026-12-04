@@ -115,6 +115,12 @@ export interface ProjectHold {
   since: number;
   /** Roles that were mid-turn when the pause was asked; they are told to continue on resume. */
   interrupted: Role[];
+  /** Why: the user, a usage limit, memory pressure (watchdog). Missing = the user. */
+  reason?: 'user' | 'limit' | 'memory';
+  /** Automatic resume time (ms), e.g. when a usage limit resets. */
+  resumeAt?: number | null;
+  /** One line for the overlay ("Claude 5 saatlik limit doldu"). */
+  note?: string | null;
 }
 
 /** One entry of a task's history (kanban timeline). */
@@ -411,6 +417,7 @@ export type ServerMessage =
   | { type: 'message'; projectId: string; message: AgentMessage }
   | { type: 'subagent'; projectId: string; subagent: Subagent }
   | { type: 'global'; settings: GlobalSettings; caffeinated: boolean }
+  | { type: 'usage'; usage: import('./usage.ts').ProviderUsage[] }
   | { type: 'update'; state: { phase: 'idle' | 'pausing' | 'restarting' | 'resuming'; detail: string; waiting: string[]; since: number | null } }
   | { type: 'attention'; projectId: string; attention: Attention }
   | { type: 'processes'; projectId: string; agents: AgentProcesses[] }

@@ -1,3 +1,4 @@
+import { parseResetText } from '../usage.ts';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { AgentConfig } from '../types.ts';
@@ -167,6 +168,8 @@ export class ClaudeStreamAgent extends AgentRuntime {
       if (m.is_error && m.result) this.host.onChat(chatItem(role, 'error', String(m.result)));
       this.setState('idle', null);
       this.host.onTurnEnd({ lastMessage: this.lastText ?? m.result ?? null, reason: `result ${m.subtype}` });
+      const text = String(m.result ?? '');
+      if (m.is_error && /hit your .*limit|usage limit|rate limit/i.test(text)) this.host.onLimit({ provider: 'claude', text, resetsAt: parseResetText(text) });
     }
   }
 }

@@ -4113,3 +4113,79 @@ textarea.mono {
   width: 16px;
   height: 16px;
 }
+
+/* ---------- usage bars (above SİSTEM) ---------- */
+.usage-bars .side-head {
+  padding-top: 6px;
+}
+.ub-body {
+  padding: 2px 12px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ub-row {
+  display: grid;
+  grid-template-columns: 50px 1fr;
+  gap: 2px 8px;
+  align-items: center;
+  font-size: 11.5px;
+}
+.ub-name {
+  color: var(--muted);
+  font-weight: 600;
+}
+.ub-windows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ub-win {
+  display: grid;
+  grid-template-columns: 34px 1fr 32px;
+  gap: 6px;
+  align-items: center;
+}
+.ub-label {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.ub-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.ub-bar > div {
+  height: 100%;
+  background: #4fc1ff;
+  border-radius: 2px;
+}
+.ub-bar > div.warn {
+  background: #e9c46a;
+}
+.ub-bar > div.bad {
+  background: #f48771;
+}
+.ub-pct {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ub-pct.warn {
+  color: #e9c46a;
+}
+.ub-pct.bad {
+  color: #f48771;
+}
+.ub-alert {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: #e9c46a;
+}
+.ub-alert.bad {
+  color: #f48771;
+}
+.hold-note {
+  color: #e9c46a;
+  margin: 4px 0;
+}

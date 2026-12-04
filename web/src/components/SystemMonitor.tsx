@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MetricSample, MetricsView } from '../../../server/sysmetrics.ts';
 import { api } from '../api.ts';
+import { UsageBars } from './UsageBars.tsx';
 
 const PRESSURE: Record<number, { label: string; cls: string; hint: string }> = {
   1: { label: 'normal', cls: 'ok', hint: 'Bellek baskısı normal' },
@@ -54,6 +55,7 @@ export function SystemMonitor() {
   if (!data || !s) {
     return (
       <div className="sysmon">
+        <UsageBars />
         <div className="side-head">
           <span>SİSTEM</span>
         </div>
@@ -67,6 +69,7 @@ export function SystemMonitor() {
 
   return (
     <div className="sysmon">
+        <UsageBars />
       <div className="side-head">
         <span>SİSTEM</span>
         <span className="spacer" />

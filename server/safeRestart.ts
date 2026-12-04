@@ -94,7 +94,7 @@ export async function resumeAfterRestart() {
       // A plan from an older daemon has no role list: open the project as a whole.
       if (Array.isArray(p.roles)) await rt.resumeRoles(p.roles);
       else await rt.run();
-      if (!p.wasHeld) await rt.unhold();
+      if (!p.wasHeld) await rt.unhold('auto');
       rt.event('project', 'resumed after a safe restart');
     } catch (e: any) {
       console.error('[safe-restart]', p.name, e.message);

@@ -1,3 +1,4 @@
+import { parseResetText, updateCodex } from '../usage.ts';
 import type { AgentConfig } from '../types.ts';
 import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
 import { AgentRuntime, chatItem, type AgentHost } from './base.ts';
@@ -5,9 +6,17 @@ import { codexPermission } from '../adapters/codexShared.ts';
 import { SKILL_PATH } from '../config.ts';
 
 /** Codex through `codex app-server` (JSON-RPC, thread/turn model). Used for chat views. */
+/** Codex reports a hit quota as codexErrorInfo "usageLimitExceeded" (string or tagged object). */
+function isUsageLimit(err: any): boolean {
+  const info = err?.codexErrorInfo;
+  return info === 'usageLimitExceeded' || (info && typeof info === 'object' && 'usageLimitExceeded' in info) || /usage limit/i.test(err?.message ?? '');
+}
+
 export class CodexAppServerAgent extends AgentRuntime {
   readonly transport = 'codex-app-server';
   readonly canSteer = true;
+  /** Set when the current turn failed on a usage limit; reported after the turn-end bookkeeping. */
+  private limitHit: string | null = null;
   private rpc: JsonRpcProcess | null = null;
   private threadId: string | null = null;
   private turnId: string | null = null;
@@ -140,11 +149,21 @@ export class CodexAppServerAgent extends AgentRuntime {
         this.turnId = null;
         if (this.threadId) this.host.saveSession(this.threadId, true);
         const status = p.turn?.status;
-        if (status === 'failed') this.host.onChat(chatItem(this.host.role, 'error', p.turn?.error?.message ?? 'turn failed'));
+        if (status === 'failed') {
+          this.host.onChat(chatItem(this.host.role, 'error', p.turn?.error?.message ?? 'turn failed'));
+          if (isUsageLimit(p.turn?.error)) this.limitHit = p.turn.error.message ?? 'usage limit';
+        }
         this.setState('idle', null);
         this.host.onTurnEnd({ lastMessage: this.lastAgentText, reason: `turn ${status}` });
+        if (this.limitHit) {
+          this.host.onLimit({ provider: 'codex', text: this.limitHit, resetsAt: parseResetText(this.limitHit) });
+          this.limitHit = null;
+        }
         break;
       }
+      case 'account/rateLimits/updated':
+        updateCodex(p?.rateLimits);
+        break;
       case 'item/started':
         this.onItem(p.item, false);
         break;
@@ -164,6 +183,7 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'error':
         this.host.onChat(chatItem(this.host.role, 'error', p?.error?.message ?? JSON.stringify(p)));
+        if (isUsageLimit(p?.error)) this.limitHit = p.error.message ?? 'usage limit';
         break;
     }
   }

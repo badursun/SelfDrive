@@ -10,6 +10,7 @@ import { getAdapter, resolveBin } from './adapters/registry.ts';
 import { auditorPrompt, developerPrompt, managerPrompt } from './prompts.ts';
 import { parseCodexRollout } from './adapters/codexRollout.ts';
 import { catalog as skillCatalog } from './skills.ts';
+import { guessReset, markLimited } from './usage.ts';
 import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolEntry } from './verify.ts';
 import {
   ROLE_VIEW,
@@ -28,6 +29,7 @@ import {
   type Task,
   type TaskStatus,
   type TriggerEvent,
+  ROLE_LABEL_TR,
 } from './types.ts';
 
 /** token -> agent, for the hook and MCP endpoints. */
@@ -108,6 +110,7 @@ export class ProjectRuntime {
       this.project = { ...project, hold: { ...project.hold, state: 'paused' } };
       db.projects.setHold(project.id, this.project.hold);
     }
+    this.scheduleHoldResume();
     this.scheduleHeartbeat();
   }
 
@@ -163,6 +166,7 @@ export class ProjectRuntime {
         if (phase === 'done') this.fire('compact', `${role} compacted its context`);
       },
       onEvent: (type, text) => this.event(type, text),
+      onLimit: (info) => this.onLimit(role, info),
       onSubagent: (ev) => this.onSubagent(role, ev),
       onToolDone: (t) => {
         const log = this.toolLog[role];
@@ -342,17 +346,26 @@ export class ProjectRuntime {
    * The user's pause: agents mid-turn are asked to reach a safe point and stop; nothing else is delivered
    * (mail between agents, wake-ups, heartbeats, full-auto, stall alerts) until resume. The user's own messages still go through.
    */
-  async hold(force = false) {
+  async hold(force = false, why: { reason?: 'user' | 'limit' | 'memory'; resumeAt?: number | null; note?: string | null; alsoResume?: Role[] } = {}) {
     if (this.project.hold && !force) return;
     if (this.driveTimer) clearTimeout(this.driveTimer);
     this.driveTimer = null;
     const busy = this.busyRoles();
     if (!this.project.hold) {
-      this.setHold({ state: busy.length ? 'pausing' : 'paused', since: Date.now(), interrupted: busy });
+      const interrupted = [...new Set([...busy, ...(why.alsoResume ?? [])])];
+      this.setHold({
+        state: busy.length ? 'pausing' : 'paused',
+        since: Date.now(),
+        interrupted,
+        reason: why.reason ?? 'user',
+        resumeAt: why.resumeAt ?? null,
+        note: why.note ?? null,
+      });
       for (const r of busy) {
         if (this.agents[r]?.canSteer) this.post({ sender: 'system', recipient: r, kind: 'system', wake: false, steer: true, text: PAUSE_TEXT });
       }
-      this.event('project', `paused by the user${busy.length ? `; ${busy.join(', ')} bringing work to a safe point` : ''}`);
+      this.event('project', `paused (${why.reason ?? 'user'})${busy.length ? `; ${busy.join(', ')} bringing work to a safe point` : ''}${why.note ? ` — ${why.note}` : ''}`);
+      this.scheduleHoldResume();
     }
     if (force) {
       // "Stop now": cut the running turns instead of waiting for a safe point.
@@ -362,6 +375,48 @@ export class ProjectRuntime {
     this.checkHold();
   }
 
+  private holdResumeTimer: NodeJS.Timeout | null = null;
+  /** A pause with resumeAt (usage limit, memory) lifts itself; survives daemon restarts via the stored hold. */
+  private scheduleHoldResume() {
+    if (this.holdResumeTimer) clearTimeout(this.holdResumeTimer);
+    this.holdResumeTimer = null;
+    const at = this.project.hold?.resumeAt;
+    if (!at) return;
+    this.holdResumeTimer = setTimeout(
+      () => {
+        const h = this.project.hold;
+        if (h && h.resumeAt === at) {
+          this.event('project', `automatic resume (${h.reason ?? 'user'} pause ended)`);
+          void this.unhold('auto');
+        }
+      },
+      Math.max(1000, Math.min(at - Date.now(), 2 ** 31 - 1)),
+    );
+  }
+
+  /** An agent hit its AI's usage limit: the whole project waits for the reset, then goes on by itself. */
+  onLimit(role: Role, info: { provider: 'claude' | 'codex'; text: string; resetsAt: number | null }) {
+    const resetsAt = info.resetsAt ?? guessReset(info.provider);
+    // Unknown reset: try again in 30 minutes (another limit hit simply pauses again).
+    const resumeAt = (resetsAt ?? Date.now() + 30 * 60_000) + 90_000;
+    markLimited(info.provider, resumeAt);
+    const name = info.provider === 'claude' ? 'Claude' : 'Codex';
+    const when = new Date(resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    const note = `${name} kullanım limiti doldu (${ROLE_LABEL_TR[role]}); ${resetsAt ? '' : 'sıfırlanma saati bilinmiyor, '}${when}'de kendiliğinden devam edecek`;
+    this.event('limit', `${role}: ${clip(info.text, 200)} → resume at ${new Date(resumeAt).toISOString()}`);
+    const h = this.project.hold;
+    if (h && h.reason !== 'limit') return; // the user's own pause wins; they resume by hand
+    if (h) {
+      // Already waiting on a limit: move the resume time if this one lifts later.
+      if ((h.resumeAt ?? 0) < resumeAt) {
+        this.setHold({ ...h, resumeAt, note, interrupted: [...new Set([...h.interrupted, role])] });
+        this.scheduleHoldResume();
+      }
+      return;
+    }
+    void this.hold(false, { reason: 'limit', resumeAt, note, alsoResume: [role] });
+  }
+
   private checkHold() {
     const h = this.project.hold;
     if (h?.state !== 'pausing' || this.busyRoles().length) return;
@@ -369,16 +424,18 @@ export class ProjectRuntime {
     this.event('project', 'paused: every agent stopped at a safe point');
   }
 
-  async unhold() {
+  async unhold(by: 'user' | 'auto' = 'user') {
     const h = this.project.hold;
     if (!h) return;
     // Pause notices a busy agent never got are pointless now.
     const stale = ROLES.flatMap((r) => db.messages.pending(this.project.id, r)).filter(isPauseNotice);
     if (stale.length) db.messages.markDelivered(stale.map((m) => m.id));
     this.setHold(null);
+    if (this.holdResumeTimer) clearTimeout(this.holdResumeTimer);
+    this.holdResumeTimer = null;
     this.autoWakes = 0;
     this.driveStreak = 0;
-    this.event('project', `resumed by the user after ${ago(h.since)}`);
+    this.event('project', `resumed ${by === 'auto' ? 'automatically' : 'by the user'} after ${ago(h.since)}`);
     for (const r of h.interrupted) if (this.agents[r]) this.post({ sender: 'system', recipient: r, kind: 'system', text: RESUME_TEXT });
     for (const r of ROLES) void this.pump(r);
     for (const [taskId, claim] of this.deferredVerify.splice(0)) void this.verifyPipeline(taskId, claim);

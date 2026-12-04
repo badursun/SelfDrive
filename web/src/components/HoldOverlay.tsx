@@ -40,7 +40,10 @@ export function HoldOverlay({ project, agents }: { project: Project; agents: Rec
     return (
       <div className="hold-pill">
         {pausing ? <Loader2 className="spin" /> : <Pause />}
-        <span>{pausing ? 'Duraklatılıyor…' : `Duraklatıldı · ${since(h.since)}`}</span>
+        <span>
+          {h.reason === 'limit' ? 'Limit doldu' : pausing ? 'Duraklatılıyor…' : `Duraklatıldı · ${since(h.since)}`}
+          {h.resumeAt ? ` · ${new Date(h.resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de devam` : ''}
+        </span>
         <button className="primary with-icon" disabled={busy} onClick={() => call('unhold')}>
           <Play /> Devam et
         </button>
@@ -54,7 +57,13 @@ export function HoldOverlay({ project, agents }: { project: Project; agents: Rec
     <div className="hold-overlay">
       <div className="hold-box">
         <div className={`hold-icon ${pausing ? 'pausing' : ''}`}>{pausing ? <Loader2 className="spin" /> : <Pause />}</div>
-        <h2>{pausing ? 'Duraklatılıyor…' : 'Duraklatıldı'}</h2>
+        <h2>{h.reason === 'limit' ? 'Kullanım limiti doldu' : h.reason === 'memory' ? 'Bellek baskısı: duraklatıldı' : pausing ? 'Duraklatılıyor…' : 'Duraklatıldı'}</h2>
+        {h.note && <p className="hold-note">{h.note}</p>}
+        {h.resumeAt && (
+          <p className="small">
+            Otomatik devam: <b>{new Date(h.resumeAt).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b>
+          </p>
+        )}
         <p className="muted">
           {pausing
             ? 'Çalışan ajanlar elindeki işi güvenli bir noktaya getirip duruyor. Yeni iş başlamıyor; ajanlar arası mesajlar, uyandırmalar ve heartbeat bekletiliyor.'

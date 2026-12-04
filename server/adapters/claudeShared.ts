@@ -86,6 +86,7 @@ export function claudeHookSettings(hookUrl: string, opts: { lifecycle: boolean }
       SessionStart: hook('SessionStart'),
       UserPromptSubmit: hook('UserPromptSubmit'),
       Stop: hook('Stop'),
+      StopFailure: hook('StopFailure'),
       Notification: hook('Notification'),
     });
   return {

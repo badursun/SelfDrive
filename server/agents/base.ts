@@ -35,6 +35,8 @@ export interface AgentHost {
   onTurnEnd(info: TurnEnd): void;
   onCompact(phase: 'start' | 'done'): void;
   onEvent(type: string, text: string): void;
+  /** The AI refused work because a usage limit was hit; `resetsAt` (ms) when known. */
+  onLimit(info: { provider: 'claude' | 'codex'; text: string; resetsAt: number | null }): void;
   /** Subagent lifecycle seen by the transport (Claude hooks, Codex items). */
   onSubagent(ev: SubagentEvent): void;
   /** Last size the browser's terminal reported, so a (re)started TUI draws at the right width. */

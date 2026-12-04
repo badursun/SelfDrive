@@ -17,6 +17,7 @@ import { hasRestartPlan, resumeAfterRestart, safeRestart, updateState } from './
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { metrics, startMetrics } from './sysmetrics.ts';
+import { startUsage, usageView } from './usage.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
 import { buildMcpServer, toolsFor } from './mcp.ts';
@@ -644,6 +645,7 @@ wss.on('connection', (ws) => {
   ws.send(JSON.stringify({ type: 'projects', projects: db.projects.list() } satisfies ServerMessage));
   ws.send(JSON.stringify({ type: 'global', settings: db.globalSettings.get(), caffeinated: caffeinated() } satisfies ServerMessage));
   ws.send(JSON.stringify({ type: 'update', state: updateState() } satisfies ServerMessage));
+  ws.send(JSON.stringify({ type: 'usage', usage: usageView() } satisfies ServerMessage));
 });
 
 bus.on('message', (msg: ServerMessage) => {
@@ -656,6 +658,7 @@ bus.on('message', (msg: ServerMessage) => {
 db.subagents.closeStale();
 startProcessWatch();
 startMetrics();
+startUsage();
 onAnyAgentStatus(() => updateCaffeinate());
 
 server.listen(PORT, HOST, () => {

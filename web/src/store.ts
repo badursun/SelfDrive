@@ -39,9 +39,10 @@ interface State {
   adapters: AdapterInfo[];
   global: { settings: GlobalSettings; caffeinated: boolean } | null;
   update: Extract<ServerMessage, { type: 'update' }>['state'] | null;
+  usage: Extract<ServerMessage, { type: 'usage' }>['usage'];
 }
 
-let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null };
+let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null, usage: [] };
 const subs = new Set<() => void>();
 const set = (fn: (s: State) => State) => {
   state = fn(state);
@@ -145,6 +146,9 @@ function reduce(msg: ServerMessage) {
         const rest = (p.attention ?? []).filter((a) => a.id !== msg.attention.id);
         return { ...p, attention: msg.attention.status === 'open' ? [...rest, msg.attention] : rest };
       });
+      break;
+    case 'usage':
+      set((s) => ({ ...s, usage: msg.usage }));
       break;
     case 'update':
       set((s) => ({ ...s, update: msg.state }));

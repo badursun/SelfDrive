@@ -476,6 +476,21 @@ export const evidence = {
 
 const GLOBAL_DEFAULTS: GlobalSettings = { caffeinate: 'running', caffeinateDisplay: false, autoResume: false, language: 'Turkish' };
 
+/** Small JSON values that survive restarts (usage snapshots, …). */
+export const kv = {
+  get<T>(key: string): T | null {
+    const r = db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as Row | undefined;
+    try {
+      return r ? (JSON.parse(r.value) as T) : null;
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: unknown) {
+    db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
+  },
+};
+
 export const globalSettings = {
   get(): GlobalSettings {
     const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
