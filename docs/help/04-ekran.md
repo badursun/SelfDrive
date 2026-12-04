@@ -5,7 +5,7 @@
 | Bölge | Ne var |
 |---|---|
 | Sol | Projeler, kullanım (Claude / Codex), sistem (CPU, bellek, disk). Başlıklara tıklayınca katlanır. |
-| Üst çubuk | Başlat/kapat, duraklat, proje yolu, projelendirme, otopilot, tam otomatik, heartbeat, uyarılar |
+| Üst çubuk | Başlat/kapat, duraklat, proje yolu, projelendirme, üç hap (**Sürüş**, **Ritim**, **Koruma**), uyarılar |
 | Orta | Solda **Yönetici** (sohbet), sağda **Yazılımcı** (terminal). Renkler: yönetici mor, yazılımcı turuncu, denetçi camgöbeği. |
 | Alt | Kanban, geçmiş, iletişim, alt ajanlar, süreçler, akış, tetikleyiciler |
 | Sağ çubuk | Denetçi, doğrulama, skill'ler, belgeler, kontrol noktaları; en altta Bekçi |
@@ -35,6 +35,24 @@ Başlıktaki diğer düğmeler: turu durdur, context'i sıkıştır, yeniden ba�
 
 Bir ajan izin istediğinde ya da senden karar beklediğinde ekranın kenarı parlar, bir uyarı penceresi açılır ve (izin
 verdiysen) masaüstü bildirimi gelir. Uyarıyı "Sonra" ile ertelersen araç çubuğundaki zil ile geri açarsın.
+
+## Üst çubuktaki haplar
+
+Birbiriyle ilgili ayarlar tek bir hapta durur. Simgeler ayarın durumunu renkle söyler (açıksa renkli, kapalıysa soluk);
+üstüne gelince (telefonda dokununca) her ayarın adı, kısa açıklaması ve anahtarı açılır.
+
+| Hap | İçindekiler |
+|---|---|
+| **Sürüş** | Otopilot (pusula), Tam otomatik (şimşek) |
+| **Ritim** | Heartbeat (kalp; köşedeki sayı dakika), Tetikleyiciler (takvim; köşedeki sayı adet), "Şimdi uyandır" |
+| **Koruma** | Sigorta (kalkan; dolmaya yaklaşınca sarıya döner), Bekçi (göz; rengi Bekçi'nin durumu) |
+
+## Bana düşenler
+
+Sol çubuğun altındaki **zil**, tüm makinelerde seni bekleyenlerin toplamını gösterir. Tıklayınca açılan pencere makine
+makine ayrılır: ajanların soruları (seçenekliyse doğrudan yanıtlanır), limit ya da bellek yüzünden duraklayan projeler
+(**Devam et**), engelli görevler ve giriş yapılmamış ajan araçları (**Giriş yap**). **Aç** o projeyi ekrana getirir;
+başka bir makinedeyse ekran o makineye geçer.
 
 Sıradaki: [Kanban](05-kanban.md)
 

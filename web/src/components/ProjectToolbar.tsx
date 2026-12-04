@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import {
   AlarmClock,
   BellRing,
+  CalendarClock,
+  Eye,
   Check,
   ChevronDown,
   Copy,
@@ -22,7 +24,95 @@ import {
 } from 'lucide-react';
 import type { Project, ProjectSettings } from '../../../server/types.ts';
 import { api } from '../api.ts';
+import { useStore } from '../store.ts';
 import { Tip, useAlert, useConfirm } from './ui.tsx';
+
+/**
+ * A group of related toggles in one pill: icons only, separated, coloured by state. Hovering (or tapping) opens a
+ * panel where each setting has its name, a line of explanation and its switch — grouped, not hidden.
+ */
+// One pill open at a time (state in the toolbar); each pill has its own timer and only ever closes itself.
+function Pill({
+  name,
+  m,
+  children,
+  panel,
+  current,
+  setCurrent,
+}: {
+  name: string;
+  m: string;
+  children: ReactNode;
+  panel: ReactNode;
+  current: string | null;
+  setCurrent: (v: string | null | ((c: string | null) => string | null)) => void;
+}) {
+  const open = current === name;
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // closing reads the current value: this pill closing must not close the one that just opened
+  const setOpen = (v: boolean) => setCurrent((c) => (v ? name : c === name ? null : c));
+  const later = (v: boolean, ms: number) => {
+    clearTimeout(timer.current);
+    // another pill is already open: switch at once
+    if (v && current && current !== name) return setCurrent(name);
+    timer.current = setTimeout(() => setOpen(v), ms);
+  };
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          className={`pill ${open ? 'open' : ''}`}
+          aria-label={name}
+          data-m={m}
+          onPointerEnter={(e) => e.pointerType === 'mouse' && later(true, 140)}
+          onPointerLeave={(e) => e.pointerType === 'mouse' && later(false, 260)}
+        >
+          {children}
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="pop pill-pop"
+          align="end"
+          sideOffset={6}
+          onPointerEnter={() => clearTimeout(timer.current)}
+          onPointerLeave={(e) => e.pointerType === 'mouse' && later(false, 260)}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          // a hover panel neither takes focus nor gives it back on close: handing focus back to the previous pill
+          // counted as "focus outside" for the next one and closed it at once
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onFocusOutside={(e) => e.preventDefault()}
+        >
+          <div className="pill-title">{name}</div>
+          {panel}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+const Seg = ({ on, tone = '', title, children }: { on: boolean; tone?: string; title: string; children: ReactNode }) => (
+  <span className={`pill-seg ${on ? 'on' : ''} ${tone}`} title={title}>
+    {children}
+  </span>
+);
+/** A row in a pill panel: icon, name + explanation, control on the right. */
+const Row = ({ icon, title, hint, children }: { icon: ReactNode; title: ReactNode; hint: ReactNode; children?: ReactNode }) => (
+  <div className="pill-row">
+    <span className="pill-row-ic">{icon}</span>
+    <span className="pill-row-text">
+      <b>{title}</b>
+      <span>{hint}</span>
+    </span>
+    {children && <span className="pill-row-ctl">{children}</span>}
+  </div>
+);
+const Switch = ({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) => (
+  <span className="sp-switch mini">
+    <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
+    <span className="sp-switch-ui" />
+  </span>
+);
+const hm = (t: number) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 
 const HEARTBEATS = [0, 5, 10, 15, 30, 60];
 const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~');
@@ -37,6 +127,8 @@ export function ProjectToolbar({
   peek = false,
   onExpandHold,
   onPlan,
+  onOpenTriggers,
+  onOpenWatchdog,
 }: {
   project: Project;
   live: boolean;
@@ -47,11 +139,22 @@ export function ProjectToolbar({
   peek?: boolean;
   onExpandHold?: () => void;
   onPlan?: () => void;
+  onOpenTriggers?: () => void;
+  onOpenWatchdog?: () => void;
 }) {
   const s = project.settings;
+  const runtime = useStore((st) => st.byId[project.id]?.runtime);
+  const triggers = useStore((st) => st.byId[project.id]?.triggers ?? []);
+  const wd = useStore((st) => st.watchdog);
+  const g = useStore((st) => st.global);
+  const wdOn = !!g?.settings.watchdog.enabled;
+  const wakes = runtime?.autoWakes ?? 0;
+  const fuseTone = !s.maxAutoWakes ? 'dim' : wakes >= s.maxAutoWakes * 0.7 ? 'warn' : 'ok';
+  const activeTriggers = triggers.filter((t: any) => t.enabled !== false).length;
   const confirm = useConfirm();
   const alert = useAlert();
   const [copied, setCopied] = useState(false);
+  const [pill, setPill] = useState<string | null>(null);
   const call = (method: string, path: string, body?: unknown) => api(method, path, body).catch((e) => alert('İşlem yapılamadı', e.message));
   const save = (patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${project.id}`, { settings: { ...s, ...patch } });
 
@@ -165,63 +268,137 @@ export function ProjectToolbar({
             </button>
           </Tip>
         )}
-        <Tip label={`Otopilot ${s.autopilot ? 'açık' : 'kapalı'}`} hint="Açıkken ajanlar birbirini kendiliğinden uyandırır; kapalıyken yalnızca sen yönetirsin">
-          <button data-m="Otopilot" className={`pbar-btn toggle-btn ${s.autopilot ? 'on' : ''}`} onClick={() => save({ autopilot: !s.autopilot })} aria-pressed={s.autopilot}>
+        <Pill
+          current={pill}
+          setCurrent={setPill}
+          name="Sürüş"
+          m="Sürüş"
+          panel={
+            <>
+              <Row icon={<Navigation2 />} title="Otopilot" hint="Ajanlar birbirini kendiliğinden uyandırır; kapalıyken yalnızca sen yönetirsin.">
+                <Switch on={s.autopilot} onChange={(v) => void save({ autopilot: v })} label="Otopilot" />
+              </Row>
+              <Row icon={<Zap />} title="Tam otomatik" hint="Onaylar kendiliğinden geçilir; board bitene kadar kendi ilerler (gece çalışması).">
+                <Switch on={s.fullAuto} onChange={() => void toggleFullAuto()} label="Tam otomatik" />
+              </Row>
+            </>
+          }
+        >
+          <Seg on={s.autopilot} title={`Otopilot ${s.autopilot ? 'açık' : 'kapalı'}`}>
             <Navigation2 />
-          </button>
-        </Tip>
-        <Tip label={`Tam otomatik ${s.fullAuto ? 'açık' : 'kapalı'}`} hint="Onaylar otomatik geçilir; board bitene kadar kendi ilerler">
-          <button data-m="Tam oto" className={`pbar-btn toggle-btn auto ${s.fullAuto ? 'on' : ''}`} onClick={toggleFullAuto} aria-pressed={s.fullAuto}>
+          </Seg>
+          <i className="pill-sep" />
+          <Seg on={s.fullAuto} tone="hot" title={`Tam otomatik ${s.fullAuto ? 'açık' : 'kapalı'}`}>
             <Zap />
-          </button>
-        </Tip>
+          </Seg>
+        </Pill>
 
-        <Popover.Root>
-          <Tip label="Heartbeat ve sigorta" hint={`Yönetici ${s.heartbeatMin ? `${s.heartbeatMin} dk'da bir` : 'kendiliğinden hiç'} uyanır · sigorta ${s.maxAutoWakes || '∞'}`}>
-            <Popover.Trigger asChild>
-              <button data-m="Heartbeat" className={`pbar-btn wide ${s.heartbeatMin ? 'on-soft' : ''}`}>
-                <HeartPulse />
-                <span>{s.heartbeatMin ? `${s.heartbeatMin}dk` : 'kapalı'}</span>
-                <ChevronDown className="tiny" />
-              </button>
-            </Popover.Trigger>
-          </Tip>
-          <Popover.Portal>
-            <Popover.Content className="pop" align="end" sideOffset={6}>
-              <div className="pop-label">Heartbeat</div>
-              <div className="pop-hint">Yönetici bu aralıkla uyanıp durumu kontrol eder (yalnızca çalışırken).</div>
-              <div className="seg-row">
+        <Pill
+          current={pill}
+          setCurrent={setPill}
+          name="Ritim"
+          m="Ritim"
+          panel={
+            <>
+              <Row
+                icon={<HeartPulse />}
+                title="Heartbeat"
+                hint={
+                  s.heartbeatMin
+                    ? `Yönetici ${s.heartbeatMin} dk'da bir uyanıp durumu kontrol eder${runtime?.nextHeartbeat ? ` · sıradaki ${hm(runtime.nextHeartbeat)}` : ''}.`
+                    : 'Kapalı: yönetici yalnızca biri ona yazınca uyanır.'
+                }
+              />
+              <div className="seg-row pill-indent">
                 {[...new Set([...HEARTBEATS, s.heartbeatMin])]
                   .sort((a, b) => a - b)
                   .map((m) => (
-                    <button key={m} className={s.heartbeatMin === m ? 'active' : ''} onClick={() => save({ heartbeatMin: m })}>
+                    <button key={m} className={s.heartbeatMin === m ? 'active' : ''} onClick={() => void save({ heartbeatMin: m })}>
                       {m ? `${m}dk` : 'kapalı'}
                     </button>
                   ))}
               </div>
-              <div className="pop-sep" />
-              <div className="pop-label">
-                <ShieldAlert /> Sigorta
-              </div>
-              <div className="pop-hint">Sen yazmadan art arda en fazla kaç otomatik uyandırma. Aşılırsa otopilot durur. 0 = sınırsız.</div>
-              <input
-                type="number"
-                min={0}
-                max={1000}
-                defaultValue={s.maxAutoWakes}
-                onBlur={(e) => save({ maxAutoWakes: Math.max(0, Number(e.target.value) || 0) })}
-                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              />
-              <Popover.Arrow className="pop-arrow" />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
+              <Row icon={<CalendarClock />} title="Tetikleyiciler" hint={activeTriggers ? `${activeTriggers} tetikleyici kurulu (zamana ya da olaya bağlı mesajlar).` : 'Kurulu tetikleyici yok.'}>
+                {onOpenTriggers && (
+                  <button className="ghost small-btn" onClick={onOpenTriggers}>
+                    Aç
+                  </button>
+                )}
+              </Row>
+              <Row icon={<AlarmClock />} title="Şimdi uyandır" hint="Yönetici bir tur atıp durumu kontrol eder ve işi ilerletir.">
+                <button className="small-btn" onClick={() => void call('POST', `/projects/${project.id}/agents/manager/wake`)}>
+                  Uyandır
+                </button>
+              </Row>
+            </>
+          }
+        >
+          <Seg on={!!s.heartbeatMin} title={s.heartbeatMin ? `Heartbeat ${s.heartbeatMin} dk` : 'Heartbeat kapalı'}>
+            <HeartPulse />
+            {!!s.heartbeatMin && <sub>{s.heartbeatMin}</sub>}
+          </Seg>
+          <i className="pill-sep" />
+          <Seg on={activeTriggers > 0} title={`${activeTriggers} tetikleyici`}>
+            <CalendarClock />
+            {activeTriggers > 0 && <sub>{activeTriggers}</sub>}
+          </Seg>
+        </Pill>
 
-        <Tip label="Yöneticiyi uyandır" hint="Durumu kontrol edip işi ilerletmesi için bir tur başlatır">
-          <button data-m="Uyandır" className="pbar-btn" onClick={() => call('POST', `/projects/${project.id}/agents/manager/wake`)}>
-            <AlarmClock />
-          </button>
-        </Tip>
+        <Pill
+          current={pill}
+          setCurrent={setPill}
+          name="Koruma"
+          m="Koruma"
+          panel={
+            <>
+              <Row
+                icon={<ShieldAlert />}
+                title="Sigorta"
+                hint={
+                  s.maxAutoWakes
+                    ? `Sen yazmadan art arda en fazla ${s.maxAutoWakes} otomatik uyandırma; aşılırsa otopilot durur. Şu an ${wakes}.`
+                    : 'Sınırsız: otomatik uyandırmalar hiç durdurulmaz.'
+                }
+              >
+                <input
+                  className="pill-num"
+                  type="number"
+                  min={0}
+                  max={1000}
+                  defaultValue={s.maxAutoWakes}
+                  title="0 = sınırsız"
+                  onBlur={(e) => void save({ maxAutoWakes: Math.max(0, Number(e.target.value) || 0) })}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                />
+              </Row>
+              {!!s.maxAutoWakes && (
+                <div className="pill-meter pill-indent">
+                  <div className={fuseTone} style={{ width: `${Math.min(100, (wakes / s.maxAutoWakes) * 100)}%` }} />
+                </div>
+              )}
+              <Row
+                icon={<Eye />}
+                title="Bekçi"
+                hint={wdOn ? `Uzun komutları, belleği ve limitleri izliyor (${wd?.mood === 'alert' ? 'dikkat istiyor' : wd?.mood === 'watch' ? 'bir şeyi izliyor' : 'her şey yolunda'}). Tüm projeler için.` : 'Kapalı. Tüm projeler için geçerli.'}
+              >
+                <Switch on={wdOn} onChange={(v) => g && void api('PUT', '/global', { watchdog: { ...g.settings.watchdog, enabled: v } })} label="Bekçi" />
+              </Row>
+              {onOpenWatchdog && (
+                <button className="ghost small-btn pill-indent" onClick={onOpenWatchdog}>
+                  Bekçi'nin ayrıntıları…
+                </button>
+              )}
+            </>
+          }
+        >
+          <Seg on={!!s.maxAutoWakes} tone={`fuse-${fuseTone}`} title={s.maxAutoWakes ? `Sigorta ${wakes}/${s.maxAutoWakes}` : 'Sigorta sınırsız'}>
+            <ShieldAlert />
+          </Seg>
+          <i className="pill-sep" />
+          <Seg on={wdOn} tone={`mood-${wdOn ? (wd?.mood ?? 'ok') : 'sleep'}`} title={`Bekçi ${wdOn ? 'açık' : 'kapalı'}`}>
+            <Eye />
+          </Seg>
+        </Pill>
 
         {alerts > 0 && (
           <Tip label={`${alerts} ajan seni bekliyor`} hint="Tıkla: uyarıları göster">
@@ -248,13 +425,7 @@ export function ProjectToolbar({
               <DropdownMenu.Item className="menu-item" onSelect={() => void navigator.clipboard?.writeText(project.path)}>
                 <Copy /> Yolu kopyala
               </DropdownMenu.Item>
-              <DropdownMenu.Separator className="menu-sep" />
-              <DropdownMenu.CheckboxItem className="menu-item" checked={s.autopilot} onCheckedChange={(v) => save({ autopilot: !!v })}>
-                <span className="menu-check">{s.autopilot && <Check />}</span> Otopilot
-              </DropdownMenu.CheckboxItem>
-              <DropdownMenu.CheckboxItem className="menu-item" checked={s.fullAuto} onCheckedChange={() => void toggleFullAuto()}>
-                <span className="menu-check">{s.fullAuto && <Check />}</span> Tam otomatik
-              </DropdownMenu.CheckboxItem>
+
               <DropdownMenu.Separator className="menu-sep" />
               <DropdownMenu.Item className="menu-item danger" onSelect={() => void remove()}>
                 <Trash2 /> Projeyi kaldır…

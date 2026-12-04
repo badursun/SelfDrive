@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronDown, Download, KeyRound, Monitor, Plus, RefreshCw, Search, Trash2, Wrench } from 'lucide-react';
 import { ToolsModal } from './Tools.tsx';
+import { consumeOpenTools } from './Inbox.tsx';
 import { api, machine, onConnection, switchMachine } from '../api.ts';
 import { Modal } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
@@ -54,6 +55,13 @@ export function MachineSwitcher() {
   const [s, load] = useMesh();
   const [open, setOpen] = useState(false);
   const [tools, setTools] = useState(false);
+  // "Giriş yap" in the inbox: open the tools dialog (after a machine switch, or right away on this one)
+  useEffect(() => {
+    if (consumeOpenTools()) setTools(true);
+    const on = () => consumeOpenTools() && setTools(true);
+    window.addEventListener('selfdrive:open-tools', on);
+    return () => window.removeEventListener('selfdrive:open-tools', on);
+  }, []);
   const remote = machine ? s?.peers.find((p) => p.id === machine) : null;
   // The live connection to the shown machine came back or dropped: ask the daemon to re-check now.
   useEffect(

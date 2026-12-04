@@ -210,6 +210,8 @@ export function ProjectView({ project }: { project: Project }) {
         peek={holdPeek}
         onExpandHold={() => setHoldPeek(false)}
         onPlan={() => setPlanOpen(true)}
+        onOpenTriggers={() => (setTab('triggers'), bottom.current?.expand(), narrow && setMtab('board'))}
+        onOpenWatchdog={() => setGuardOpen(true)}
       />
       {project.planning && project.planning.stage !== 'accepted' && !planOpen && (
         <div className="away-banner plan">

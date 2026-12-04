@@ -109,7 +109,7 @@ Ajanların okuması gereken belgeler (projelendirmenin yazdıkları dahil). Sağ
 | Bekçi | Takılan komut, bellek, limit, bekleyen karar | Sağ çubuğun en altı |
 | Duraklat | Ajanları güvenli noktada durdur, sonra devam | Araç çubuğu |
 | Güvenli yeniden başlatma | Güncelleme sonrası kaldığı yerden devam | Ayarlar → Sistem |
-| Uyarılar | Ajan senden bir şey beklediğinde | Araç çubuğunda zil |
+| Uyarılar | Ajan senden bir şey beklediğinde | Araç çubuğunda zil; tüm makineler için sol alttaki zil (Bana düşenler) |
 | Bildirim ve efektler | Ekran parlaması, ses, masaüstü bildirimi | Ayarlar |
 
 Sıradaki: [Makineler](11-makineler.md)

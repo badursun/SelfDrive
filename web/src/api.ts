@@ -26,6 +26,19 @@ export function switchMachine(id: string | null) {
   location.reload();
 }
 
+/** A request to a given machine regardless of the one on screen: null = this machine, else a paired one. */
+export async function apiAt<T = any>(on: string | null, method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${on ? `/m/${encodeURIComponent(on)}` : ''}/api${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-selfdrive': '1' },
+    credentials: 'same-origin',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data as T;
+}
+
 const unauthorized = new Set<() => void>();
 /** Called when the session is gone (expired, password changed elsewhere, logged out). */
 export function onUnauthorized(l: () => void) {

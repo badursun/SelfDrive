@@ -8,6 +8,7 @@ Araç çubuğundaki **şimşek simgesi**. Açıkken:
 - Ajanlar boşta kalırsa ve panoda iş varsa yönetici dürtülür.
 - Bir faz bitince ayara göre sana sorulur ya da sıradaki faza geçilir.
 
+Bu ayarlar üst çubuktaki **Sürüş**, **Ritim** ve **Koruma** haplarındadır; üstüne gelince açılır.
 **Otopilot** (pusula simgesi) ajanların birbirini kendiliğinden uyandırmasıdır; kapalıyken yalnızca sen yönetirsin.
 **Heartbeat** yöneticiyi belirli aralıklarla uyandırır. **Sigorta**, sen bir şey yazmadan yapılabilecek otomatik uyandırma
 sayısını sınırlar; dolunca otopilot kapanır ve sana sorulur. Gece çalışması için sınırı yükselt ya da 0 (sınırsız) yap.

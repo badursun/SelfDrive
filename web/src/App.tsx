@@ -1,4 +1,5 @@
 import { MachineSwitcher, RemoteDown } from './components/Machines.tsx';
+import { InboxBell } from './components/Inbox.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels';
 import { machine, onConnection } from './api.ts';
@@ -210,6 +211,7 @@ export function App() {
             </button>
           ))}
           <div className="spacer" />
+          <InboxBell onOpenProject={(id) => (setActive(id), setDrawer(false))} />
           <button className="help-btn" title="Kullanım kılavuzu" onClick={() => setHelp(true)}>
             <HelpIcon />
           </button>

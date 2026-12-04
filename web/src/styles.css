@@ -7486,3 +7486,345 @@ html[data-theme='light'] .wd-hero-img {
     display: none;
   }
 }
+
+/* ---------- toolbar pills: related toggles grouped, icons coloured by state ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 28px;
+  padding: 0 3px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--line2) !important;
+  background: var(--sunken) !important;
+  cursor: pointer;
+}
+.pill:hover,
+.pill.open {
+  border-color: color-mix(in srgb, var(--accent2) 55%, var(--line2)) !important;
+  background: var(--ov) !important;
+}
+.pill-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line2);
+  margin: 0 1px;
+}
+.pill-seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  border-radius: 11px;
+  color: var(--muted);
+  opacity: 0.55;
+}
+.pill-seg svg {
+  width: 15px;
+  height: 15px;
+}
+.pill-seg.on {
+  opacity: 1;
+  color: var(--ok);
+}
+.pill-seg.on.hot {
+  color: var(--auto);
+}
+.pill-seg sub {
+  position: absolute;
+  right: -1px;
+  bottom: -3px;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: inherit;
+}
+.pill-seg.on.fuse-warn {
+  color: var(--warn);
+}
+.pill-seg.on.fuse-ok {
+  color: var(--ok);
+}
+.pill-seg.mood-watch {
+  color: var(--warn);
+}
+.pill-seg.mood-alert {
+  color: var(--bad);
+}
+.pill-seg.mood-act {
+  color: var(--accent2);
+}
+.pill-pop {
+  width: 330px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px !important;
+}
+.pill-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.pill-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.pill-row-ic {
+  flex-shrink: 0;
+  width: 18px;
+  padding-top: 1px;
+  color: var(--accent2);
+}
+.pill-row-ic svg {
+  width: 16px;
+  height: 16px;
+}
+.pill-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.pill-row-text span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.pill-row-ctl {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+.pill-indent {
+  margin-left: 27px;
+  align-self: flex-start;
+}
+.pill-num {
+  width: 58px;
+  padding: 2px 6px !important;
+}
+.pill-meter {
+  height: 4px;
+  width: calc(100% - 27px);
+  border-radius: 2px;
+  background: var(--line2);
+  overflow: hidden;
+  margin-top: -4px;
+}
+.pill-meter > div {
+  height: 100%;
+  background: var(--ok);
+}
+.pill-meter > div.warn {
+  background: var(--warn);
+}
+.small-btn {
+  font-size: 12px;
+  padding: 3px 9px !important;
+}
+@media (max-width: 860px) {
+  .pbar-group .pill[data-m] {
+    flex-direction: row;
+    height: 30px !important;
+    position: relative;
+    margin-bottom: 10px;
+  }
+  .pbar-group .pill[data-m]::after {
+    content: attr(data-m);
+    position: absolute;
+    left: 50%;
+    bottom: -13px;
+    transform: translateX(-50%);
+    font-size: 9.5px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill-pop {
+    width: min(330px, 92vw);
+  }
+}
+
+/* ---------- Bana düşenler (inbox across machines) ---------- */
+.inbox-bell {
+  position: relative;
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none !important;
+  background: none !important;
+  color: #8b8b8b;
+}
+.inbox-bell svg {
+  width: 20px;
+  height: 20px;
+}
+.inbox-bell:hover,
+.inbox-bell.has {
+  color: #fff;
+}
+.inbox-count {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.inbox-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.inbox-machine {
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.inbox-machine h4 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.inbox-machine.clear h4 {
+  border-bottom: none;
+}
+.inbox-machine h4 svg {
+  width: 15px;
+  height: 15px;
+}
+.inbox-n {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 11px;
+  text-align: center;
+}
+.inbox-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.inbox-item:last-child {
+  border-bottom: none;
+}
+.inbox-ic {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.k-ask .inbox-ic {
+  color: var(--warn);
+}
+.k-hold .inbox-ic {
+  color: var(--accent2);
+}
+.k-blocked .inbox-ic {
+  color: var(--bad);
+}
+.k-login .inbox-ic {
+  color: var(--auto);
+}
+.inbox-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.inbox-meta {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.role-chip {
+  font-size: 10.5px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--role-c, var(--muted)) 22%, transparent);
+  color: var(--role-c, var(--text));
+}
+.role-chip.r-manager {
+  --role-c: var(--role-manager, #a78bfa);
+}
+.role-chip.r-developer {
+  --role-c: var(--role-developer, #f59e0b);
+}
+.role-chip.r-auditor {
+  --role-c: var(--role-auditor, #2dd4bf);
+}
+.inbox-title {
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.inbox-detail {
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.inbox-opts {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.inbox-opts button {
+  font-size: 12px;
+  padding: 3px 9px !important;
+}
+.inbox-acts {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.inbox-acts button {
+  font-size: 12px;
+  padding: 4px 10px !important;
+}
+@media (max-width: 860px) {
+  .inbox-item {
+    flex-wrap: wrap;
+  }
+  .inbox-acts {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

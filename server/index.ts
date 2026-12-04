@@ -181,6 +181,8 @@ function defaultSettings(): ProjectSettings {
 api.get('/adapters', wrap(() => adapterInfo()));
 
 // Agent CLIs on this machine: what is supported, installed, and installing/removing one (server/tools.ts).
+// Sign-in state, cached 10 minutes for the inbox; refreshed whenever the tools dialog asks.
+let loginCache: { at: number; v: Record<string, { loggedIn: boolean | null; detail: string }> } | null = null;
 api.get(
   '/tools',
   wrap(async () => {
@@ -217,6 +219,7 @@ api.get(
         out[t.id] = await tools.loginState(t.id, resolveBin(getAdapter(t.id)?.command ?? t.id));
       }),
     );
+    loginCache = { at: Date.now(), v: out };
     return out;
   }),
 );
@@ -238,6 +241,7 @@ api.post(
     const id = String(req.params.id);
     if (action === 'uninstall' && !tools.isManaged(resolveBin(getAdapter(id)?.command ?? '')))
       throw new Error('Yalnızca SelfDrive\'ın kurduğu araçlar buradan kaldırılabilir');
+    loginCache = null;
     const job = tools.runTool(id, action, () => bus.send({ type: 'tools', id, state: tools.toolJob(id)!.state }));
     return { job };
   }),
@@ -276,6 +280,71 @@ api.post(
 );
 
 api.get('/projects', wrap(() => db.projects.list()));
+
+// "Bana düşenler": everything on this machine that waits for the user, one list (the main machine merges the lists
+// of all paired machines). Sign-in state runs each CLI, so it is cached (see loginCache).
+api.get(
+  '/inbox',
+  wrap(async () => {
+    const items: {
+      kind: 'ask' | 'hold' | 'blocked' | 'login';
+      projectId?: string;
+      projectName?: string;
+      id?: number;
+      title: string;
+      detail?: string;
+      options?: string[];
+      approval?: boolean;
+      role?: string;
+      at: number;
+    }[] = [];
+    for (const p of db.projects.list()) {
+      for (const a of db.attention.open(p.id))
+        items.push({
+          kind: 'ask',
+          projectId: p.id,
+          projectName: p.name,
+          id: a.id,
+          role: a.role,
+          title: a.need,
+          detail: a.reason,
+          options: a.action ? [] : a.options,
+          approval: !!a.action,
+          at: a.createdAt,
+        });
+      if (p.hold && p.hold.reason && p.hold.reason !== 'user')
+        items.push({
+          kind: 'hold',
+          projectId: p.id,
+          projectName: p.name,
+          title: p.hold.reason === 'limit' ? 'Kullanım limiti: duraklatıldı' : 'Bellek baskısı: duraklatıldı',
+          detail: p.hold.resumeAt ? `${new Date(p.hold.resumeAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de kendiliğinden devam eder` : p.hold.note ?? undefined,
+          at: p.hold.since,
+        });
+      const blocked = db.tasks.list(p.id).filter((t) => t.status === 'blocked');
+      if (blocked.length)
+        items.push({
+          kind: 'blocked',
+          projectId: p.id,
+          projectName: p.name,
+          title: `${blocked.length} engelli görev`,
+          detail: blocked
+            .slice(0, 3)
+            .map((t) => `#${t.id} ${t.title}`)
+            .join(' · '),
+          at: Math.max(...blocked.map((t) => t.updatedAt ?? 0)),
+        });
+    }
+    if (!loginCache || Date.now() - loginCache.at > 10 * 60_000) {
+      const v: Record<string, { loggedIn: boolean | null; detail: string }> = {};
+      await Promise.all(tools.TOOL_SPECS.map(async (t) => (v[t.id] = await tools.loginState(t.id, resolveBin(getAdapter(t.id)?.command ?? t.id)))));
+      loginCache = { at: Date.now(), v };
+    }
+    for (const [id, st] of Object.entries(loginCache.v))
+      if (st.loggedIn === false) items.push({ kind: 'login', title: `${getAdapter(id)?.name ?? id}: giriş yapılmamış`, detail: 'Kurulu ama giriş yapılmadığı için ajan bu araçla çalışamaz.', at: 0 });
+    return { items };
+  }),
+);
 
 api.post(
   '/projects',
