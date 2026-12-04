@@ -653,6 +653,7 @@
     "other": "{n} коммита этой задачи будут откачены через «{cmd}»: история не удаляется, поверх добавляются откатывающие коммиты. Рабочая копия должна быть чистой. Менеджер получит заметку."
   },
   "bu görevin commit’i yok; geri alınacak bir şey yok": "у этой задачи нет коммитов; откатывать нечего",
+  "Bu kimlikle devam et": "Продолжить по ID",
   "Bu klasör bir git deposu değil (ya da hiç commit yok). Ortak proje için git ve bir uzak depo (origin) gerekir.": "Эта папка не git-репозиторий (или в нём нет коммитов). Для общего проекта нужны git и удалённый репозиторий (origin).",
   "Bu klasör boş.": "Эта папка пуста.",
   "Bu klasör için kayıtlı oturum bulunamadı.": "Для этой папки не найдено сохранённых сессий.",
@@ -1199,6 +1200,7 @@
   "listede yok: {path}": "нет в списке: {path}",
   "Listede yoksa adresi elle gir": "Если её нет в списке, введи адрес вручную",
   "listede yoksa model kimliğini yaz": "если модели нет в списке, введи её идентификатор",
+  "Listede yoksa oturum kimliğini yapıştır (ör. {example})": "Нет в списке? Вставь ID сессии (например, {example})",
   "Listeden çıkar": "Убрать из списка",
   "Listeden kaldır": "Удалить из списка",
   "Listeden sağlayıcıyı seç (ok tuşları + Enter). Abonelikle giriş bir bağlantı verir; API anahtarı da yapıştırılabilir.": "Выбери провайдера в списке (стрелки + Enter). Вход по подписке выдаёт ссылку; можно и вставить API-ключ.",

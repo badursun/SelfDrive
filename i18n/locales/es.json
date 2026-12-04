@@ -565,6 +565,7 @@
     "other": "Los {n} commits de esta tarea se revierten con \"{cmd}\": el historial no se borra, se añaden encima commits de reversión. El área de trabajo debe estar limpia. Se deja una nota al gestor."
   },
   "bu görevin commit’i yok; geri alınacak bir şey yok": "esta tarea no tiene commits; no hay nada que revertir",
+  "Bu kimlikle devam et": "Continuar con este ID",
   "Bu klasör bir git deposu değil (ya da hiç commit yok). Ortak proje için git ve bir uzak depo (origin) gerekir.": "Esta carpeta no es un repositorio git (o no tiene commits). Un proyecto compartido necesita git y un repositorio remoto (origin).",
   "Bu klasör boş.": "Esta carpeta está vacía.",
   "Bu klasör için kayıtlı oturum bulunamadı.": "No se encontraron sesiones guardadas para esta carpeta.",
@@ -1098,6 +1099,7 @@
   "listede yok: {path}": "no está en la lista: {path}",
   "Listede yoksa adresi elle gir": "Si no está en la lista, introduce la dirección a mano",
   "listede yoksa model kimliğini yaz": "si no está en la lista, escribe el ID del modelo",
+  "Listede yoksa oturum kimliğini yapıştır (ör. {example})": "¿No está en la lista? Pega el ID de la sesión (p. ej. {example})",
   "Listeden çıkar": "Quitar de la lista",
   "Listeden kaldır": "Quitar de la lista",
   "Listeden sağlayıcıyı seç (ok tuşları + Enter). Abonelikle giriş bir bağlantı verir; API anahtarı da yapıştırılabilir.": "Elige el proveedor en la lista (flechas + Enter). El inicio de sesión con suscripción te da un enlace; también puedes pegar una clave de API.",

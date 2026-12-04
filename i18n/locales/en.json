@@ -532,6 +532,7 @@
     "other": "This task's {n} commits are reverted with \"{cmd}\": history isn't deleted, reverting commits are added on top. The working tree must be clean. The manager gets a note."
   },
   "bu görevin commit’i yok; geri alınacak bir şey yok": "this task has no commits; nothing to revert",
+  "Bu kimlikle devam et": "Continue this id",
   "Bu klasör bir git deposu değil (ya da hiç commit yok). Ortak proje için git ve bir uzak depo (origin) gerekir.": "This folder isn't a git repository (or has no commits). A shared project needs git and a remote (origin).",
   "Bu klasör boş.": "This folder is empty.",
   "Bu klasör için kayıtlı oturum bulunamadı.": "No saved sessions found for this folder.",
@@ -1065,6 +1066,7 @@
   "listede yok: {path}": "not in the list: {path}",
   "Listede yoksa adresi elle gir": "If it's not in the list, enter the address by hand",
   "listede yoksa model kimliğini yaz": "if it's not in the list, type the model ID",
+  "Listede yoksa oturum kimliğini yapıştır (ör. {example})": "Not in the list? Paste the session id (e.g. {example})",
   "Listeden çıkar": "Remove from list",
   "Listeden kaldır": "Remove from list",
   "Listeden sağlayıcıyı seç (ok tuşları + Enter). Abonelikle giriş bir bağlantı verir; API anahtarı da yapıştırılabilir.": "Choose the provider from the list (arrow keys + Enter). Signing in with a subscription gives a link; you can also paste an API key.",

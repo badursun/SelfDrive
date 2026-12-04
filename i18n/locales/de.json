@@ -538,6 +538,7 @@
     "other": "Die {n} Commits dieser Aufgabe werden mit \"{cmd}\" rückgängig gemacht: Die Historie wird nicht gelöscht, es kommen Revert-Commits obendrauf. Der Arbeitsbereich muss sauber sein. Der Manager bekommt eine Notiz."
   },
   "bu görevin commit’i yok; geri alınacak bir şey yok": "diese Aufgabe hat keine Commits; nichts rückgängig zu machen",
+  "Bu kimlikle devam et": "Mit dieser ID fortsetzen",
   "Bu klasör bir git deposu değil (ya da hiç commit yok). Ortak proje için git ve bir uzak depo (origin) gerekir.": "Dieser Ordner ist kein Git-Repo (oder hat keine Commits). Ein gemeinsames Projekt braucht Git und ein Remote-Repo (origin).",
   "Bu klasör boş.": "Dieser Ordner ist leer.",
   "Bu klasör için kayıtlı oturum bulunamadı.": "Für diesen Ordner wurde keine gespeicherte Sitzung gefunden.",
@@ -1071,6 +1072,7 @@
   "listede yok: {path}": "nicht in der Liste: {path}",
   "Listede yoksa adresi elle gir": "Nicht in der Liste? Adresse manuell eingeben",
   "listede yoksa model kimliğini yaz": "nicht in der Liste? Modell-ID eingeben",
+  "Listede yoksa oturum kimliğini yapıştır (ör. {example})": "Nicht in der Liste? Sitzungs-ID einfügen (z. B. {example})",
   "Listeden çıkar": "Aus der Liste entfernen",
   "Listeden kaldır": "Aus der Liste entfernen",
   "Listeden sağlayıcıyı seç (ok tuşları + Enter). Abonelikle giriş bir bağlantı verir; API anahtarı da yapıştırılabilir.": "Wähle den Anbieter aus der Liste (Pfeiltasten + Enter). Die Anmeldung per Abo liefert einen Link; ein API-Schlüssel kann auch eingefügt werden.",

@@ -291,6 +291,9 @@ function SessionPicker({ project, role, onClose }: { project: Project; role: Rol
   const [data, setData] = useState<{ adapter: string; current: string | null; sessions: SessionInfo[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [manual, setManual] = useState('');
+  // a pasted id, link or log line: the UUID in it
+  const manualId = manual.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0] ?? '';
   const confirm = useConfirm();
   useEffect(() => {
     api('GET', `/projects/${project.id}/agents/${role}/sessions`).then(setData).catch((e) => setError(e.message));
@@ -357,6 +360,18 @@ function SessionPicker({ project, role, onClose }: { project: Project; role: Rol
           </li>
         ))}
       </ul>
+      <form
+        className="row session-manual"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (manualId) void pick(manualId);
+        }}
+      >
+        <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t('Listede yoksa oturum kimliğini yapıştır (ör. {example})', { example: '01a2316d-5c43-…' })} />
+        <button type="submit" disabled={!manualId || !!busy}>
+          {busy === manualId && manualId ? t('Açılıyor…') : t('Bu kimlikle devam et')}
+        </button>
+      </form>
     </Modal>
   );
 }
