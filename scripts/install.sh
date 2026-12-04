@@ -57,6 +57,8 @@ if [ "$(id -u)" = 0 ]; then
     useradd --system --create-home --home-dir /var/lib/selfdrive --shell /bin/bash selfdrive
   fi
   HOME_DIR="$(getent passwd selfdrive | cut -d: -f6)"
+  # the user's own home (CLIs write ~/.local, ~/.config, ~/.claude there), even if the folder existed before
+  mkdir -p "$HOME_DIR" && chown selfdrive: "$HOME_DIR" && chmod 750 "$HOME_DIR"
   AS() { su -s /bin/sh selfdrive -c "$*"; }
 else
   RUN_USER="$(id -un)"
