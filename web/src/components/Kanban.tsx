@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Evidence, ProjectSettings, Task, TaskComment, TaskHistoryItem, TaskPriority, TaskStatus, Verdict } from '../../../server/types.ts';
 import { phaseOf, phaseStatus, type PhaseInfo } from '../../../server/phases.ts';
+import { useNarrow } from '../narrow.ts';
 import { api } from '../api.ts';
 import { Markdown, Modal, timeOf } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
@@ -19,6 +20,15 @@ const PRIORITY_LABEL: Record<TaskPriority, string> = { low: 'düşük', normal: 
 
 /** Acceptance criteria are the "- [ ] …" lines of a description. */
 const criteriaCount = (d: string) => d.split('\n').filter((l) => /^\s*[-*]\s*\[[ xX]\]\s+\S/.test(l)).length;
+
+const EMPTY_COL: Record<TaskStatus, string> = {
+  backlog: 'Backlog boş. Sonraki fazların görevleri burada bekler.',
+  todo: 'Yapılacak görev yok. Yönetici sıradakileri buraya taşır.',
+  in_progress: 'Şu an üzerinde çalışılan görev yok.',
+  review: 'İncelemede bekleyen görev yok.',
+  blocked: 'Engelli görev yok.',
+  done: 'Henüz biten görev yok.',
+};
 
 export function Kanban({
   projectId,
@@ -60,8 +70,14 @@ export function Kanban({
   for (const e of evidence)
     if (e.taskId != null && e.kind === 'verdict' && ['fail', 'needs_evidence'].includes((e.data as Verdict)?.verdict)) rework.set(e.taskId, (rework.get(e.taskId) ?? 0) + 1);
   const [phase, setPhase] = useState<string | null>(null);
-  const ph = phaseStatus(tasks);
+  // Phone: one column at a time, picked from a row of chips (six side-by-side columns do not fit).
+  const narrow = useNarrow();
   const shown = phase ? tasks.filter((t) => phaseOf(t.title) === phase) : tasks;
+  const [mcolPick, setMcol] = useState<TaskStatus | null>(null);
+  // until the user picks one: the first column with work in it (doing → review → todo → blocked)
+  const mcol: TaskStatus =
+    mcolPick ?? (['in_progress', 'review', 'todo', 'blocked', 'backlog', 'done'] as TaskStatus[]).find((c) => shown.some((t) => t.status === c)) ?? 'todo';
+  const ph = phaseStatus(tasks);
   const wip = settings?.wipLimit ?? 0;
   const saveSettings = (patch: Partial<ProjectSettings>) =>
     settings && api('PATCH', `/projects/${projectId}`, { settings: { ...settings, ...patch } });
@@ -100,8 +116,17 @@ export function Kanban({
           )}
         </div>
       )}
-    <div className="kanban">
-      {COLUMNS.map((col) => {
+    {narrow && (
+      <div className="m-cols" role="tablist">
+        {COLUMNS.map((c) => (
+          <button key={c.id} className={`m-col-chip c-${c.id} ${mcol === c.id ? 'on' : ''}`} onClick={() => setMcol(c.id)}>
+            {c.label} <span>{shown.filter((t) => t.status === c.id).length}</span>
+          </button>
+        ))}
+      </div>
+    )}
+    <div className={`kanban ${narrow ? 'one' : ''}`}>
+      {COLUMNS.filter((c) => !narrow || c.id === mcol).map((col) => {
         const list = shown.filter((t) => t.status === col.id);
         return (
           <div
@@ -134,6 +159,7 @@ export function Kanban({
                 </button>
               )}
             </div>
+            {!list.length && <div className="col-empty muted small">{EMPTY_COL[col.id]}</div>}
             {list.slice(0, limit[col.id] ?? PAGE).map((t) => (
               <div
                 key={t.id}

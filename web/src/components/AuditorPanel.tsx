@@ -39,7 +39,7 @@ export function AuditorPanel({ project, status, items, flash }: { project: Proje
       <section className={`pane role-auditor is-${status.state} ${flash ? `flash-${flash}` : ''}`}>
         <AgentBar project={project} role="auditor" status={status} />
         {/* The panel is narrow, so the bar's activity text gets squeezed out: say it here in full, always. */}
-        <div className={`auditor-state s-${status.state}`}>
+        <div className={`auditor-state s-${status.state} desktop-only`}>
           <StateDot state={status.state} />
           <b>{STATE_LABEL[status.state]}</b>
           <span>{status.activity || (status.state === 'stopped' ? 'Başlat ile açılır; doğrulama gelince çalışır.' : '')}</span>

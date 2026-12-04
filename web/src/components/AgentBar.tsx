@@ -4,7 +4,9 @@ import { api } from '../api.ts';
 import { useStore } from '../store.ts';
 import { Modal, STATE_LABEL, StateDot } from './bits.tsx';
 import { Tip, useAlert, useConfirm } from './ui.tsx';
-import { History, Mail, RefreshCw, Minimize2, Play, Power, RotateCw, Square, SquarePen } from 'lucide-react';
+import { History, Mail, MoreHorizontal, RefreshCw, Minimize2, Play, Power, RotateCw, Settings2, Square, SquarePen } from 'lucide-react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { useNarrow } from '../narrow.ts';
 
 /** Shown until the adapter list (which asks each CLI for its models) has loaded. */
 const FALLBACK_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode' };
@@ -13,6 +15,8 @@ const ROLE_LABEL: Record<Role, string> = ROLE_LABEL_TR;
 export function AgentBar({ project, role, status }: { project: Project; role: Role; status: AgentStatus }) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
+  const narrow = useNarrow();
+  const [lineOpen, setLineOpen] = useState(false);
   const confirm = useConfirm();
   const alert = useAlert();
   const adapters = useStore((s) => s.adapters);
@@ -32,6 +36,105 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
     `${adapter?.name ?? cfg.adapter} · ${cfg.model ?? 'varsayılan model'}${cfg.effort ? ` · ${cfg.effort}` : ''}`,
     permTip,
   ];
+
+  const newSession = async () =>
+    (await confirm({
+      title: `${ROLE_LABEL[role]} için yeni oturum açılsın mı?`,
+      description: 'Ajan önceki konuşmayı hatırlamaz. Eski oturum silinmez; Oturumlar penceresinden geri dönebilirsin.',
+      confirmLabel: 'Yeni oturum',
+    })) && act('new-session');
+
+  // Phone: the tab already names the role; keep the tool, context and one clear action, the rest in a "⋯" menu.
+  if (narrow)
+    return (
+      <>
+      <div className={`agent-bar compact s-${status.state}`}>
+        <div className="ab-ctx-line" aria-hidden>
+          <div style={{ width: `${pct ?? 0}%` }} className={pct != null && pct > 80 ? 'hot' : ''} />
+        </div>
+        <button className={`ab-tool ${perm?.dangerous ? 'danger' : ''}`} onClick={() => setEditing(true)} title={`${modelTip[0]} · ${modelTip[1]} — tıkla: değiştir`}>
+          {perm?.dangerous && <span className="ab-tool-flag" aria-label="bypass: onay istemeden çalışır" />}
+          <span className="ab-tool-name">{adapter?.name ?? FALLBACK_NAME[cfg.adapter] ?? cfg.adapter}</span>
+        </button>
+        {/* the activity line below already says what it is doing; the state only when there is none */}
+        {!status.activity && <span className="ab-state">{STATE_LABEL[status.state]}</span>}
+        {pct != null && <span className={`ab-pct ${pct > 80 ? 'hot' : ''}`}>{pct}%</span>}
+        {status.queue > 0 && (
+          <span className="ab-flag" title={`${status.queue} mesaj sırada`}>
+            <Mail /> {status.queue}
+          </span>
+        )}
+        <span className="spacer" />
+        {running ? (
+          status.state === 'working' && (
+            <button className="ab-main" onClick={() => act('interrupt')} title="Çalışan turu durdur">
+              <Square /> Durdur
+            </button>
+          )
+        ) : (
+          <button className="ab-main start" onClick={() => act('start')} title="Kayıtlı oturumuyla açılır">
+            <Play /> Başlat
+          </button>
+        )}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <button className="ab-more" aria-label="Ajan işlemleri" title="Ajan işlemleri">
+              <MoreHorizontal />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="menu" align="end" sideOffset={6}>
+              <DropdownMenu.Label className="menu-label">
+                {ROLE_LABEL[role]} · {STATE_LABEL[status.state]}
+                {perm?.dangerous ? ' · bypass (onay istemez)' : ''}
+              </DropdownMenu.Label>
+              {running ? (
+                <>
+                  {status.state === 'working' && (
+                    <DropdownMenu.Item className="menu-item" onSelect={() => act('interrupt')}>
+                      <Square /> Çalışan turu durdur
+                    </DropdownMenu.Item>
+                  )}
+                  <DropdownMenu.Item className="menu-item" onSelect={() => act('compact')}>
+                    <Minimize2 /> Context'i sıkıştır
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item className="menu-item" onSelect={() => act('restart')}>
+                    <RotateCw /> Aynı oturumla yeniden başlat
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item className="menu-item danger" onSelect={() => act('stop')}>
+                    <Power /> Ajanı kapat
+                  </DropdownMenu.Item>
+                </>
+              ) : (
+                <DropdownMenu.Item className="menu-item" onSelect={() => act('start')}>
+                  <Play /> Başlat
+                </DropdownMenu.Item>
+              )}
+              <DropdownMenu.Separator className="menu-sep" />
+              <DropdownMenu.Item className="menu-item" onSelect={() => setPicking(true)}>
+                <History /> Oturumlar (eski konuşmadan devam et)
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className="menu-item" onSelect={() => void newSession()}>
+                <SquarePen /> Yeni oturum
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="menu-sep" />
+              <DropdownMenu.Item className="menu-item" onSelect={() => setEditing(true)}>
+                <Settings2 /> Araç, model ve yetki
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+        {editing && <AgentSettings project={project} role={role} onClose={() => setEditing(false)} />}
+        {picking && <SessionPicker project={project} role={role} onClose={() => setPicking(false)} />}
+      </div>
+      {status.activity && (
+        // What the agent is doing, one line; a tap shows all of it.
+        <button className={`ab-line s-${status.state} ${lineOpen ? 'open' : ''}`} onClick={() => setLineOpen(!lineOpen)}>
+          {status.activity}
+        </button>
+      )}
+      </>
+    );
 
   return (
     <div className={`agent-bar s-${status.state}`}>

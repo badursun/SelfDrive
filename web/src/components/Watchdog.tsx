@@ -26,7 +26,7 @@ export function WatchdogBuddy({ active, onClick }: { active: boolean; onClick: (
       className={`buddy mood-${mood} ${active ? 'active' : ''}`}
       onClick={onClick}
       title={`Bekçi: ${MOOD_TR[mood]}${worst ? ` — ${worst.label}: ${worst.detail}` : ''}`}
-      aria-label="Bekçi"
+      aria-label="Bekçi" data-m="Bekçi"
     >
       <img src={buttonImg} alt="" draggable={false} />
       <span className="buddy-dot" />

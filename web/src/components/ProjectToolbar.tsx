@@ -160,18 +160,18 @@ export function ProjectToolbar({
       <div className="pbar-group">
         {onPlan && (
           <Tip label="Projelendir" hint="Sihirbaz: ne yapılacak, teknoloji, belgeler ve kanban; sen onaylayınca iş başlar">
-            <button className={`pbar-btn toggle-btn ${project.planning && project.planning.stage !== 'accepted' ? 'on' : ''}`} onClick={onPlan}>
+            <button data-m="Planla" className={`pbar-btn toggle-btn ${project.planning && project.planning.stage !== 'accepted' ? 'on' : ''}`} onClick={onPlan}>
               <Wand2 />
             </button>
           </Tip>
         )}
         <Tip label={`Otopilot ${s.autopilot ? 'açık' : 'kapalı'}`} hint="Açıkken ajanlar birbirini kendiliğinden uyandırır; kapalıyken yalnızca sen yönetirsin">
-          <button className={`pbar-btn toggle-btn ${s.autopilot ? 'on' : ''}`} onClick={() => save({ autopilot: !s.autopilot })} aria-pressed={s.autopilot}>
+          <button data-m="Otopilot" className={`pbar-btn toggle-btn ${s.autopilot ? 'on' : ''}`} onClick={() => save({ autopilot: !s.autopilot })} aria-pressed={s.autopilot}>
             <Navigation2 />
           </button>
         </Tip>
         <Tip label={`Tam otomatik ${s.fullAuto ? 'açık' : 'kapalı'}`} hint="Onaylar otomatik geçilir; board bitene kadar kendi ilerler">
-          <button className={`pbar-btn toggle-btn auto ${s.fullAuto ? 'on' : ''}`} onClick={toggleFullAuto} aria-pressed={s.fullAuto}>
+          <button data-m="Tam oto" className={`pbar-btn toggle-btn auto ${s.fullAuto ? 'on' : ''}`} onClick={toggleFullAuto} aria-pressed={s.fullAuto}>
             <Zap />
           </button>
         </Tip>
@@ -179,7 +179,7 @@ export function ProjectToolbar({
         <Popover.Root>
           <Tip label="Heartbeat ve sigorta" hint={`Yönetici ${s.heartbeatMin ? `${s.heartbeatMin} dk'da bir` : 'kendiliğinden hiç'} uyanır · sigorta ${s.maxAutoWakes || '∞'}`}>
             <Popover.Trigger asChild>
-              <button className={`pbar-btn wide ${s.heartbeatMin ? 'on-soft' : ''}`}>
+              <button data-m="Heartbeat" className={`pbar-btn wide ${s.heartbeatMin ? 'on-soft' : ''}`}>
                 <HeartPulse />
                 <span>{s.heartbeatMin ? `${s.heartbeatMin}dk` : 'kapalı'}</span>
                 <ChevronDown className="tiny" />
@@ -218,14 +218,14 @@ export function ProjectToolbar({
         </Popover.Root>
 
         <Tip label="Yöneticiyi uyandır" hint="Durumu kontrol edip işi ilerletmesi için bir tur başlatır">
-          <button className="pbar-btn" onClick={() => call('POST', `/projects/${project.id}/agents/manager/wake`)}>
+          <button data-m="Uyandır" className="pbar-btn" onClick={() => call('POST', `/projects/${project.id}/agents/manager/wake`)}>
             <AlarmClock />
           </button>
         </Tip>
 
         {alerts > 0 && (
           <Tip label={`${alerts} ajan seni bekliyor`} hint="Tıkla: uyarıları göster">
-            <button className="pbar-btn bell" onClick={onShowAlerts}>
+            <button data-m="Uyarı" className="pbar-btn bell" onClick={onShowAlerts}>
               <BellRing />
               <span className="pbar-badge">{alerts}</span>
             </button>
@@ -235,7 +235,7 @@ export function ProjectToolbar({
         <DropdownMenu.Root>
           <Tip label="Diğer">
             <DropdownMenu.Trigger asChild>
-              <button className="pbar-btn">
+              <button data-m="Diğer" className="pbar-btn">
                 <Ellipsis />
               </button>
             </DropdownMenu.Trigger>

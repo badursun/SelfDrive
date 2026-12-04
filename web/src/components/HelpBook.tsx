@@ -153,6 +153,25 @@ export function HelpBook({ onClose, start }: { onClose: () => void; start?: stri
   return (
     <Modal title="Kullanım kılavuzu" onClose={onClose} wide>
       <div className="help">
+        {/* phone: one dropdown instead of the topic list, so the page is visible at once */}
+        <div className="help-pick">
+          <select value={page?.file} onChange={(e) => setFile(e.target.value)} aria-label="Konu">
+            {pages.map((p, i) => (
+              <option key={p.file} value={p.file}>
+                {i + 1}. {p.title}
+              </option>
+            ))}
+          </select>
+          {(() => {
+            const i = pages.findIndex((p) => p.file === page?.file);
+            return (
+              <>
+                <button disabled={i <= 0} onClick={() => setFile(pages[i - 1].file)} aria-label="Önceki konu">‹</button>
+                <button disabled={i >= pages.length - 1} onClick={() => setFile(pages[i + 1].file)} aria-label="Sonraki konu">›</button>
+              </>
+            );
+          })()}
+        </div>
         <nav className="help-nav">
           {pages.map((p, i) => (
             <button key={p.file} className={p.file === page?.file ? 'on' : ''} onClick={() => setFile(p.file)}>

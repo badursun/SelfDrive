@@ -37,3 +37,14 @@ Bir ajan izin istediğinde ya da senden karar beklediğinde ekranın kenarı par
 verdiysen) masaüstü bildirimi gelir. Uyarıyı "Sonra" ile ertelersen araç çubuğundaki zil ile geri açarsın.
 
 Sıradaki: [Kanban](05-kanban.md)
+
+## Telefonda ve dar ekranda
+
+Ekran 860 pikselden darsa düzen değişir:
+
+- **Ortada sekmeler:** Yönetici · Yazılımcı · Denetçi (açıksa) · Kanban. Her sekmedeki nokta o ajanın durumunu gösterir.
+- **Ajan başlığı:** Araç adı (kırmızı nokta = onay istemeden çalışır), context doluluğu ve tek bir ana düğme (çalışıyorsa **Durdur**, kapalıysa **Başlat**). Diğer işlemler (sıkıştır, yeniden başlat, kapat, oturumlar, model ve yetki) **⋯** menüsünde. Altındaki satır ajanın ne yaptığını söyler; dokununca tamamı açılır.
+- **Kanban:** Sütunlar tek tek gösterilir; üstteki çiplerden sütun seçilir. İlk açılışta işi olan ilk sütun gelir.
+- **Sol çubuk:** Klasör simgesi Projeler · Kullanım · Sistem çekmecesini açar; proje seçince kapanır.
+- **Sağ çubuk:** Simgelerin altında kısa adları yazar. Paneller içeriğin üstüne açılır; **‹ Geri** ile kapanır.
+- **Araç çubuğu:** İki satırdır; düğmelerin altında ne işe yaradıkları yazar. Seyrek kullanılanlar **Diğer** menüsündedir.

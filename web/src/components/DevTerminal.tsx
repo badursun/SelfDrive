@@ -1,3 +1,4 @@
+import { NARROW } from '../narrow.ts';
 import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -27,7 +28,8 @@ function Xterm({ projectId, running }: { projectId: string; running: boolean }) 
   useEffect(() => {
     const term = new Terminal({
       fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
-      fontSize: 12.5,
+      // narrower text on a phone so the CLI's lines wrap less
+      fontSize: window.matchMedia(NARROW).matches ? 10.5 : 12.5,
       cursorBlink: true,
       scrollback: 20000,
       allowProposedApi: true,

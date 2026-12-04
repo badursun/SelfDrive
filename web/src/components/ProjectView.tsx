@@ -341,7 +341,7 @@ export function ProjectView({ project }: { project: Project }) {
             <button
               className={`${right === 'auditor' ? 'active' : ''} ${project.settings.auditor ? 'rb-on' : 'rb-off'} rb-s-${project.settings.auditor ? st.agents.auditor.state : 'off'}`}
               onClick={() => toggleRight('auditor')}
-              aria-label="Denetçi"
+              aria-label="Denetçi" data-m="Denetçi"
             >
               <ScanSearch />
               {project.settings.auditor && <span className={`rb-dot s-${st.agents.auditor.state}`} />}
@@ -349,7 +349,7 @@ export function ProjectView({ project }: { project: Project }) {
           </Tip>
           {project.settings.auditor && (
             <Tip label="Doğrulama" hint="SelfDrive'ın gözlemleri, bitti kontrolleri ve kararlar — görev görev" side="left">
-              <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')} aria-label="Doğrulama">
+              <button className={right === 'verify' ? 'active' : ''} onClick={() => toggleRight('verify')} aria-label="Doğrulama" data-m="Doğrula">
                 <ShieldCheck />
                 {(st.verifying?.length ?? 0) > 0 && <span className="rb-badge live">{st.verifying!.length}</span>}
               </button>
@@ -358,18 +358,18 @@ export function ProjectView({ project }: { project: Project }) {
           <span className="rb-sep" />
           {/* Group 2: what the agents know */}
           <Tip label="Skill'ler" hint={`${project.settings.skills.length} skill açık — proje bazında aç/kapa, oku, düzenle`} side="left">
-            <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')} aria-label="Skill'ler">
+            <button className={right === 'skills' ? 'active' : ''} onClick={() => toggleRight('skills')} aria-label="Skill'ler" data-m="Skill">
               <Library />
               {project.settings.skills.length > 0 && <span className="rb-badge">{project.settings.skills.length}</span>}
             </button>
           </Tip>
           <Tip label="Belgeler" hint="Ajanların okuyacağı ek belgeler — projede durur, CLAUDE.md / AGENTS.md'ye otomatik eklenir" side="left">
-            <button className={right === 'docs' ? 'active' : ''} onClick={() => toggleRight('docs')} aria-label="Belgeler">
+            <button className={right === 'docs' ? 'active' : ''} onClick={() => toggleRight('docs')} aria-label="Belgeler" data-m="Belge">
               <FileText />
             </button>
           </Tip>
           <Tip label="Kontrol noktaları" hint="Biten görevlerin git kaydı: commit'ler, değişen satırlar, tek tıkla geri alma" side="left">
-            <button className={right === 'points' ? 'active' : ''} onClick={() => toggleRight('points')} aria-label="Kontrol noktaları">
+            <button className={right === 'points' ? 'active' : ''} onClick={() => toggleRight('points')} aria-label="Kontrol noktaları" data-m="Git">
               <GitCommitHorizontal />
             </button>
           </Tip>
