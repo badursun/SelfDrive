@@ -2,6 +2,21 @@
   <img src="web/src/assets/self-drive-logo.png" alt="SelfDrive" width="360">
 </p>
 
+<p align="center">
+  <b>Run Claude Code, Codex and OpenCode as an autonomous AI dev team.</b><br>
+  Manager, developer and auditor on one kanban board — unattended overnight, across your machines, on your own subscriptions.
+</p>
+
+<p align="center">
+  <a href="https://github.com/badursun/SelfDrive/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/badursun/SelfDrive"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/badursun/SelfDrive"></a>
+  <img alt="macOS and Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-informational">
+</p>
+
+```bash
+curl -fsSL https://github.com/badursun/SelfDrive/releases/latest/download/install.sh | sh
+```
+
 SelfDrive runs AI coding agents as a small team on your own machine. For each project you get a **manager**
 that plans and reviews, a **developer** that writes the code in a real terminal, and an optional independent
 **auditor** that verifies finished work before it is accepted. They share a kanban board, wake each other up,
