@@ -135,6 +135,8 @@ pnpm typecheck
 pnpm build
 ```
 
+
+Tests: `pnpm test` (unit), `pnpm test:e2e` (real daemons with stand-in agents, no subscription use).
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE). Use it, change it, fork it, ship it; keep the [NOTICE](NOTICE)
