@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, normalize, relative } from 'node:path';
+import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './config.ts';
 import { SKILLS_DIR, USER_SKILLS_DIR, catalog, saveUserCatalog, userCatalog, type SkillEntry } from './skills.ts';
@@ -264,9 +264,10 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
   const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as { repo: string; commit: string; dest: string };
   const added: SkillEntry[] = [];
   mkdirSync(USER_SKILLS_DIR, { recursive: true });
+  const root = resolve(meta.dest);
   for (const rel of dirs) {
-    const src = join(meta.dest, rel);
-    if (!src.startsWith(meta.dest) || !existsSync(join(src, 'SKILL.md'))) throw new Error(t('geçersiz klasör: {path}', { path: rel }));
+    const src = resolve(root, rel);
+    if (!src.startsWith(root + sep) || !existsSync(join(src, 'SKILL.md'))) throw new Error(t('geçersiz klasör: {path}', { path: rel }));
     const fm = frontmatter(readFileSync(join(src, 'SKILL.md'), 'utf8'));
     const id = uniqueId(fm.name || basename(src));
     // no symlinks: a link in a repo could expose any file through skill_read

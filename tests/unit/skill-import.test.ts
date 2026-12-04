@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+// This test mutates the user skill catalog, so it needs a home isolated from other test files.
+const home = mkdtempSync(join(tmpdir(), 'sd-skill-import-'));
+process.env.SELFDRIVE_HOME = home;
+process.env.SELFDRIVE_PORT = '4391';
+
+const { commitImport } = await import('../../server/skillImport.ts');
+const { USER_SKILLS_DIR, userCatalog } = await import('../../server/skills.ts');
+const staging = join(home, 'skill-import');
+
+const skillMd = (name: string) => `---\nname: ${name}\ndescription: "test fixture"\n---\n\n# ${name}\n`;
+const preview = (token: string, dest: string) =>
+  writeFileSync(join(staging, `${token}.json`), JSON.stringify({ repo: 'acme/test', commit: 'abc123', dest }));
+
+test('commitImport refuses a sibling folder that only shares the staging token prefix', () => {
+  mkdirSync(staging, { recursive: true });
+
+  // Control: a folder genuinely inside the staging directory imports normally.
+  const goodToken = 'a111111111111111';
+  const goodDest = join(staging, goodToken);
+  mkdirSync(join(goodDest, 'good'), { recursive: true });
+  writeFileSync(join(goodDest, 'good', 'SKILL.md'), skillMd('Good Skill'));
+  preview(goodToken, goodDest);
+  const good = commitImport(goodToken, ['good']);
+  assert.equal(good.length, 1, 'control folder inside the preview should import');
+
+  // Attack: join(dest, rel) resolves to a sibling whose path starts with dest as a string.
+  const badToken = 'b222222222222222';
+  const badDest = join(staging, badToken);
+  mkdirSync(badDest, { recursive: true });
+  const sibling = join(staging, `${badToken}-evil`);
+  mkdirSync(sibling, { recursive: true });
+  writeFileSync(join(sibling, 'SKILL.md'), skillMd('Evil Skill'));
+  preview(badToken, badDest);
+
+  const before = userCatalog().skills.map((s) => s.id);
+  assert.throws(() => commitImport(badToken, [`../${badToken}-evil`]), 'outside folder must be refused');
+  assert.deepEqual(userCatalog().skills.map((s) => s.id), before, 'outside folder must not enter the user catalog');
+  assert.equal(
+    userCatalog().skills.some((s) => s.title === 'Evil Skill' || existsSync(join(USER_SKILLS_DIR, 'evil-skill'))),
+    false,
+    'outside skill must not be copied into the library',
+  );
+});
