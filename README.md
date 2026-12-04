@@ -41,16 +41,40 @@ Client Protocol. Each role can use a different one.
   vetted ones plus your own), **project documents** referenced from `CLAUDE.md` / `AGENTS.md`.
 - macOS **menu bar app** with a project summary, alerts as notifications, pause/resume and start/stop.
 - **Several machines, one screen**: pair the SelfDrive on another computer with a one-time code (over Tailscale,
-  or the internet through your own https tunnel) and switch the whole workspace to it from the sidebar.
+  or the internet through your own https tunnel) and switch the whole workspace to it from the sidebar. Install it on
+  a new machine with one command from yours, update it with one click, open terminals on it, install and sign in to
+  the agent CLIs there (the sign-in runs on that machine, you see it in your browser).
+- **One project on two machines**: link the same git repository on two machines, pick the main one; the other works
+  on its own branches and cannot push main, the main machine merges after the auditor passed it. Branch changes are
+  watched, and the machines talk through a threaded mailbox (requests, replies, an archive you can search).
+- **Fallback agents**: up to four backups per role. Temporary provider errors are retried; after that, or on a usage
+  limit or a lost sign-in, the next agent takes over with a hand-over note, and the primary comes back after the task.
+  A model picker shows context, reasoning, list price and whether a model runs on your subscription or per token.
+- **Bana düşenler**: one inbox for everything that waits for you, on every machine.
+- **Git URL projects**: clone a repository straight into a machine's projects folder; for another machine,
+  SelfDrive arranges a write deploy key for that one repository through your own `gh` login.
 
 ## Requirements
 
-- macOS (built and tested there; the menu bar app and sleep prevention are macOS-only)
-- Node.js 24 or newer, pnpm
-- At least one agent CLI installed and signed in: `claude`, `codex` or `opencode`
-- Xcode command line tools, only to build the menu bar app
+- macOS, or Linux (x64/arm64, glibc) — e.g. a server you reach over Tailscale. The menu bar app and sleep prevention
+  are macOS-only.
+- At least one agent CLI signed in: `claude`, `codex` or `opencode` (SelfDrive can install them for you).
+- From source only: Node.js 24 or newer and pnpm; Xcode command line tools to build the menu bar app.
 
-## Install and run
+## Install
+
+```bash
+curl -fsSL https://github.com/badursun/SelfDrive/releases/latest/download/install.sh | sh
+```
+
+The installer downloads the release bundle for your platform and the official Node.js build, checks both against the
+sha256 pinned in the release manifest, installs into `~/.selfdrive`, and starts SelfDrive as a service (launchd or
+systemd). Nothing else is needed on the machine. On Linux as root it creates a `selfdrive` user and runs as that user.
+Then open http://127.0.0.1:1881 **on that machine** and choose a password.
+
+`selfdrive status | logs | restart | rollback | uninstall` manages it; running the command again updates it.
+
+### From source
 
 ```bash
 git clone https://github.com/badursun/SelfDrive.git
@@ -67,17 +91,14 @@ For development (auto-reload, UI on port 5317): `pnpm dev`.
 
 Menu bar app (optional): `menubar/build.sh --install` builds and opens `~/Applications/SelfDrive Menu.app`.
 
-### On another machine
+### On another machine, from yours
 
-From a machine that already runs SelfDrive: **Makineler → Yeni makineye kur** gives a one-line command
-(`curl -fsSL http://<tailnet-ip>:1881/mesh/install/<token> | sh`, valid for 30 minutes). Run it on the new machine
-(macOS, or Linux x64/arm64 with glibc). The installer downloads the release bundle from your machine and the
-official Node.js build, checks both against the sha256 pinned in the release manifest, installs into `~/.selfdrive`,
-sets up launchd or systemd, and pairs the new machine with yours. On Linux as root it runs SelfDrive as a dedicated
-`selfdrive` user. Manage it with `selfdrive status | logs | restart | rollback | uninstall`; running the command again
-updates it.
+**Makineler → Yeni makineye kur** gives a one-line command (`curl -fsSL http://<tailnet-ip>:1881/mesh/install/<token> | sh`,
+valid for 30 minutes). Run it on the new machine: it installs from your machine's release and pairs with it at the end.
+Later updates are one click (**Güncelle** on that machine's row).
 
-Release bundles are built with `pnpm release` (Docker is needed for the Linux bundles) into `release/`.
+Release bundles: `pnpm release` builds them from the committed code into `release/` (Docker is needed for the
+Linux bundles); `pnpm release:publish` uploads the newest one as a GitHub release, which the installer then uses.
 
 ## First project
 

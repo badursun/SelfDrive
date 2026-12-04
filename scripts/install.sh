@@ -2,7 +2,8 @@
 # SelfDrive installer — macOS (launchd) and Linux (systemd), glibc, x64/arm64.
 #
 #   From a paired SelfDrive: Makineler → "Yeni makineye kur" gives a one-line command with everything filled in.
-#   From a release:          SELFDRIVE_FROM=<release base URL> sh install.sh
+#   From GitHub:             curl -fsSL https://github.com/badursun/SelfDrive/releases/latest/download/install.sh | sh
+#   From another release:    SELFDRIVE_FROM=<release base URL> sh install.sh
 #
 # What it does: downloads the bundle and the official Node.js build named in the release manifest, checks both
 # against the sha256 pinned there, installs into ~/.selfdrive (app/, runtime/, bin/), sets up a service that starts
@@ -20,7 +21,8 @@ PAIR_CODE="${SELFDRIVE_PAIR_CODE:-__SELFDRIVE_PAIR_CODE__}"
 PORT="${SELFDRIVE_PORT:-1881}"
 NAME="${SELFDRIVE_NAME:-}"
 NO_SERVICE="${SELFDRIVE_NO_SERVICE:-}"
-case "$FROM" in __*) FROM="" ;; esac
+# not served by a paired machine: the latest public release on GitHub
+case "$FROM" in __* | "") FROM="https://github.com/badursun/SelfDrive/releases/latest/download" ;; esac
 case "$PAIR_URL" in __*) PAIR_URL="" ;; esac
 case "$PAIR_CODE" in __*) PAIR_CODE="" ;; esac
 
@@ -30,7 +32,6 @@ note() { printf '  %s%s%s\n' "$D" "$*" "$R"; }
 die() { printf 'SelfDrive kurulumu: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' gerekli ama bulunamadı"; }
 
-[ -n "$FROM" ] || die "SELFDRIVE_FROM verilmedi (sürümün adresi)"
 need curl
 need tar
 need uname
