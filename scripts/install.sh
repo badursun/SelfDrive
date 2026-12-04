@@ -130,7 +130,8 @@ EOF
 sed "s#__SD_HOME__#$SD_HOME#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
 chmod 755 "$SD_HOME/bin/selfdrive"
 LINK=""
-for d in /usr/local/bin "$HOME_DIR/.local/bin"; do
+# install only (SELFDRIVE_NO_SERVICE, e.g. a trial in a separate folder): no command on the PATH either
+[ -n "$NO_SERVICE" ] || for d in /usr/local/bin "$HOME_DIR/.local/bin"; do
   if [ -d "$d" ] && [ -w "$d" ]; then ln -sfn "$SD_HOME/bin/selfdrive" "$d/selfdrive" && LINK="$d/selfdrive" && break; fi
 done
 

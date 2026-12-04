@@ -284,10 +284,13 @@ api.post('/git/repo-key', wrap((req) => gitClone.repoKey(String((req.body ?? {})
 api.get('/git/gh', wrap((req) => (ownerOnly(req), gitClone.ghStatus())));
 api.post(
   '/git/grant',
-  wrap((req) => {
+  wrap(async (req) => {
     ownerOnly(req);
-    const { repo, publicKey, title } = (req.body ?? {}) as { repo?: string; publicKey?: string; title?: string };
-    return gitClone.grant(String(repo ?? ''), String(publicKey ?? ''), String(title ?? 'SelfDrive'));
+    const { repo, publicKey, title, peerId } = (req.body ?? {}) as { repo?: string; publicKey?: string; title?: string; peerId?: string };
+    const r = await gitClone.grant(String(repo ?? ''), String(publicKey ?? ''), String(title ?? 'SelfDrive'));
+    // remembered so removing that machine can take the key back
+    gitClone.rememberGrant({ peerId: peerId ? String(peerId) : null, repo: String(repo), publicKey: String(publicKey), title: String(title ?? 'SelfDrive'), at: Date.now() });
+    return r;
   }),
 );
 api.post(
@@ -1032,7 +1035,18 @@ api.post(
   }),
 );
 api.post('/mesh/check', wrap(async (req) => (ownerOnly(req), await mesh.checkPeers(), meshState())));
-api.delete('/mesh/peers/:peer', wrap(async (req) => (ownerOnly(req), await mesh.unpair(String(req.params.peer)))));
+api.get('/mesh/peers/:peer/grants', wrap((req) => (ownerOnly(req), gitClone.grants(String(req.params.peer)).map((g) => ({ repo: g.repo, title: g.title, at: g.at })))));
+api.delete(
+  '/mesh/peers/:peer',
+  wrap(async (req) => {
+    ownerOnly(req);
+    const id = String(req.params.peer);
+    // ?revoke=1: also take back the GitHub deploy keys this machine gave it
+    const revoked = req.query.revoke === '1' ? await gitClone.revokeGrants(id) : [];
+    await mesh.unpair(id);
+    return { revoked };
+  }),
+);
 // Update a paired machine: give it a fresh invite and ask it to update itself (server/selfUpdate.ts).
 api.post(
   '/mesh/peers/:peer/update',

@@ -322,14 +322,33 @@ export function MachinesModal({ onClose }: { onClose: () => void }) {
               <button
                 className="ghost icon danger"
                 title="Eşleşmeyi kaldır"
-                onClick={async () =>
-                  (await confirm({
+                onClick={async () => {
+                  // GitHub deploy keys this machine gave it (git-URL projects) go too
+                  const gr = await api<{ repo: string }[]>('GET', `/mesh/peers/${p.id}/grants`).catch(() => []);
+                  const ok = await confirm({
                     title: `${p.name} kaldırılsın mı?`,
-                    description: 'İki makine birbirine bir daha bağlanamaz (karşı tarafa da bildirilir). Projelere dokunulmaz; istersen yeniden eşleyebilirsin.',
-                    confirmLabel: 'Kaldır',
+                    description: (
+                      <>
+                        İki makine birbirine bir daha bağlanamaz (karşı tarafa da bildirilir). Projelere dokunulmaz; istersen yeniden eşleyebilirsin.
+                        {gr.length > 0 && (
+                          <>
+                            {' '}
+                            Bu makineye verilen GitHub deploy key'leri de kaldırılır: <b>{gr.map((g) => g.repo).join(', ')}</b>.
+                          </>
+                        )}
+                      </>
+                    ),
+                    confirmLabel: gr.length ? 'Kaldır (anahtarlarla)' : 'Kaldır',
                     destructive: true,
-                  })) && void run('rm', async () => (await api('DELETE', `/mesh/peers/${p.id}`), await load()))
-                }
+                  });
+                  if (!ok) return;
+                  void run('rm', async () => {
+                    const r = await api<{ revoked: { repo: string; ok: boolean; error?: string }[] }>('DELETE', `/mesh/peers/${p.id}${gr.length ? '?revoke=1' : ''}`);
+                    const bad = r.revoked.filter((x) => !x.ok);
+                    if (bad.length) setErr(`Şu depolarda anahtar kaldırılamadı, GitHub'dan elle sil: ${bad.map((x) => `${x.repo} (${x.error})`).join(', ')}`);
+                    await load();
+                  });
+                }}
               >
                 <Trash2 />
               </button>

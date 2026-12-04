@@ -147,7 +147,7 @@ function GitClone({
         setStep('Anahtar hazırlanıyor (o makinede, yalnızca bu depo için)…');
         const k = await api<{ repo: string; publicKey: string; cloneUrl: string; title: string }>('POST', '/git/repo-key', { url: cloneUrl });
         setStep(`GitHub'a deploy key ekleniyor (bu makinedeki gh girişinle: ${k.repo}, yazma izinli)…`);
-        await apiAt(null, 'POST', '/git/grant', { repo: k.repo, publicKey: k.publicKey, title: k.title });
+        await apiAt(null, 'POST', '/git/grant', { repo: k.repo, publicKey: k.publicKey, title: k.title, peerId: machine });
         cloneUrl = k.cloneUrl;
       }
       setStep('Klonlanıyor…');

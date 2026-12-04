@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import * as db from './db.ts';
 import * as mesh from './mesh.ts';
 
 /**
@@ -129,4 +130,39 @@ export async function grant(repo: string, publicKey: string, title: string) {
   } finally {
     rmSync(tmp, { force: true });
   }
+}
+
+// ---------------- what this machine granted, so it can take it back ----------------
+
+export interface Grant {
+  peerId: string | null;
+  repo: string;
+  publicKey: string;
+  title: string;
+  at: number;
+}
+const GRANTS = 'gitGrants';
+export const grants = (peerId?: string) => (db.kv.get<Grant[]>(GRANTS) ?? []).filter((g) => !peerId || g.peerId === peerId);
+export function rememberGrant(g: Grant) {
+  const all = (db.kv.get<Grant[]>(GRANTS) ?? []).filter((x) => !(x.repo === g.repo && x.publicKey === g.publicKey));
+  db.kv.set(GRANTS, [...all, g]);
+}
+
+/** Remove the deploy keys this machine added for a paired machine (when it is removed). Returns what happened per repo. */
+export async function revokeGrants(peerId: string) {
+  const out: { repo: string; ok: boolean; error?: string }[] = [];
+  for (const g of grants(peerId)) {
+    try {
+      const { stdout } = await run('gh', ['repo', 'deploy-key', 'list', '-R', g.repo, '--json', 'id,key'], { timeout: 20_000 });
+      const body = g.publicKey.split(' ').slice(0, 2).join(' ');
+      const hit = (JSON.parse(stdout || '[]') as { id: number; key: string }[]).find((k) => k.key.trim().startsWith(body));
+      if (hit) await run('gh', ['repo', 'deploy-key', 'delete', String(hit.id), '-R', g.repo], { timeout: 20_000 });
+      out.push({ repo: g.repo, ok: true });
+    } catch (e: any) {
+      out.push({ repo: g.repo, ok: false, error: String(e.stderr || e.message).trim().split('\n').slice(-1)[0] });
+      continue;
+    }
+    db.kv.set(GRANTS, (db.kv.get<Grant[]>(GRANTS) ?? []).filter((x) => !(x.repo === g.repo && x.publicKey === g.publicKey)));
+  }
+  return out;
 }
