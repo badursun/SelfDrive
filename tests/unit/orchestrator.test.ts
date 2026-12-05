@@ -55,6 +55,43 @@ test('deleting a held project cancels its auto-resume timer', async () => {
   }
 });
 
+test('a user message steered into a working manager suppresses the stall alert', async () => {
+  const ids: string[] = [];
+  const fakeAgent = (state: string) => ({ state, canSteer: true, send: async () => {}, stop: async () => {} });
+  const make = async (name: string, state: string) => {
+    const p = db.projects.create(name, join(home, name), { ...settings(), autopilot: true });
+    ids.push(p.id);
+    db.tasks.create(p.id, { title: 'P01 — open work', status: 'todo' }, 'user');
+    const rt = runtime(p.id) as any;
+    rt.agents.manager = fakeAgent(state);
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.scheduleDrive = () => {};
+    return rt;
+  };
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  try {
+    const control = await make('steer-idle-control', 'idle');
+    await control.userMessage('manager', 'please continue');
+    await settle();
+    assert.equal(db.messages.pending(control.project.id, 'manager').length, 0, 'control: user message delivered');
+    await control.onTurnEnd('manager', { lastMessage: 'ok', reason: 'test' });
+    assert.equal(db.attention.open(control.project.id).length, 0, 'control: idle user turn must not raise a stall alert');
+
+    const target = await make('steer-working-target', 'working');
+    await target.userMessage('manager', 'please continue while working');
+    await settle();
+    assert.equal(db.messages.pending(target.project.id, 'manager').length, 0, 'target: steered message delivered');
+    await target.onTurnEnd('manager', { lastMessage: 'ok', reason: 'test' });
+    assert.equal(db.attention.open(target.project.id).length, 0, 'a user-steered turn must not raise a stall alert');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
 test('a usage limit during a memory pause takes over the hold until its reset', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const ids: string[] = [];

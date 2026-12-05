@@ -663,7 +663,10 @@ export class ProjectRuntime {
     const delivered = db.messages.markDelivered(batch.map((m) => m.id));
     for (const m of delivered) bus.send({ type: 'message', projectId: this.project.id, message: m });
     if (role === 'manager') {
-      if (agent.state === 'idle') this.managerTurnByUser = delivered.some((m) => m.sender === 'user');
+      const userTurn = delivered.some((m) => m.sender === 'user');
+      // A user message steered into a running turn makes that turn user-driven too; only a fresh
+      // idle delivery without user words clears the marker.
+      if (userTurn || agent.state === 'idle') this.managerTurnByUser = userTurn;
       for (const m of delivered.filter((m) => m.sender === 'user' && m.kind === 'user'))
         this.recordChat(chatItem('manager', 'user', m.text, { id: `msg-${m.id}`, from: 'user', status: 'delivered', ts: m.createdAt }));
       const auto = delivered.filter((m) => !(m.sender === 'user' && m.kind === 'user'));
