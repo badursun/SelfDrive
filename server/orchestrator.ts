@@ -695,7 +695,9 @@ export class ProjectRuntime {
         this.autoWakes++;
       }
       batch = pending;
-    } else if ((agent.state === 'working' || agent.state === 'waiting') && agent.canSteer) {
+    } else if (agent.state === 'working' && agent.canSteer) {
+      // Not while waiting: the approval dialog owns the terminal, so steering text would be typed into the
+      // permission prompt. The message stays pending and is delivered when the turn resumes (as delivery says).
       batch = pending.filter((m) => m.steer);
     }
     if (!batch.length) return;

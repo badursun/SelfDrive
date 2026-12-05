@@ -1036,3 +1036,33 @@ test('a stale subagent row does not override the CLI explicit empty background l
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('a message is not typed into an open approval dialog', async () => {
+  const project = db.projects.create('waiting-steer', mkdtempSync(join(tmpdir(), 'sd-waiting-steer-')), settings());
+  const rt = runtime(project.id) as any;
+  const sends: string[] = [];
+  try {
+    rt.agents.developer = {
+      state: 'waiting',
+      canSteer: true,
+      approvals: new Map(),
+      pid: () => null,
+      send: async (text: string) => {
+        sends.push(text);
+      },
+      stop: async () => {},
+      status: () => ({}),
+    };
+    db.messages.add(project.id, { sender: 'user', recipient: 'developer', kind: 'user', text: 'hello while approving', steer: true, wake: true });
+    await rt.pump('developer');
+    assert.equal(sends.length, 0, 'the approval dialog must not receive the text');
+    assert.equal(db.messages.pending(project.id, 'developer').length, 1, 'the message waits for the turn to resume');
+
+    rt.agents.developer.state = 'working';
+    await rt.pump('developer');
+    assert.equal(sends.length, 1, 'the message is delivered once the dialog is resolved');
+    assert.equal(db.messages.pending(project.id, 'developer').length, 0);
+  } finally {
+    await disposeRuntime(project.id);
+  }
+});
