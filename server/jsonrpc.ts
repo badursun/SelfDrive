@@ -65,7 +65,17 @@ export class JsonRpcProcess extends EventEmitter {
         const p = this.pending.get(msg.id);
         if (!p) continue;
         this.pending.delete(msg.id);
-        if (msg.error) p.reject(new Error(`${p.method}: ${msg.error.message ?? JSON.stringify(msg.error)}`));
+        if (msg.error) {
+          // Codex reports the provider failure code (usageLimitExceeded, unauthorized, modelNotFound…) next to
+          // the message; keep it (and the raw error) so the delivery path can classify by code, not only by text.
+          const err = new Error(`${p.method}: ${msg.error.message ?? JSON.stringify(msg.error)}`) as Error & {
+            codexErrorInfo?: unknown;
+            rpcError?: unknown;
+          };
+          err.codexErrorInfo = msg.error.codexErrorInfo ?? msg.error.data?.codexErrorInfo;
+          err.rpcError = msg.error;
+          p.reject(err);
+        }
         else p.resolve(msg.result);
       }
     }

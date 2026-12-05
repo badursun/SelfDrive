@@ -48,14 +48,16 @@ try {
     if (got !== 'pong') throw new Error('bad result: ' + got);
   }
 } catch (e) {
-  if (mode !== 'error' || !String(e.message).includes('boom')) throw e;
+  if (mode === 'structured') {
+    if (e.codexErrorInfo !== 'usageLimitExceeded') throw new Error('structured error lost');
+  } else if (mode !== 'error' || !String(e.message).includes('boom')) throw e;
 } finally {
   rpc.kill();
   await exited;
 }
 `;
 
-function run(mode: 'control' | 'success' | 'error' | 'stdin', reply: Record<string, unknown>) {
+function run(mode: 'control' | 'success' | 'error' | 'stdin' | 'structured', reply: Record<string, unknown>) {
   const started = Date.now();
   const r = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
     cwd: root,
@@ -78,6 +80,11 @@ test('settled JSON-RPC requests do not keep the process alive for their timeout'
   const bad = run('error', { error: { message: 'boom' } });
   assert.equal(bad.status, 0, `error case failed: ${bad.stderr}`);
   assert.ok(bad.ms < 1200, `rejected request kept the process alive ${bad.ms}ms`);
+});
+
+test('a JSON-RPC error response keeps its structured provider code', () => {
+  const r = run('structured', { error: { message: 'turn failed', codexErrorInfo: 'usageLimitExceeded' } });
+  assert.equal(r.status, 0, `structured error case failed: ${r.stderr}`);
 });
 
 test('a broken JSON-RPC stdin rejects the request without an uncaught error', () => {

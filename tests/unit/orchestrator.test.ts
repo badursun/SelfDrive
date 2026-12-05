@@ -925,3 +925,32 @@ test('a pause during an in-flight delivery waits for the turn to start', async (
     await disposeRuntime(project.id);
   }
 });
+
+test('a structured provider error pauses the project even with a generic message', async () => {
+  // Codex sends the failure code next to the message; a generic "turn failed" must still be classified by
+  // codexErrorInfo (usage limit), not by the text alone.
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const project = db.projects.create('structured-limit', mkdtempSync(join(tmpdir(), 'sd-structured-repo-')), settings());
+  const rt = runtime(project.id) as any;
+  try {
+    rt.agents.developer = {
+      state: 'idle',
+      canSteer: true,
+      approvals: new Map(),
+      pid: () => null,
+      send: async () => {
+        const err = new Error('turn failed');
+        (err as any).codexErrorInfo = 'usageLimitExceeded';
+        throw err;
+      },
+      stop: async () => {},
+      status: () => ({}),
+    };
+    db.messages.add(project.id, { sender: 'user', recipient: 'developer', kind: 'user', text: 'carry on', wake: true });
+    await rt.pump('developer');
+    assert.equal(rt.project.hold?.reason, 'limit', 'a structured usage limit must pause the project');
+  } finally {
+    mock.timers.reset();
+    await disposeRuntime(project.id);
+  }
+});
