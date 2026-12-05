@@ -146,3 +146,72 @@ test('a non-numeric history task filter returns no rows instead of crashing', ()
 
   assert.deepEqual(db.history.since(project.id, 0, 100, Number('abc')), []);
 });
+
+test('a report acknowledged while the daily report waits on Git stays seen', () => {
+  // Child process: startReports keeps a recurring timer. The wall clock is frozen (mocked Date, TZ=UTC) and the
+  // scheduler's Git await is gated by a fake `git` on PATH: its first call announces itself on one FIFO and blocks on
+  // another, so markSeen() deterministically lands between the stored-list read and the write.
+  const script = `
+    import { execFileSync } from 'node:child_process';
+    import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+    import { readFile, writeFile } from 'node:fs/promises';
+    import { tmpdir } from 'node:os';
+    import { join } from 'node:path';
+    import { mock } from 'node:test';
+    const root = mkdtempSync(join(tmpdir(), 'sd-report-seen-'));
+    try {
+      process.env.SELFDRIVE_HOME = join(root, 'home');
+      process.env.SELFDRIVE_PORT = '4399';
+      mkdirSync(process.env.SELFDRIVE_HOME);
+      mkdirSync(join(root, 'bin'));
+      const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+      execFileSync('mkfifo', [join(root, 'started'), join(root, 'release')]);
+      writeFileSync(join(root, 'bin', 'git'), '#!/bin/sh\\nif [ ! -e "' + root + '/used" ]; then : > "' + root + '/used"; echo started > "' + root + '/started"; cat "' + root + '/release" > /dev/null; fi\\nexec "' + realGit + '" "$@"\\n');
+      chmodSync(join(root, 'bin', 'git'), 0o755);
+      process.env.PATH = join(root, 'bin') + ':' + process.env.PATH;
+      mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date('2026-12-05T10:00:00Z') });
+      const db = await import(process.env.SD_DB_URL);
+      const report = await import(process.env.SD_REPORT_URL);
+      const { bus } = await import(process.env.SD_BUS_URL);
+      db.globalSettings.set({ ...db.globalSettings.get(), report: { enabled: true, time: '08:00' } });
+      const p = db.projects.create('seen-race', root, {});
+      const t = db.tasks.create(p.id, { title: 'P01 — finished', status: 'done' }, 'system');
+      db.history.add(p.id, t.id, t.title, 'status', 'system', 'todo', 'done', null);
+      const until = Date.now() - 3600_000;
+      const old = (id, u, seen) => ({ id, at: u, seen, report: { projectId: p.id, since: u - 1, until: u, done: [] } });
+      db.kv.set('reports:' + p.id, [old('2026-12-04', until, false), old('2026-12-03', until - 1000, true)]);
+      report.startReports();
+      mock.timers.tick(15_000);
+      await readFile(join(root, 'started'));
+      report.markSeen(p.id, '2026-12-04');
+      const published = new Promise((resolve) => bus.on('message', (m) => m.type === 'report' && m.projectId === p.id && resolve()));
+      await writeFile(join(root, 'release'), 'go\\n');
+      await published;
+      const list = report.storedReports(p.id);
+      const seen = Object.fromEntries(list.map((r) => [r.id, r.seen]));
+      if (list.length !== 3 || seen['2026-12-05'] !== false || seen['2026-12-03'] !== true) throw new Error('harness: ' + JSON.stringify(seen));
+      if (seen['2026-12-04'] !== true) throw new Error('FAIL: acknowledgement made during the Git await was lost ' + JSON.stringify(seen));
+      console.log('PASS: acknowledgement kept ' + JSON.stringify(seen));
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    } finally {
+      mock.timers.reset();
+      rmSync(root, { recursive: true, force: true });
+    }
+    process.exit(0);
+  `;
+  const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      TZ: 'UTC',
+      SD_DB_URL: new URL('../../server/db.ts', import.meta.url).href,
+      SD_REPORT_URL: new URL('../../server/report.ts', import.meta.url).href,
+      SD_BUS_URL: new URL('../../server/bus.ts', import.meta.url).href,
+    },
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  assert.match(out, /PASS: acknowledgement kept/);
+});

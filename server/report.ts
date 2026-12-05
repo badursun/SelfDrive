@@ -185,7 +185,10 @@ async function daily() {
     const r = await buildReport(p.id, since, Date.now());
     // Nothing happened: no report (an idle project should not nag every morning).
     if (!r.done.length && !r.rejected.length && !r.moved && !r.incidents.length && !r.commits.length) continue;
-    db.kv.set(key(p.id), [{ id: stamp, at: Date.now(), seen: false, report: r }, ...list].slice(0, 14));
+    // Re-read after the await: markSeen may have written the list meanwhile, and the snapshot would undo it.
+    const fresh = storedReports(p.id);
+    if (fresh.some((x) => x.id === stamp)) continue;
+    db.kv.set(key(p.id), [{ id: stamp, at: Date.now(), seen: false, report: r }, ...fresh].slice(0, 14));
     bus.send({ type: 'report', projectId: p.id, id: stamp, title: t('{project}: sabah raporu hazır', { project: p.name }), summary: t('{done} görev bitti · {blocked} engelli · {asks} karar bekliyor', { done: r.done.length, blocked: r.blocked.length, asks: r.asks.length }) });
   }
 }
