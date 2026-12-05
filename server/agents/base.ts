@@ -134,6 +134,9 @@ export abstract class AgentRuntime {
           this.host.onEvent('approval', `${this.host.role}: refused "${a.title}" (read-only role, full-auto)`);
           return Promise.resolve(deny.id);
         }
+        // No deny option means the CLI left us no safe choice. Never fall through to auto-approve.
+        this.host.onEvent('approval', `${this.host.role}: refused "${a.title}" (read-only role, no deny option)`);
+        return Promise.reject(new Error(`${this.host.role}: read-only role cannot approve "${a.title}" without a deny option`));
       }
       this.host.onEvent('approval', `${this.host.role}: auto-approved "${a.title}" (full-auto)`);
       return Promise.resolve(a.autoOption);

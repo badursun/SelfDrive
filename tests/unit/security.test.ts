@@ -117,3 +117,37 @@ test('full-auto does not lift a read-only role: escalations are refused, reading
   assert.equal(await agent('plan').addApproval(ask(true)), 'allow');
   assert.equal(await agent('workspace-write').addApproval(ask()), 'allow');
 });
+
+test('full-auto refuses read-only escalation even when only allow options are offered', async () => {
+  const { AgentRuntime } = await import('../../server/agents/base.ts');
+  class Probe extends (AgentRuntime as any) {
+    canSteer = false;
+    transport = 'test';
+  }
+  const events: string[] = [];
+  const agent = new (Probe as any)(
+    { role: 'auditor', autoApprove: true, livePermission: 'read-only', onEvent: (_t: string, x: string) => events.push(x), onStatus() {} },
+    {},
+  );
+  let choice: string | undefined;
+  let refusedByError = false;
+  try {
+    choice = await agent.addApproval({
+      id: 'x',
+      role: 'auditor',
+      title: 'Write outside the sandbox',
+      detail: '',
+      source: 'permission',
+      autoOption: 'allow',
+      readOnlySafe: false,
+      options: [
+        { id: 'allow_once', label: 'Allow once', kind: 'allow' },
+        { id: 'allow_always', label: 'Always allow', kind: 'allow' },
+      ],
+    });
+  } catch {
+    refusedByError = true;
+  }
+  assert.ok(refusedByError || choice !== 'allow', 'an allow-only option set must not grant a read-only role');
+  assert.ok(events.some((e) => /refused/i.test(e)), 'the refusal must be visible in the event log');
+});
