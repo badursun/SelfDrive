@@ -878,3 +878,50 @@ test('the task checkpoint is recorded before the developer can start editing', a
     await disposeRuntime(project.id);
   }
 });
+
+test('a pause during an in-flight delivery waits for the turn to start', async () => {
+  // Codex sets 'working' only after turn/start resolves. While agent.send() is awaiting that, busyRoles() used
+  // to see 'idle', so a pause declared the project paused, posted no pause instruction, and the turn started
+  // anyway. The handover itself must count as busy.
+  const project = db.projects.create('inflight-pause', mkdtempSync(join(tmpdir(), 'sd-inflight-repo-')), settings() as any);
+  const rt = runtime(project.id) as any;
+  const sends: string[] = [];
+  let release!: () => void;
+  const agent: any = {
+    state: 'idle',
+    canSteer: true,
+    approvals: new Map(),
+    pid: () => null,
+    send: async (text: string) => {
+      sends.push(text);
+      if (sends.length === 1) {
+        await new Promise<void>((r) => {
+          release = () => {
+            agent.state = 'working';
+            r();
+          };
+        });
+      }
+    },
+    stop: async () => {},
+    status: () => ({}),
+    interrupt: async () => {},
+  };
+  try {
+    rt.agents.developer = agent;
+    db.messages.add(project.id, { sender: 'user', recipient: 'developer', kind: 'user', text: 'carry on', wake: true });
+    const pumping = rt.pump('developer');
+    await new Promise((r) => setImmediate(r));
+    assert.equal(sends.length, 1, 'setup: the delivery is in flight');
+
+    await rt.hold(false);
+    assert.equal(rt.project.hold?.state, 'pausing', 'a pause must wait for the in-flight delivery');
+    assert.ok((rt.project.hold?.interrupted ?? []).includes('developer'), 'the in-flight role must be marked interrupted');
+
+    release();
+    await pumping;
+    assert.ok(sends.length >= 2, 'the pause instruction must reach the agent after the turn starts');
+  } finally {
+    await disposeRuntime(project.id);
+  }
+});

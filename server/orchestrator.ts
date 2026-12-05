@@ -92,6 +92,8 @@ export class ProjectRuntime {
   private lastDevSender: Party = 'system';
   private pumping: Record<Role, boolean> = ZERO(false);
   private pumpAgain: Record<Role, boolean> = ZERO(false);
+  /** Roles whose send() is still awaiting the transport: the turn is being handed over, not idle. */
+  private inFlight = new Set<Role>();
   /** Claude announces a spawn (PreToolUse) before the subagent id exists (SubagentStart). */
   termSize: Partial<Record<Role, { cols: number; rows: number }>> = {};
   /** The manager handed work over (or asked the user) during its current turn. */
@@ -501,7 +503,7 @@ export class ProjectRuntime {
       const st = this.agents[r]?.state;
       // 'waiting' is mid-turn: the agent holds a tool call that runs as soon as the approval is answered,
       // so a pause must wait for it (and "Stop now" must cut it) like any other running turn.
-      return st === 'working' || st === 'starting' || st === 'waiting';
+      return st === 'working' || st === 'starting' || st === 'waiting' || this.inFlight.has(r);
     });
   }
 
@@ -706,9 +708,13 @@ export class ProjectRuntime {
     // Marked delivered only once the transport took the batch. A rejected send (the CLI is gone, Codex
     // refuses turn/start on a usage limit) must leave the messages pending, or nobody learns they were
     // never handed over and no later pump retries them.
+    this.inFlight.add(role);
     try {
       await agent.send(text);
     } catch (err: any) {
+      // The handover failed: the role is not busy any more, so a hold triggered by this failure (a usage limit)
+      // must not treat it as a mid-turn agent and post a pause notice the failed transport can never deliver.
+      this.inFlight.delete(role);
       this.event('error', `${role}: delivery failed (${err.message}); the messages stay pending`);
       this.lastActivity[role] = Date.now();
       this.broadcastStatus(role);
@@ -719,6 +725,8 @@ export class ProjectRuntime {
       const f = classifyText(String(err?.message ?? err));
       if (f.kind !== 'task' || f.badModel) this.onFailure(role, f);
       return;
+    } finally {
+      this.inFlight.delete(role);
     }
     const delivered = db.messages.markDelivered(batch.map((m) => m.id));
     for (const m of delivered) bus.send({ type: 'message', projectId: this.project.id, message: m });
