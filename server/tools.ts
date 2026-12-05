@@ -62,8 +62,16 @@ export const TOOL_SPECS: ToolSpec[] = [
     pkg: '@opencode/cli',
     legacy: ['opencode-ai'],
     login: ['auth', 'login'],
-    // `auth list` prints one line per stored credential
-    status: { args: ['auth', 'list'], ok: (o) => /\b(stored|oauth|api)\b/i.test(o.replace(/\x1b\[[0-9;]*m/g, '')) },
+    // `auth list` prints one line per stored credential; an empty-state message must not count
+    // as one just because it contains words like "stored" or "API".
+    status: {
+      args: ['auth', 'list'],
+      ok: (o) => {
+        const clean = o.replace(/\x1b\[[0-9;]*m/g, '');
+        if (/\bno\b.{0,40}\b(credentials?|api keys?|providers?)\b/i.test(clean)) return false;
+        return /\b(stored|oauth|api)\b/i.test(clean);
+      },
+    },
     home: 'https://opencode.ai',
   },
 ];
