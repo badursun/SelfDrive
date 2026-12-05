@@ -111,11 +111,12 @@ const Row = ({ icon, title, hint, children }: { icon: ReactNode; title: ReactNod
     {children && <span className="pill-row-ctl">{children}</span>}
   </div>
 );
+// a <label>: the checkbox itself is hidden (display: none), so only a label passes the click on to it
 const Switch = ({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) => (
-  <span className="sp-switch mini">
+  <label className="sp-switch mini">
     <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
     <span className="sp-switch-ui" />
-  </span>
+  </label>
 );
 const hm = (ts: number) => fmtTime(ts, { hour: '2-digit', minute: '2-digit' });
 
