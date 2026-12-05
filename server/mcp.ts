@@ -31,6 +31,37 @@ interface ToolDef {
   run: (args: any, ctx: Ctx) => Promise<string> | string;
 }
 
+const QUANTIFIER = /[?*+{]/;
+/**
+ * A quantifier applied to a group whose body already quantifies or alternates, at any depth: ((a+))+,
+ * ((a)+)+, ((\w+)\s?)+. The two rules below scan [^)]*, which cannot cross a ')', so the same hazard one
+ * group deeper slipped through and backtracked exactly as hard.
+ */
+function nestedRepetition(pattern: string): boolean {
+  const body: boolean[] = []; // per open group: does its body quantify or alternate?
+  let risky = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '\\') {
+      i++; // an escaped character is never syntax
+    } else if (c === '[') {
+      while (++i < pattern.length && pattern[i] !== ']') if (pattern[i] === '\\') i++;
+    } else if (c === '(') {
+      body.push(risky);
+      risky = false;
+      if (pattern[i + 1] === '?') i++; // (?: (?= (?! (?<name>: group syntax, not a quantifier
+    } else if (c === ')') {
+      const inner = risky;
+      risky = body.pop() ?? false;
+      if (inner && QUANTIFIER.test(pattern[i + 1] ?? '')) return true;
+      if (inner) risky = true; // the group repeats internally, so its parent does too
+    } else if (QUANTIFIER.test(c) || c === '|') {
+      risky = true;
+    }
+  }
+  return false;
+}
+
 /** Shared by the MCP tool and the UI route: these regexes are tested on the main thread for every event. */
 export function validateTriggerMatch(match: string | undefined | null) {
   if (!match) return;
@@ -38,6 +69,8 @@ export function validateTriggerMatch(match: string | undefined | null) {
   if (/\([^)]*[+*}?][^)]*\)\s*[+*{]/.test(match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
   // Overlapping alternatives under a quantifier (e.g. (a|aa)+) backtrack just as badly.
   if (/\([^)]*\|[^)]*\)[)]*\s*[+*{]/.test(match)) throw new Error('match: alternation under repetition such as (a|aa)+ is not allowed');
+  // The two rules above stop at the first ')'; this one sees the nesting they miss.
+  if (nestedRepetition(match)) throw new Error('match: repetition inside a repeated group such as ((a+))+ is not allowed');
   try {
     new RegExp(match, 'i');
   } catch (e: any) {
