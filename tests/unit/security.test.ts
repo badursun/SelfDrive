@@ -204,3 +204,44 @@ test('delayed full-auto does not lift a pending read-only approval', async () =>
   assert.ok(target.error || target.answer !== 'allow', `pending read-only escalation must not resolve to allow; got ${target.answer}`);
   assert.ok(target.events.some((e) => /refused/i.test(e)), 'the refusal must be visible in the event log');
 });
+
+test('an approval can only be resolved with an option that was offered', async () => {
+  const { AgentRuntime } = await import('../../server/agents/base.ts');
+  class Probe extends (AgentRuntime as any) {
+    canSteer = false;
+    transport = 'test';
+  }
+  const host = { role: 'manager', autoApprove: false, livePermission: 'auto', onStatus() {}, onEvent() {} };
+  const agent = () => new (Probe as any)(host, {});
+  const ask = (id: string) => ({
+    id,
+    role: 'manager',
+    title: 'Run command',
+    detail: '',
+    source: 'permission',
+    autoOption: 'allow',
+    readOnlySafe: false,
+    options: [
+      { id: 'allow', label: 'Allow', kind: 'allow' },
+      { id: 'deny', label: 'Deny', kind: 'deny' },
+    ],
+  });
+
+  const control = agent();
+  const valid = control.addApproval(ask('valid'));
+  assert.equal(control.resolveApproval('valid', 'deny'), true, 'control: an offered option resolves');
+  assert.equal(await valid, 'deny', 'control: the offered option is returned');
+
+  const target = agent();
+  let settled = false;
+  const pending = target.addApproval(ask('target')).then((v: string) => {
+    settled = true;
+    return v;
+  });
+  await Promise.resolve();
+  assert.equal(target.resolveApproval('target', 'acceptForSession'), false, 'an unoffered option must be refused');
+  assert.equal(settled, false, 'an unoffered option must not settle the approval');
+  assert.equal(target.approvals.size, 1, 'an unoffered option must leave the approval pending');
+  assert.equal(target.resolveApproval('target', 'deny'), true, 'the offered option still resolves afterwards');
+  assert.equal(await pending, 'deny');
+});

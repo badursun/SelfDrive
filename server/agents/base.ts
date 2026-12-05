@@ -185,7 +185,7 @@ export abstract class AgentRuntime {
 
   resolveApproval(id: string, optionId: string) {
     const a = this.approvals.get(id);
-    if (!a) return false;
+    if (!a || !a.options.some((o) => o.id === optionId)) return false;
     this.approvals.delete(id);
     a.resolve(optionId);
     this.host.onStatus();
