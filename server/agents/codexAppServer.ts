@@ -100,22 +100,27 @@ export class CodexAppServerAgent extends AgentRuntime {
   async send(text: string) {
     if (!this.rpc || !this.threadId) throw new Error('agent not running');
     const input: any[] = [{ type: 'text', text, text_elements: [] }];
-    if (this.needsSkill) {
-      input.unshift({ type: 'skill', name: 'selfdrive', path: SKILL_PATH });
-      this.needsSkill = false;
-    }
+    // The SelfDrive skill belongs to the thread's first turn, so it is spent only once a turn really took it:
+    // a rejected turn/start must leave it pending for the retry (only thread/start ever re-arms it).
+    const withSkill = this.needsSkill;
+    if (withSkill) input.unshift({ type: 'skill', name: 'selfdrive', path: SKILL_PATH });
     if (this.turnId && this.state !== 'idle') {
       await this.rpc.request('turn/steer', { threadId: this.threadId, input, expectedTurnId: this.turnId });
+      if (withSkill) this.needsSkill = false;
       return;
     }
-    this.setState('working', null);
-    this.host.onTurnStart('selfdrive');
+    // Nothing about the turn is committed until turn/start resolves: if it rejects (usage limit, overload,
+    // unknown model) the agent must not be left 'working' with no turn running — isActive, busyRoles and the
+    // watchdog all read that state. 'turn/started' sets 'working' too, so nothing is lost either way.
     const res = await this.rpc.request('turn/start', {
       threadId: this.threadId,
       input,
       effort: this.config.effort || null,
     });
+    if (this.state !== 'working') this.setState('working', null);
+    this.host.onTurnStart('selfdrive');
     this.turnId = res?.turn?.id ?? this.turnId;
+    if (withSkill) this.needsSkill = false;
   }
 
   pid() {

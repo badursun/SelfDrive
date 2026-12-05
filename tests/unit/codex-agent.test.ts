@@ -100,3 +100,52 @@ test('a completed Codex command with no exit code is shown as ok', () => {
   failed.agent.onNotification('item/completed', { item: { ...command(null), status: 'failed' } });
   assert.equal(failed.chats.at(-1)?.status, 'error', 'a failed command with no exit code is still an error');
 });
+
+/** The turn-start path: a fake JSON-RPC transport (the real Codex app-server is not installed here). */
+function sendHarness() {
+  const h = harness();
+  const calls: { method: string; params: any }[] = [];
+  let failTurnStart = 0;
+  h.agent.rpc = {
+    child: { pid: 1 },
+    notify() {},
+    respond() {},
+    respondError() {},
+    kill() {},
+    async request(method: string, params: any) {
+      calls.push({ method, params });
+      if (method === 'turn/start' && failTurnStart > 0) {
+        failTurnStart--;
+        throw new Error('turn/start failed: usage limit reached');
+      }
+      if (method === 'turn/start') return { turn: { id: 'turn-1' } };
+      return {};
+    },
+  };
+  h.agent.needsSkill = true;
+  h.agent.state = 'idle';
+  const inputOf = (): any[] => calls.filter((c) => c.method === 'turn/start').at(-1)?.params?.input ?? [];
+  return { ...h, calls, inputOf, failNextTurn: () => failTurnStart++ };
+}
+const carriesSkill = (input: any[]) => input.some((i) => i?.type === 'skill');
+
+test('a turn that fails to start leaves the skill pending and the agent not working', async () => {
+  const { agent, inputOf, failNextTurn } = sendHarness();
+  failNextTurn();
+  await assert.rejects(() => agent.send('go'), /usage limit/);
+  assert.notEqual(agent.state, 'working', 'no turn started, so the agent must not claim to be working');
+
+  await agent.send('go again');
+  assert.equal(carriesSkill(inputOf()), true, 'the thread still gets the SelfDrive skill on its first real turn');
+});
+
+test('a turn that starts carries the skill once and leaves the agent working', async () => {
+  const { agent, calls, inputOf } = sendHarness();
+  await agent.send('first');
+  assert.equal(carriesSkill(inputOf()), true, 'control: the first turn of a fresh thread carries the skill');
+  assert.equal(agent.state, 'working', 'control: a started turn leaves the agent working');
+
+  // The second prompt steers the running turn, so read the last request of either kind.
+  await agent.send('second');
+  assert.equal(carriesSkill(calls.at(-1)?.params?.input ?? []), false, 'control: the skill is not re-attached to every turn');
+});
