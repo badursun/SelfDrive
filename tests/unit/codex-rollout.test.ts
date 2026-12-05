@@ -13,7 +13,7 @@ process.env.HOME = home;
 process.env.SELFDRIVE_HOME = data;
 process.env.SELFDRIVE_PORT = '4391';
 
-const { CodexRolloutWatcher } = await import('../../server/adapters/codexRollout.ts');
+const { CodexRolloutWatcher, parseCodexRollout } = await import('../../server/adapters/codexRollout.ts');
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -70,4 +70,28 @@ test('Codex rollout watcher keeps tailing after a transcript is truncated', () =
   target.watcher.start();
   target.watcher.stop();
   assert.deepEqual(target.contexts, [[10, 100], [20, 100]], 'a new line after truncation must be read');
+});
+
+test('parseCodexRollout marks commands with a non-zero exit as failed', () => {
+  const stamp = new Date().toISOString();
+  const command = (name: string, output: string) => {
+    const path = join(root, `rollout-status-${name}.jsonl`);
+    writeFileSync(
+      path,
+      [
+        JSON.stringify({ timestamp: stamp, type: 'session_meta', payload: { id: name, cwd: '/tmp', timestamp: stamp, source: {} } }),
+        JSON.stringify({
+          timestamp: stamp,
+          type: 'response_item',
+          payload: { type: 'function_call', name: 'shell', call_id: 'call-1', arguments: JSON.stringify({ command: ['node check.mjs'] }) },
+        }),
+        JSON.stringify({ timestamp: stamp, type: 'response_item', payload: { type: 'function_call_output', call_id: 'call-1', output } }),
+      ].join('\n') + '\n',
+    );
+    return parseCodexRollout(path, 'developer').find((x) => x.kind === 'command');
+  };
+
+  assert.equal(command('ok', 'Process exited with code 0\nchecks passed')?.status, 'ok', 'zero exit stays ok');
+  assert.equal(command('unknown', 'plain output')?.status, 'ok', 'unknown status is not marked failed');
+  assert.equal(command('failed', 'Process exited with code 1\nchecks failed')?.status, 'error', 'non-zero exit must be shown as failed');
 });

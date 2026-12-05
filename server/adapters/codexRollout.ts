@@ -250,7 +250,7 @@ export function parseCodexRollout(path: string, role: Role): ChatItem[] {
     } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
       const item = calls.get(p.call_id);
       const o = typeof p.output === 'string' ? p.output : JSON.stringify(p.output ?? '');
-      if (item) Object.assign(item, { text: clip(o, 3000), status: 'ok' });
+      if (item) Object.assign(item, { text: clip(o, 3000), status: exitFromOutput(o) === false ? 'error' : 'ok' });
     }
   }
   return out;
