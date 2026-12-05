@@ -721,7 +721,18 @@ export class ProjectRuntime {
     }
     this.clearRetry(role);
     // A backup finished its turn/task: back to the primary (the developer only after its task is reported).
-    if (this.linkIdx[role] > 0 && (role !== 'developer' || this.returnAfterTurn[role])) setTimeout(() => this.tryReturn(role), 1500);
+    // A settings change made during that turn must share the same restart, not schedule a second one.
+    const returning = this.linkIdx[role] > 0 && (role !== 'developer' || this.returnAfterTurn[role]);
+    const restartPending = this.pendingRestart[role];
+    if (returning || restartPending) {
+      if (restartPending) this.event('agent', `${role}: turn ended, restarting with the new settings`);
+      setTimeout(async () => {
+        // tryReturn restarts the role itself when it can go back to the primary; only restart
+        // separately when no return happened or the primary was still blocked.
+        if (returning) await this.tryReturn(role);
+        if (this.pendingRestart[role]) await this.restartAgent(role).catch((e: any) => this.event('error', `${role}: ${e.message}`));
+      }, 1500);
+    }
     if (info.lastMessage?.trim()) this.lastWords[role] = info.lastMessage.trim().replace(/\s+/g, ' ');
     if (role === 'developer') {
       const t = this.devTurn;
@@ -746,12 +757,7 @@ export class ProjectRuntime {
       this.fire('manager_turn_end', info.lastMessage ?? '');
       this.checkManagerStall(info.lastMessage);
     }
-    if (this.pendingRestart[role]) {
-      // Apply settings that changed during the turn before anything else is delivered.
-      this.event('agent', `${role}: turn ended, restarting with the new settings`);
-      setTimeout(() => void this.restartAgent(role).catch((e) => this.event('error', `${role}: ${e.message}`)), 1500);
-      return;
-    }
+    if (restartPending) return;
     void this.pump(role);
     this.scheduleDrive();
     this.checkHold();

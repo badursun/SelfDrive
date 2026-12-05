@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -52,5 +52,52 @@ test('deleting a held project cancels its auto-resume timer', async () => {
     assert.ok(db.events.list(control.id).length > controlBefore, 'control: live project should write resume events');
   } finally {
     mock.timers.reset();
+  }
+});
+
+test('a backup return with pending settings restarts the role exactly once', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  try {
+    const link = settings().agents.manager;
+    const withFallback = () => ({
+      ...settings(),
+      agents: { ...settings().agents, manager: { ...link, fallbacks: [{ ...link, permission: 'read-only' }] } },
+    });
+    const cases = [
+      { name: 'return only', opts: withFallback(), linkIdx: 1, pending: false },
+      { name: 'restart only', opts: settings(), linkIdx: 0, pending: true },
+      { name: 'both', opts: withFallback(), linkIdx: 1, pending: true },
+    ];
+    const calls: string[][] = [];
+    for (const c of cases) {
+      const path = join(home, c.name.replace(/\s+/g, '-'));
+      mkdirSync(path, { recursive: true });
+      const p = db.projects.create(c.name, path, c.opts);
+      ids.push(p.id);
+      const rt = runtime(p.id) as any;
+      const seen: string[] = [];
+      rt.restartAgent = async (role: string) => {
+        seen.push(role);
+        rt.pendingRestart[role] = false;
+      };
+      rt.pump = async () => {};
+      rt.scheduleDrive = () => {};
+      rt.checkHold = () => {};
+      rt.linkIdx.manager = c.linkIdx;
+      rt.pendingRestart.manager = c.pending;
+      calls.push(seen);
+      await rt.onTurnEnd('manager', { lastMessage: null, reason: 'test' });
+    }
+
+    mock.timers.tick(1600);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+
+    assert.deepEqual(calls[0], ['manager'], 'control: backup return restarts once');
+    assert.deepEqual(calls[1], ['manager'], 'control: pending settings restart once');
+    assert.deepEqual(calls[2], ['manager'], `combined case restarted ${calls[2].length} times`);
+  } finally {
+    mock.timers.reset();
+    for (const id of ids) await disposeRuntime(id);
   }
 });
