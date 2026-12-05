@@ -312,13 +312,18 @@ export class ProjectRuntime {
     // otherwise it starts with the others on the next Start/Resume.
     if (!prev.auditor && next.auditor && (this.agents.manager || this.agents.developer))
       await this.startAgent('auditor').catch((e) => this.event('error', `auditor: ${e.message}`));
+    const linksOf = (s: ProjectSettings, role: Role) => {
+      const { fallbacks, ...primary } = s.agents[role];
+      return [primary, ...(fallbacks ?? [])].slice(0, MAX_LINKS);
+    };
     for (const role of ROLES) {
-      // editing only the backup list does not restart the agent that runs now
-      const { fallbacks: _pf, ...prevLink } = prev.agents[role];
-      const { fallbacks: _nf, ...nextLink } = next.agents[role];
-      if (JSON.stringify(_pf ?? []) !== JSON.stringify(_nf ?? []) && this.linkIdx[role] >= this.chain(role).length) this.linkIdx[role] = 0;
+      // Editing an unused backup does not restart the agent; editing the link that runs now does.
+      const before = linksOf(prev, role);
+      const after = linksOf(next, role);
+      const running = before[Math.min(this.linkIdx[role], before.length - 1)];
+      if (JSON.stringify(before.slice(1)) !== JSON.stringify(after.slice(1)) && this.linkIdx[role] >= after.length) this.linkIdx[role] = 0;
       const changed =
-        JSON.stringify(prevLink) !== JSON.stringify(nextLink) ||
+        JSON.stringify(running) !== JSON.stringify(after[Math.min(this.linkIdx[role], after.length - 1)]) ||
         prev.instructions[role] !== next.instructions[role] ||
         prev.fullAuto !== next.fullAuto ||
         JSON.stringify(prev.skills) !== JSON.stringify(next.skills) ||

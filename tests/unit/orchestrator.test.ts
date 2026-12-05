@@ -324,3 +324,46 @@ test('planning mode refuses a dispatch without a task id', async () => {
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('settings changes restart the running fallback but not unused backups', async () => {
+  const ids: string[] = [];
+  const clone = (x: any) => JSON.parse(JSON.stringify(x));
+  const withFallback = () => {
+    const s: any = settings();
+    s.agents.manager.fallbacks = [{ adapter: 'codex', model: 'backup-1', effort: null, permission: 'auto' }];
+    return s;
+  };
+  try {
+    const p = db.projects.create('fallback restart', join(home, 'fallback-restart'), withFallback());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    const restarts: string[] = [];
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    rt.agents.manager = { state: 'idle', stop: async () => {} };
+    rt.restartAgent = async (role: string) => { restarts.push(role); };
+
+    const unusedBackup = clone(rt.settings);
+    unusedBackup.agents.manager.fallbacks[0].model = 'backup-2';
+    await rt.updateSettings(unusedBackup);
+    assert.deepEqual(restarts, [], 'control: editing an unused backup must not restart the agent');
+
+    restarts.length = 0;
+    const primary = clone(rt.settings);
+    primary.agents.manager.model = 'primary-2';
+    await rt.updateSettings(primary);
+    assert.deepEqual(restarts, ['manager'], 'control: changing the running primary restarts the agent');
+
+    restarts.length = 0;
+    rt.linkIdx.manager = 1;
+    const activeBackup = clone(rt.settings);
+    activeBackup.agents.manager.fallbacks[0].model = 'backup-3';
+    await rt.updateSettings(activeBackup);
+    assert.deepEqual(restarts, ['manager'], 'changing the running fallback must restart the agent');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
