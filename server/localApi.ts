@@ -57,7 +57,11 @@ export function removeLocalFiles() {
   rmSync(TOKEN_FILE, { force: true });
 }
 
-function gate(req: Request, res: Response, next: NextFunction) {
+/**
+ * The loopback + token gate. Exported so the mount can run it *before* `express.json`: the local API accepts a
+ * 256 MB body for project import, and an unauthenticated caller must not be able to make the daemon buffer that.
+ */
+export function localGate(req: Request, res: Response, next: NextFunction) {
   const got = Buffer.from(String(req.headers['x-selfdrive-local'] ?? ''));
   const want = Buffer.from(TOKEN);
   if (!auth.isLocal(req) || req.headers.origin || got.length !== want.length || !timingSafeEqual(got, want)) return res.status(401).json({ error: 'unauthorized' });
@@ -70,7 +74,7 @@ const stateLabel = (s: string): string =>
 
 export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () => void) {
   const r = express.Router();
-  r.use(gate);
+  r.use(localGate);
   // `selfdrive pair-code` / `selfdrive invite` on a machine you are not sitting at (no password needed, this machine only).
   r.post('/mesh/code', (_req, res) => {
     if (!mesh.node().enabled) return res.status(400).json({ error: t('makineler arası bağlantı kapalı') });
