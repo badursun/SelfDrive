@@ -511,3 +511,25 @@ test('closed-thread branch events do not wake the manager', async () => {
     await disposeRuntime(p.id);
   }
 });
+
+test('disabling the auditor clears an in-flight audit', async () => {
+  const scenario = async (name: string, nextAuditor: boolean) => {
+    const p = db.projects.create(name, join(home, name), { ...settings(), auditor: true });
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    const task = db.tasks.create(p.id, { title: 'P01 — audit in flight', status: 'review' }, 'user');
+    try {
+      rt.setVerifying(task.id, 'denetçi inceliyor', true);
+      await rt.updateSettings({ ...settings(), auditor: nextAuditor });
+      return rt.verifyingList();
+    } finally {
+      await disposeRuntime(p.id);
+    }
+  };
+
+  const control = await scenario('auditor-unchanged', true);
+  assert.equal(control.length, 1, 'control: an unchanged auditor keeps the in-flight audit state');
+
+  const target = await scenario('auditor-disabled', false);
+  assert.equal(target.length, 0, 'disabling the auditor must clear the in-flight audit state');
+});

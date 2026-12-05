@@ -308,7 +308,11 @@ export class ProjectRuntime {
       this.scheduleDrive();
     }
     if (!prev.fullAuto && next.fullAuto) for (const r of ROLES) this.agents[r]?.autoResolveAll();
-    if (prev.auditor && !next.auditor) await this.stopAgent('auditor');
+    if (prev.auditor && !next.auditor) {
+      await this.stopAgent('auditor');
+      // An audit that can no longer finish has no owner: clear its badge instead of pinning the task in UI.
+      for (const taskId of [...this.auditing]) this.setVerifying(taskId, null);
+    }
     // Switching the auditor on starts it only alongside agents that are actually running;
     // otherwise it starts with the others on the next Start/Resume.
     if (!prev.auditor && next.auditor && (this.agents.manager || this.agents.developer))
