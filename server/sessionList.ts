@@ -73,7 +73,14 @@ export function claudeSessions(cwd: string): SessionInfo[] {
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.jsonl')) continue;
     const path = join(dir, name);
-    const st = statSync(path);
+    // A transcript can be removed between the listing and this stat (Claude or a cleanup): skip that one,
+    // not the whole picker.
+    let st: ReturnType<typeof statSync>;
+    try {
+      st = statSync(path);
+    } catch {
+      continue;
+    }
     if (st.size < 200) continue;
     // Files can be hundreds of MB: read only the head (first prompt) and the tail (latest title / prompt).
     let firstPrompt: string | null = null;

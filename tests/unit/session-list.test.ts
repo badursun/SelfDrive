@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -105,4 +106,50 @@ test('a Codex conversation started elsewhere counts for the folder its commands 
   assert.equal(ranIn(f, '/Users/me/My Game'), false, 'a folder whose name is only a prefix does not count');
   writeFileSync(f, '{"cwd":"/Users/me/My Game Studio/packages/api"}\n');
   assert.equal(ranIn(f, '/Users/me/My Game Studio'), true, 'a subfolder counts');
+});
+
+test('a transcript removed between the listing and the stat is skipped', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-session-race-'));
+  const home = join(root, 'home');
+  mkdirSync(home);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+  const cwd = '/my project';
+  const dir = join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  mkdirSync(dir, { recursive: true });
+  const transcript =
+    [JSON.stringify({ type: 'user', message: { content: 'x'.repeat(300) } }), JSON.stringify({ type: 'assistant', message: { content: 'ok' } })].join('\n') + '\n';
+  writeFileSync(join(dir, 'real.jsonl'), transcript);
+  const { claudeSessions } = await import('../../server/sessionList.ts');
+  assert.deepEqual(claudeSessions(cwd).map((s) => s.id), ['real'], 'control: the existing transcript is listed');
+
+  // Simulate the race: the listing still names a transcript that statSync can no longer see.
+  const require = createRequire(import.meta.url);
+  const fs = require('node:fs');
+  const origReaddir = fs.readdirSync;
+  const origStat = fs.statSync;
+  fs.readdirSync = (p: any, ...a: any[]) => {
+    const names = origReaddir(p, ...a);
+    return String(p) === dir ? [...names, 'vanished.jsonl'] : names;
+  };
+  fs.statSync = (p: any, ...a: any[]) => {
+    if (String(p).endsWith('/vanished.jsonl')) {
+      const e: any = new Error('ENOENT: no such file or directory');
+      e.code = 'ENOENT';
+      throw e;
+    }
+    return origStat(p, ...a);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(claudeSessions(cwd).map((s) => s.id), ['real'], 'the vanished transcript must not hide the remaining one');
+  } finally {
+    fs.readdirSync = origReaddir;
+    fs.statSync = origStat;
+    syncBuiltinESMExports();
+  }
 });
