@@ -31,6 +31,20 @@ interface ToolDef {
   run: (args: any, ctx: Ctx) => Promise<string> | string;
 }
 
+/** Shared by the MCP tool and the UI route: these regexes are tested on the main thread for every event. */
+export function validateTriggerMatch(match: string | undefined | null) {
+  if (!match) return;
+  if (match.length > 200) throw new Error('match: at most 200 characters');
+  if (/\([^)]*[+*}?][^)]*\)\s*[+*{]/.test(match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
+  // Overlapping alternatives under a quantifier (e.g. (a|aa)+) backtrack just as badly.
+  if (/\([^)]*\|[^)]*\)[)]*\s*[+*{]/.test(match)) throw new Error('match: alternation under repetition such as (a|aa)+ is not allowed');
+  try {
+    new RegExp(match, 'i');
+  } catch (e: any) {
+    throw new Error(`match: ${e.message}`);
+  }
+}
+
 function ownTask(ctx: Ctx, id: number): Task {
   const t = db.tasks.get(id);
   if (!t || t.projectId !== ctx.projectId) throw new Error(`task #${id} not found`);
@@ -498,18 +512,7 @@ export const TOOLS: ToolDef[] = [
       match: z.string().optional().describe('case-insensitive regex tested against the event text'),
     },
     run: (a, c) => {
-      if (a.match) {
-        // tested on the main thread against every event: short, and no nested repetition like (a+)+ that can hang it
-        if (a.match.length > 200) throw new Error('match: at most 200 characters');
-        if (/\([^)]*[+*}?][^)]*\)\s*[+*{]/.test(a.match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
-        // Overlapping alternatives under a quantifier (e.g. (a|aa)+) backtrack just as badly.
-        if (/\([^)]*\|[^)]*\)[)]*\s*[+*{]/.test(a.match)) throw new Error('match: alternation under repetition such as (a|aa)+ is not allowed');
-        try {
-          new RegExp(a.match, 'i');
-        } catch (e: any) {
-          throw new Error(`match: ${e.message}`);
-        }
-      }
+      validateTriggerMatch(a.match);
       const t = db.triggers.create(c.projectId, { ...a, event: a.event, target: a.target }, 'manager');
       c.rt.event('trigger', `manager added trigger #${t.id} on ${t.event}`);
       c.rt.broadcastTriggers();

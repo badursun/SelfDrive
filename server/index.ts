@@ -27,7 +27,7 @@ import { pointDiff, revertPoint, taskPoints } from './gitpoints.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
 import * as mesh from './mesh.ts';
-import { buildMcpServer, toolsFor } from './mcp.ts';
+import { buildMcpServer, toolsFor, validateTriggerMatch } from './mcp.ts';
 import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime } from './orchestrator.ts';
 import { adapterInfo, getAdapter, resolveBin } from './adapters/registry.ts';
 import * as tools from './tools.ts';
@@ -1019,6 +1019,7 @@ api.post(
     const rt = runtime(pid(req));
     const { event, match, target, message } = req.body ?? {};
     if (!TRIGGER_EVENTS.includes(event)) throw new Error('bad event');
+    validateTriggerMatch(match);
     const t = db.triggers.create(rt.project.id, { event, match: match || null, target: role(target), message }, 'user');
     rt.broadcastTriggers();
     return t;
