@@ -50,7 +50,10 @@ function listFiles(dir: string, base = dir, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     if (n === '.git' || n === 'node_modules' || n === '__pycache__') continue;
     const f = join(dir, n);
-    if (statSync(f).isDirectory()) listFiles(f, base, out);
+    const st = lstatSync(f);
+    // A link in an imported repo must never make the preview read files outside the skill.
+    if (st.isSymbolicLink()) continue;
+    if (st.isDirectory()) listFiles(f, base, out);
     else out.push(relative(base, f));
   }
   return out;
@@ -180,7 +183,8 @@ function buildPreview(token: string, dest: string, base: string, repo: string, c
       if (n.startsWith('.') && n !== '.curated') continue;
       if (n === 'node_modules') continue;
       const f = join(d, n);
-      if (statSync(f).isDirectory()) walk(f, depth + 1);
+      const st = lstatSync(f);
+      if (!st.isSymbolicLink() && st.isDirectory()) walk(f, depth + 1);
     }
   };
   walk(base, 0);
