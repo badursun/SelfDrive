@@ -146,6 +146,7 @@
     "one": "Add {n} skill (despite warnings)",
     "other": "Add {n} skills (despite warnings)"
   },
+  "{n} sn": "{n}s",
   "{n} sorun": {
     "one": "{n} problem",
     "other": "{n} problems"
@@ -1024,6 +1025,7 @@
   "Konu tamamlandı: arşive taşı (iki makinede de)": "Thread complete: move to archive (on both machines)",
   "Konu yeniden açıldı.": "Thread reopened.",
   "konularda ara…": "search threads…",
+  "konuşma sıkıştırılıyor": "compacting the conversation",
   "Kopyala": "Copy",
   "Kopyalandı": "Copied",
   "Koruma": "Protection",
@@ -1106,6 +1108,7 @@
   "Model": "Model",
   "model ara…": "search models…",
   "Model seç: güç, bağlam, fiyat": "Choose a model: strength, context, price",
+  "model yanıt hazırlıyor": "model is preparing its reply",
   "Modeller ve katalog alınıyor…": "Getting models and catalog…",
   "Nasıl devam etsin?": "How should it continue?",
   "Ne değişsin?": "What should change?",

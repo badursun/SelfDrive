@@ -149,6 +149,7 @@
     "one": "{n} Skill hinzufügen (trotz Warnungen)",
     "other": "{n} Skills hinzufügen (trotz Warnungen)"
   },
+  "{n} sn": "{n} s",
   "{n} sorun": {
     "one": "{n} Problem",
     "other": "{n} Probleme"
@@ -1030,6 +1031,7 @@
   "Konu tamamlandı: arşive taşı (iki makinede de)": "Thread abgeschlossen: ins Archiv verschieben (auf beiden Rechnern)",
   "Konu yeniden açıldı.": "Thread wieder geöffnet.",
   "konularda ara…": "in Threads suchen…",
+  "konuşma sıkıştırılıyor": "Unterhaltung wird komprimiert",
   "Kopyala": "Kopieren",
   "Kopyalandı": "Kopiert",
   "Koruma": "Schutz",
@@ -1112,6 +1114,7 @@
   "Model": "Modell",
   "model ara…": "Modell suchen…",
   "Model seç: güç, bağlam, fiyat": "Modell wählen: Stärke, Kontext, Preis",
+  "model yanıt hazırlıyor": "Modell bereitet die Antwort vor",
   "Modeller ve katalog alınıyor…": "Modelle und Katalog werden geladen…",
   "Nasıl devam etsin?": "Wie soll es weitergehen?",
   "Ne değişsin?": "Was soll sich ändern?",

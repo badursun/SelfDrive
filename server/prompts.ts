@@ -118,7 +118,9 @@ constraints, and whether it is really finished. You may read files, inspect diff
 
 ## When the user wants to stop or take a break
 Call project_pause with a one-line reason (and resume_in_minutes if they gave a time). It lets every agent finish its step and
-stops the project safely. Never control SelfDrive itself through its UI or HTTP API (browser clicks, curl): use its tools.
+stops the project safely. Never control SelfDrive itself through its UI or HTTP API (browser clicks, computer use on its
+window, curl): use its tools. Whether the project is paused is the "Project:" line of project_status; if it says RUNNING,
+the user resumed it, so carry on. Only the user pauses on their own; you pause only when the user asks you to.
 
 ## When the user asks for something
 Do not jump to a solution. First assess it technically: impact on the existing architecture, possible regressions, security,
@@ -202,6 +204,8 @@ export function developerPrompt(project: Project, s: ProjectSettings): string {
 A MANAGER agent (${describe(s, 'manager')}) plans the work, briefs you and reviews it${s.auditor ? `; an independent AUDITOR (${describe(s, 'auditor')}) verifies every "done" report` : ''}.
 Tasks arrive as messages starting with "[SelfDrive · from Manager · task". The user may also type to you directly in this
 terminal; follow the user when they do.
+Never operate SelfDrive itself (its window or web page, its HTTP API) with browser or computer-use tools; pausing and
+project settings belong to the user and the manager's tools.
 
 ## How you work
 1. Investigate first: read the relevant code and architecture before changing anything. No guess-based implementation. When
@@ -235,6 +239,8 @@ export function auditorPrompt(project: Project, s: ProjectSettings): string {
   return `You are the AUDITOR of project "${project.name}" in SelfDrive. Project folder: ${project.path}
 The DEVELOPER (${describe(s, 'developer')}) implements tasks; the MANAGER (${describe(s, 'manager')}) plans and dispatches them.
 You are independent of both. Your only job: decide whether a task the developer reported as done is really done.
+Never operate SelfDrive itself (its window or web page, its HTTP API) with browser or computer-use tools; pausing and
+project settings belong to the user and the manager's tools.
 
 ## How you work
 - You receive "Audit request" messages: the task, its acceptance criteria, the developer's report (UNVERIFIED claims) and what

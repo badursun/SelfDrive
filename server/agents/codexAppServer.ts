@@ -7,6 +7,9 @@ import { codexPermission } from '../adapters/codexShared.ts';
 import { SKILL_PATH } from '../config.ts';
 import { t } from '../i18n.ts';
 
+const THINKING = () => t('model yanıt hazırlıyor');
+const COMPACTING = () => t('konuşma sıkıştırılıyor');
+
 /** Codex through `codex app-server` (JSON-RPC, thread/turn model). Used for chat views. */
 /** Codex reports a hit quota as codexErrorInfo "usageLimitExceeded" (string or tagged object). */
 function isUsageLimit(err: any): boolean {
@@ -181,15 +184,33 @@ export class CodexAppServerAgent extends AgentRuntime {
     }
   }
 
+  private compacting = false;
+  private waiting = false;
+
+  /** Between steps of a turn nothing streams while the model works; say so, with the time it started. */
+  private thinking() {
+    this.waiting = true;
+    this.setTool({ name: THINKING(), detail: '', since: Date.now() });
+  }
+  private stopThinking() {
+    if (!this.waiting) return;
+    this.waiting = false;
+    if (this.tool?.name === THINKING()) this.setTool(null);
+  }
+
   private onNotification(method: string, p: any) {
     switch (method) {
       case 'turn/started':
         this.turnId = p.turn?.id ?? this.turnId;
         this.lastAgentText = null;
         if (this.state !== 'working') this.setState('working', null);
+        this.thinking();
         break;
       case 'turn/completed': {
         this.turnId = null;
+        this.compacting = false;
+        this.waiting = false;
+        if (this.tool) this.setTool(null);
         if (this.threadId) this.host.saveSession(this.threadId, true);
         const status = p.turn?.status;
         if (status === 'failed') {
@@ -212,8 +233,11 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'item/completed':
         this.onItem(p.item, true);
+        // the turn goes on: the model is preparing its next step (shown with a running clock)
+        if (this.turnId && !this.compacting && !this.tool) this.thinking();
         break;
       case 'item/agentMessage/delta':
+        this.stopThinking();
         this.host.onChatDelta(p.itemId, p.delta);
         break;
       case 'thread/tokenUsage/updated': {
@@ -222,6 +246,7 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       }
       case 'thread/compacted':
+        if (this.compacting) break; // the contextCompaction item already reported it
         this.host.onCompact('done');
         break;
       case 'error':
@@ -235,6 +260,11 @@ export class CodexAppServerAgent extends AgentRuntime {
   private onItem(item: any, done: boolean) {
     const role = this.host.role;
     const status = done ? 'done' : 'running';
+    switch (item.type) {
+      case 'agentMessage':
+        if (!done) this.stopThinking();
+        break;
+    }
     switch (item.type) {
       case 'agentMessage':
         if (done) this.lastAgentText = item.text;
@@ -297,7 +327,16 @@ export class CodexAppServerAgent extends AgentRuntime {
           this.host.onSubagent({ kind: 'stop', agentId: item.agentThreadId, lastMessage: null, failed: item.kind === 'interrupted' });
         break;
       case 'contextCompaction':
-        if (done) this.host.onChat(chatItem(role, 'system', 'Context compacted', { id: item.id }));
+        if (!done) {
+          this.compacting = true;
+          this.setTool({ name: COMPACTING(), detail: '', since: Date.now() });
+          this.host.onCompact('start');
+          break;
+        }
+        this.host.onChat(chatItem(role, 'system', 'Context compacted', { id: item.id }));
+        if (this.compacting) this.host.onCompact('done');
+        this.compacting = false;
+        this.setTool(null);
         break;
     }
   }

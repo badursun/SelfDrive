@@ -152,6 +152,7 @@
     "one": "Añadir {n} skill (a pesar de las advertencias)",
     "other": "Añadir {n} skills (a pesar de las advertencias)"
   },
+  "{n} sn": "{n} s",
   "{n} sorun": {
     "one": "{n} problema",
     "other": "{n} problemas"
@@ -1057,6 +1058,7 @@
   "Konu tamamlandı: arşive taşı (iki makinede de)": "Hilo completado: moverlo al archivo (en las dos máquinas)",
   "Konu yeniden açıldı.": "Hilo reabierto.",
   "konularda ara…": "buscar en los hilos…",
+  "konuşma sıkıştırılıyor": "compactando la conversación",
   "Kopyala": "Copiar",
   "Kopyalandı": "Copiado",
   "Koruma": "Protección",
@@ -1139,6 +1141,7 @@
   "Model": "Modelo",
   "model ara…": "buscar modelo…",
   "Model seç: güç, bağlam, fiyat": "Elegir modelo: capacidad, contexto, precio",
+  "model yanıt hazırlıyor": "el modelo prepara su respuesta",
   "Modeller ve katalog alınıyor…": "Obteniendo modelos y catálogo…",
   "Nasıl devam etsin?": "¿Cómo debe continuar?",
   "Ne değişsin?": "¿Qué debe cambiar?",

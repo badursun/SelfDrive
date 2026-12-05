@@ -264,6 +264,9 @@ export class ProjectRuntime {
     this.setRunning(true);
     this.autoWakes = 0;
     this.driveStreak = 0;
+    // An agent whose saved session last saw a pause should not go on believing it is still paused.
+    const wasPaused = this.project.hold ? [] : this.activeRoles().filter((r) => db.sessions.get(this.project.id, r, this.effective(r).adapter)?.resumable);
+    for (const r of wasPaused) this.post({ sender: 'system', recipient: r, kind: 'system', text: RESUME_TEXT, wake: false });
     for (const role of this.activeRoles()) {
       try {
         await this.startAgent(role);
@@ -854,7 +857,9 @@ export class ProjectRuntime {
     const mine = db.messages.pending(this.project.id, forRole);
     const theirs = db.messages.pending(this.project.id, other(forRole));
     const running = db.subagents.list(this.project.id, 50).filter((s) => s.status === 'running');
+    const h = this.project.hold;
     const parts = [
+      `Project: ${h ? `paused (${h.state === 'pausing' ? 'agents finishing their step' : 'stopped'}); the user resumes it` : this.project.running ? 'RUNNING (not paused)' : 'stopped'}`,
       agentLine('manager'),
       agentLine('developer'),
       `Board: ${tasks.length ? (['backlog', 'todo', 'in_progress', 'review', 'blocked', 'done'] as TaskStatus[]).map((s) => `${s} ${by(s).length}`).join(', ') : 'empty'}`,
@@ -1432,8 +1437,9 @@ export class ProjectRuntime {
           : audits.length
             ? t('{tasks} denetleniyor', { tasks: audits.join(', ') })
             : t('çalışıyor');
-      const tool = a.tool ? ` · ${a.tool.name}${a.tool.detail ? `: ${clip(a.tool.detail, 70)}` : ''} (${ago(a.tool.since)})` : '';
-      return `${what}${tool}${runningSubs ? ` · ${runningSubs} subagent` : ''}${a.detail ? ` · ${a.detail}` : ''}${since}`;
+      // no times here: this text is sent once and would freeze ("0s"); the UI shows a running clock from tool.since
+      const tool = a.tool ? ` · ${a.tool.name}${a.tool.detail ? `: ${clip(a.tool.detail, 70)}` : ''}` : '';
+      return `${what}${tool}${runningSubs ? ` · ${runningSubs} subagent` : ''}${a.detail ? ` · ${a.detail}` : ''}`;
     }
     // idle
     if (audits.length) return `${pending.length ? t('{tasks} doğrulaması sırada — mesaj teslim edilecek', { tasks: audits.join(', ') }) : t('{tasks} doğrulaması sırada — tur başlaması bekleniyor', { tasks: audits.join(', ') })}${since}`;

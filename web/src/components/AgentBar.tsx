@@ -39,6 +39,17 @@ function LinkChips({ status }: { status: AgentStatus }) {
   );
 }
 
+/** "· 45 sn" since the running step began, ticking every second (the server sends the start, not a fixed text). */
+function Clock({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const s = Math.max(0, Math.round((now - since) / 1000));
+  return <span className="ab-clock">{' · '}{s < 90 ? t('{n} sn', { n: s }) : t('{n} dk', { n: Math.round(s / 60) })}</span>;
+}
+
 export function AgentBar({ project, role, status }: { project: Project; role: Role; status: AgentStatus }) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -161,6 +172,7 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
         // What the agent is doing, one line; a tap shows all of it.
         <button className={`ab-line s-${status.state} ${lineOpen ? 'open' : ''}`} onClick={() => setLineOpen(!lineOpen)}>
           {status.activity}
+          {status.state === 'working' && status.tool && <Clock since={status.tool.since} />}
         </button>
       )}
       </>
@@ -187,6 +199,7 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
       {status.activity ? (
         <span className={`ab-activity s-${status.state}`} title={status.activity}>
           {status.activity}
+          {status.state === 'working' && status.tool && <Clock since={status.tool.since} />}
         </span>
       ) : (
         <span className="ab-activity" />
