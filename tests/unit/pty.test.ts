@@ -64,3 +64,23 @@ test('a malformed transcript line does not hide the last assistant message', () 
   writeFileSync(target, `${assistant}\nnot-json\n${other}\n`);
   assert.equal(lastAssistantFromTranscript(target), 'the real last answer', 'one malformed line must not hide an earlier assistant message');
 });
+
+test('a terminal size from a client is bounded before it reaches xterm', () => {
+  // The size arrives in the browser's pty-resize message (server/index.ts) and can be a paired machine's
+  // through the relay; xterm-headless sizes its buffer cols x rows, so it must be capped like the other
+  // terminal surfaces (server/shells.ts, server/tools.ts).
+  const seen: [number, number][] = [];
+  const sink = { resize(c: number, r: number) { seen.push([c, r]); } };
+  const self = { cols: 120, rows: 34, term: sink, screen: sink };
+
+  PtyAgent.prototype.resize.call(self as any, 1_000_000, 1_000_000);
+  assert.deepEqual(seen.at(-1), [300, 100], 'a huge client size must be clamped instead of allocated');
+  assert.deepEqual([self.cols, self.rows], [300, 100], 'the stored size (used on the next spawn) must be clamped too');
+
+  seen.length = 0;
+  PtyAgent.prototype.resize.call(self as any, 120, 34);
+  assert.deepEqual(seen.at(-1), [120, 34], 'control: an ordinary size passes through untouched');
+
+  PtyAgent.prototype.resize.call(self as any, 10, 34);
+  assert.deepEqual(seen.at(-1), [120, 34], 'control: a size below the minimum is still ignored');
+});
