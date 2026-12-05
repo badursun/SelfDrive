@@ -19,6 +19,10 @@
   project.
 - New bundled skill **admin-ui**: tokenised design system, app shell, reusable components and UX rules for admin panels.
 - Local API: send a message to an agent, remove a project from the list (its folder is kept).
+- Many robustness fixes contributed by Ersin KOÇ: morning reports (clock skew, boundary commits, older incidents),
+  watchdog and pause around approvals, Codex turns and usage, Claude stdin failures, bounded terminal sizes, safer
+  trigger patterns, skill folders with links, and unusable `adapters.json` entries skipped instead of crashing.
+- Tests run the same on macOS and Linux.
 
 ## 0.2.1
 

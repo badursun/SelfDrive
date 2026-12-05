@@ -17,7 +17,9 @@ test('a replaced caffeinate process is not cleared by the old process exit', () 
 
     process.env.SELFDRIVE_HOME = mkdtempSync(join(tmpdir(), 'sd-caffeinate-child-'));
     process.env.SELFDRIVE_PORT = '4391';
-    mock.module('node:os', { namedExports: { ...os, platform: () => 'darwin' } });
+    // node:os constants is read-only in Node 24: leave it out of the mock rather than redefine it
+    const { constants: _osConstants, ...osExports } = os;
+    mock.module('node:os', { namedExports: { ...osExports, platform: () => 'darwin' } });
 
     class FakeChild extends EventEmitter {
       constructor(args) { super(); this.args = args; this.kills = 0; this.exitCode = null; }

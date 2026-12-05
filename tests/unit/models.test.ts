@@ -24,7 +24,7 @@ test('model catalog prefix matching prefers the most specific id', async (t) => 
       {
         id: 'probe',
         name: 'Probe',
-        terminal: { command: '/bin/true' },
+        terminal: { command: process.execPath }, // exists on every OS (/bin/true is not on macOS)
         models: ['vendor/model-x', 'vendor/model-x-pro', 'vendor/model-x-pro-preview'],
       },
     ]),

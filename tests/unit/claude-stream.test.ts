@@ -28,7 +28,9 @@ const { ClaudeStreamAgent } = await import(process.env.SD_MODULE);
 const agent = new ClaudeStreamAgent(host, { adapter: 'claude', model: null, effort: null, permission: 'acceptEdits' }, process.env.SD_BIN);
 try {
   await agent.start();
-  await new Promise((r) => setTimeout(r, 80));
+  // wait until the fake CLI has set up its stdin (closed or not): a fixed delay races a slow shell start (macOS)
+  const { existsSync } = await import('node:fs');
+  for (let i = 0; i < 300 && !existsSync(process.env.SD_READY); i++) await new Promise((r) => setTimeout(r, 10));
   await agent.send('hello');
   await new Promise((r) => setTimeout(r, 500));
   console.log(JSON.stringify({ state: agent.state, failures: failureKinds }));
@@ -43,7 +45,7 @@ function run(bin: string, home: string) {
     cwd: root,
     encoding: 'utf8',
     timeout: 8000,
-    env: { ...process.env, SELFDRIVE_HOME: home, SELFDRIVE_PORT: '4391', SD_MODULE: moduleUrl, SD_BIN: bin },
+    env: { ...process.env, SELFDRIVE_HOME: home, SELFDRIVE_PORT: '4391', SD_MODULE: moduleUrl, SD_BIN: bin, SD_READY: join(home, `ready-${Date.now()}-${Math.random()}`) },
   });
 }
 
@@ -51,8 +53,8 @@ test('a Claude stream reports a closed stdin instead of crashing', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'sd-claude-stream-'));
   const open = join(home, 'open.sh');
   const closed = join(home, 'closed.sh');
-  writeFileSync(open, '#!/bin/sh\nsleep 5\n', { mode: 0o755 });
-  writeFileSync(closed, '#!/bin/sh\nexec 0<&-\nsleep 5\n', { mode: 0o755 });
+  writeFileSync(open, '#!/bin/sh\ntouch "$SD_READY"\nsleep 5\n', { mode: 0o755 });
+  writeFileSync(closed, '#!/bin/sh\nexec 0<&-\ntouch "$SD_READY"\nsleep 5\n', { mode: 0o755 });
   chmodSync(open, 0o755);
   chmodSync(closed, 0o755);
   t.after(() => rmSync(home, { recursive: true, force: true }));
