@@ -502,6 +502,7 @@ const GLOBAL_DEFAULTS: GlobalSettings = {
   uiLanguage: 'en',
   watchdog: { enabled: true, toolWarnMin: 20, toolAlertMin: 45, autoKillMin: 90, memoryPause: true },
   report: { enabled: true, time: '08:00' },
+  agentBrowser: true,
 };
 
 /** Small JSON values that survive restarts (usage snapshots, …). */

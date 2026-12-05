@@ -452,6 +452,7 @@
   "ajan sebep bildirmeden durduğu için SelfDrive açtı": "открыто SelfDrive, потому что агент остановился без объяснения причины",
   "Ajan seni beklediğinde": "Когда агент ждёт тебя",
   "Ajan seni beklediğinde masaüstü bildirimi gönder": "Отправлять уведомление на рабочий стол, когда агент ждёт тебя",
+  "Ajan tarayıcısı": "Браузер агентов",
   "Ajan temiz bir konuşmayla yeniden başlar": "Агент начнёт заново с чистого разговора",
   "Ajan turu başlayınca / bitince": "Когда ход агента начинается / заканчивается",
   "Ajan turunu bitirince teslim edilecek": "Будет доставлено, когда агент завершит ход",
@@ -477,6 +478,7 @@
   "Ajanlar kapatılsın mı?": "Закрыть агентов?",
   "Ajanlar kayıtlı oturumlarıyla açılıyor": "Агенты открываются со своими сохранёнными сессиями",
   "Ajanlar: sistem promptu, skill, MCP araçları": "Агенты: системный промпт, скиллы, инструменты MCP",
+  "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Дать агентам собственный невидимый браузер (Playwright)",
   "Ajanları kapat": "Закрыть агентов",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Закрывает агентов; сессии и ожидающие сообщения сохраняются (для временной остановки — «Пауза» рядом)",
   "Ajanların dili": "Язык агентов",
@@ -505,6 +507,7 @@
   "Aranıyor…": "Поиск…",
   "Arayüz boyutu": "Размер интерфейса",
   "Arayüz dili": "Язык интерфейса",
+  "Arayüz kontrollerini senin tarayıcına ve ekranına dokunmadan, ayrı ve geçici bir profille yaparlar. İlk kullanımda Chromium bir kez indirilir. Linux sunucuda bir kez root olarak: npx playwright install-deps chromium. Değişiklik ajanlar yeniden başlayınca geçerli olur.": "Они проверяют интерфейсы в отдельном временном профиле, не трогая ваш браузер и экран. Chromium скачивается один раз при первом использовании. На Linux-сервере один раз от root: npx playwright install-deps chromium. Изменение вступит в силу после перезапуска агентов.",
   "arka planda {n} iş sürüyor": {
     "one": "в фоне идёт {n} задание",
     "few": "в фоне идут {n} задания",

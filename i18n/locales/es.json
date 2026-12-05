@@ -372,6 +372,7 @@
   "ajan sebep bildirmeden durduğu için SelfDrive açtı": "abierto por SelfDrive porque el agente se detuvo sin dar un motivo",
   "Ajan seni beklediğinde": "Cuando un agente te espera",
   "Ajan seni beklediğinde masaüstü bildirimi gönder": "Enviar una notificación de escritorio cuando un agente te espera",
+  "Ajan tarayıcısı": "Navegador de los agentes",
   "Ajan temiz bir konuşmayla yeniden başlar": "El agente se reinicia con una conversación limpia",
   "Ajan turu başlayınca / bitince": "Cuando empieza / termina un turno del agente",
   "Ajan turunu bitirince teslim edilecek": "Se entregará cuando el agente termine su turno",
@@ -397,6 +398,7 @@
   "Ajanlar kapatılsın mı?": "¿Cerrar los agentes?",
   "Ajanlar kayıtlı oturumlarıyla açılıyor": "Los agentes se abren con sus sesiones guardadas",
   "Ajanlar: sistem promptu, skill, MCP araçları": "Agentes: prompt de sistema, skills, herramientas MCP",
+  "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Dar a los agentes su propio navegador invisible (Playwright)",
   "Ajanları kapat": "Cerrar agentes",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Cierra los agentes; las sesiones y los mensajes pendientes se conservan (para detener temporalmente, usa Pausar al lado)",
   "Ajanların dili": "Idioma de los agentes",
@@ -425,6 +427,7 @@
   "Aranıyor…": "Buscando…",
   "Arayüz boyutu": "Tamaño de la interfaz",
   "Arayüz dili": "Idioma de la interfaz",
+  "Arayüz kontrollerini senin tarayıcına ve ekranına dokunmadan, ayrı ve geçici bir profille yaparlar. İlk kullanımda Chromium bir kez indirilir. Linux sunucuda bir kez root olarak: npx playwright install-deps chromium. Değişiklik ajanlar yeniden başlayınca geçerli olur.": "Revisan las interfaces con un perfil propio y temporal, sin tocar tu navegador ni tu pantalla. Chromium se descarga una vez en el primer uso. En un servidor Linux, una vez como root: npx playwright install-deps chromium. El cambio se aplica cuando los agentes se reinician.",
   "arka planda {n} iş sürüyor": {
     "one": "{n} trabajo en segundo plano",
     "other": "{n} trabajos en segundo plano"

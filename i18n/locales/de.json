@@ -345,6 +345,7 @@
   "ajan sebep bildirmeden durduğu için SelfDrive açtı": "von SelfDrive geöffnet, weil der Agent ohne Angabe von Gründen angehalten hat",
   "Ajan seni beklediğinde": "Wenn ein Agent auf dich wartet",
   "Ajan seni beklediğinde masaüstü bildirimi gönder": "Desktop-Benachrichtigung senden, wenn ein Agent auf dich wartet",
+  "Ajan tarayıcısı": "Agenten-Browser",
   "Ajan temiz bir konuşmayla yeniden başlar": "Der Agent startet mit einer frischen Unterhaltung neu",
   "Ajan turu başlayınca / bitince": "Wenn ein Agent-Turn beginnt / endet",
   "Ajan turunu bitirince teslim edilecek": "Wird zugestellt, wenn der Agent seinen Turn beendet",
@@ -370,6 +371,7 @@
   "Ajanlar kapatılsın mı?": "Agents beenden?",
   "Ajanlar kayıtlı oturumlarıyla açılıyor": "Die Agents werden mit ihren gespeicherten Sitzungen geöffnet",
   "Ajanlar: sistem promptu, skill, MCP araçları": "Agents: System-Prompt, Skills, MCP-Tools",
+  "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Den Agenten einen eigenen unsichtbaren Browser geben (Playwright)",
   "Ajanları kapat": "Agents beenden",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Beendet die Agents; Sitzungen und wartende Nachrichten bleiben erhalten (zum vorübergehenden Anhalten: Pausieren daneben)",
   "Ajanların dili": "Sprache der Agents",
@@ -398,6 +400,7 @@
   "Aranıyor…": "Suche…",
   "Arayüz boyutu": "Oberflächengröße",
   "Arayüz dili": "Sprache der Oberfläche",
+  "Arayüz kontrollerini senin tarayıcına ve ekranına dokunmadan, ayrı ve geçici bir profille yaparlar. İlk kullanımda Chromium bir kez indirilir. Linux sunucuda bir kez root olarak: npx playwright install-deps chromium. Değişiklik ajanlar yeniden başlayınca geçerli olur.": "Sie prüfen Oberflächen mit einem eigenen, temporären Profil, ohne deinen Browser oder Bildschirm zu berühren. Chromium wird beim ersten Mal einmalig heruntergeladen. Auf einem Linux-Server einmal als root: npx playwright install-deps chromium. Die Änderung gilt, sobald die Agenten neu starten.",
   "arka planda {n} iş sürüyor": {
     "one": "{n} Vorgang läuft im Hintergrund",
     "other": "{n} Vorgänge laufen im Hintergrund"
