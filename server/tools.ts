@@ -140,7 +140,11 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
   // does not keep hundreds of MB of tarballs around.
   const cache = join(TOOLS_DIR, '.npm-cache');
   for (const a of steps) a.push('--cache', cache);
+  let finished = false;
   const finish = (ok: boolean, error?: string) => {
+    // A spawn error is followed by `close`; settle the job once and keep the original cause.
+    if (finished) return;
+    finished = true;
     rmSync(cache, { recursive: true, force: true });
     job.state = ok ? 'ok' : 'error';
     job.endedAt = Date.now();
