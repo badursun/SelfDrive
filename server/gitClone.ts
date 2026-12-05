@@ -32,8 +32,18 @@ export function sshKey(): { publicKey: string | null; file: string | null; user:
 
 /** Create ~/.ssh/id_ed25519 when the machine has no key at all (never replaces one). */
 export async function createSshKey() {
-  if (sshKey().publicKey) return sshKey();
+  const existing = sshKey();
+  if (existing.publicKey) return existing;
   mkdirSync(SSH, { recursive: true, mode: 0o700 });
+  // A private key whose .pub is missing (an interrupted keygen, a cleanup) still has a valid public half.
+  // Generating over it prompts to overwrite and aborts; derive the .pub instead and never replace the private.
+  for (const k of KEYS) {
+    const priv = join(SSH, k);
+    if (!existsSync(priv)) continue;
+    const { stdout } = await run('ssh-keygen', ['-y', '-f', priv], { timeout: 10_000 });
+    writeFileSync(`${priv}.pub`, stdout.trim() + '\n', { mode: 0o644 });
+    return sshKey();
+  }
   const name = mesh.node().name.replace(/[^\w.-]+/g, '-').toLowerCase();
   await run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', `selfdrive@${name}`, '-f', join(SSH, 'id_ed25519')], { timeout: 20_000 });
   return sshKey();
