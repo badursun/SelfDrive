@@ -412,3 +412,64 @@ test('a task rejected twice in the window appears once, with its newest rejectio
   assert.ok(report.rejected.some((r) => r.id === other.id), 'control: a once-rejected task still appears');
   assert.ok(!report.rejected.some((r) => r.id === accepted.id), 'control: a pass is not a rejection');
 });
+
+test('an idle project is checked once per day, not rebuilt every minute', () => {
+  // A bounded child process: startReports keeps a recurring timer, and the daily check runs once per
+  // project in the database — a fresh home keeps the measurement to the one idle project under test.
+  const script = `
+    import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+    import { tmpdir } from 'node:os';
+    import { join } from 'node:path';
+    import { mock } from 'node:test';
+    const home = mkdtempSync(join(tmpdir(), 'sd-report-idle-'));
+    process.env.SELFDRIVE_HOME = home;
+    process.env.SELFDRIVE_PORT = '4399';
+    const bin = join(home, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\\nexit 1\\n');
+    chmodSync(join(bin, 'git'), 0o755);
+    process.env.PATH = bin + ':' + (process.env.PATH || '');
+    const realTimeout = setTimeout;
+    const sleep = (ms) => new Promise((r) => realTimeout(r, ms));
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const db = await import(process.env.SD_DB_URL);
+      const report = await import(process.env.SD_REPORT_URL);
+      db.globalSettings.set({ ...db.globalSettings.get(), report: { enabled: true, time: '00:00' } });
+      const p = db.projects.create('idle', mkdtempSync(join(tmpdir(), 'sd-report-idle-project-')), {});
+      const realList = db.projects.list;
+      const realSince = db.history.since;
+      let dailyRuns = 0;
+      let builds = 0;
+      db.projects.list = () => { dailyRuns++; return realList(); };
+      db.history.since = (...a) => { builds++; return realSince(...a); };
+      report.startReports();
+      mock.timers.tick(15000);
+      const t0 = Date.now();
+      while (builds === 0 && Date.now() - t0 < 5000) await sleep(20);
+      if (builds !== 1) throw new Error('setup: expected one build, got ' + builds);
+      if (report.storedReports(p.id).length) throw new Error('setup: an idle project must store no report');
+      for (let i = 0; i < 100 && dailyRuns < 2; i++) { mock.timers.tick(60000); await sleep(25); }
+      if (dailyRuns < 2) throw new Error('setup: the second daily check did not run');
+      if (builds !== 1) throw new Error('FAIL: an idle project was rebuilt on the next daily tick (' + builds + ' builds)');
+      console.log('PASS: idle project checked once');
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    } finally {
+      mock.timers.reset();
+    }
+    process.exit(0);
+  `;
+  const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      SD_DB_URL: new URL('../../server/db.ts', import.meta.url).href,
+      SD_REPORT_URL: new URL('../../server/report.ts', import.meta.url).href,
+    },
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  assert.match(out, /PASS: idle project checked once/);
+});

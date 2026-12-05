@@ -231,10 +231,19 @@ async function daily() {
   if (now < due) return;
   const stamp = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
   for (const p of db.projects.list()) {
+    const checkedKey = `reportChecked:${p.id}`;
+    const checkedFor = `${stamp} ${cfg.time}`;
+    if (db.kv.get<string>(checkedKey) === checkedFor) continue;
     const list = storedReports(p.id);
-    if (list.some((r) => r.id === stamp)) continue;
+    if (list.some((r) => r.id === stamp)) {
+      db.kv.set(checkedKey, checkedFor);
+      continue;
+    }
     const since = list[0]?.report.until ?? due.getTime() - 24 * 3600_000;
     const r = await buildReport(p.id, since, Date.now());
+    // Checked for this morning even when nothing happened: without this marker an idle project is rebuilt
+    // every minute for the rest of the day (and a --since-as-filter walk reads its whole git history).
+    db.kv.set(checkedKey, checkedFor);
     // Nothing happened: no report (an idle project should not nag every morning).
     if (!r.done.length && !r.rejected.length && !r.moved && !r.incidents.length && !r.commits.length) continue;
     // Re-read after the await: markSeen may have written the list meanwhile, and the snapshot would undo it.
