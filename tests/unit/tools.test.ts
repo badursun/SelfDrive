@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 
 // loginState spawns the CLI and reads config, so this test owns its data folder and fake binary.
 const home = mkdtempSync(join(tmpdir(), 'sd-tools-'));
@@ -160,5 +160,40 @@ exit 0
     else process.env.OBS_DIR = oldObs;
     if (oldRace === undefined) delete process.env.OBS_RACE;
     else process.env.OBS_RACE = oldRace;
+  }
+});
+
+test('a tool job force-kills npm that ignores SIGTERM', async () => {
+  const fakeBin = join(home, 'timeout-bin');
+  mkdirSync(fakeBin, { recursive: true });
+  writeFileSync(join(fakeBin, 'node'), '');
+  const npm = join(fakeBin, 'npm');
+  writeFileSync(npm, "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 0.05; done\n", { mode: 0o755 });
+  chmodSync(npm, 0o755);
+
+  const execPath = Object.getOwnPropertyDescriptor(process, 'execPath')!;
+  const settle = async (ms = 500) => {
+    const until = performance.now() + ms;
+    while (performance.now() < until) await new Promise((r) => setImmediate(r));
+  };
+  Object.defineProperty(process, 'execPath', { value: join(fakeBin, 'node'), configurable: true });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const job = runTool('codex', 'uninstall');
+    await settle();
+    assert.equal(job.state, 'running', 'setup: the hung npm process starts the job');
+
+    mock.timers.tick(10 * 60_000);
+    await settle();
+    assert.equal(job.state, 'running', 'SIGTERM alone does not stop a process that ignores it');
+
+    mock.timers.tick(5000);
+    await settle();
+    assert.notEqual(job.state, 'running', 'a tool job must settle after the SIGKILL escalation');
+    assert.equal(job.state, 'error', 'a killed npm process must finish as an error');
+  } finally {
+    mock.timers.tick(10 * 60_000 + 5000);
+    mock.timers.reset();
+    Object.defineProperty(process, 'execPath', execPath);
   }
 });

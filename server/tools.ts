@@ -162,10 +162,16 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
     });
     child.stdout.on('data', push);
     child.stderr.on('data', push);
-    const timer = setTimeout(() => child.kill('SIGTERM'), 10 * 60_000);
-    child.on('error', (e) => (clearTimeout(timer), finish(false, e.message)));
+    let killTimer: NodeJS.Timeout | undefined;
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      // A process that ignores SIGTERM must not leave the tool job running forever.
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    }, 10 * 60_000);
+    child.on('error', (e) => (clearTimeout(timer), clearTimeout(killTimer), finish(false, e.message)));
     child.on('close', (code) => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       if (!last) return next(i + 1);
       finish(code === 0, code === 0 ? undefined : t('npm {code} koduyla bitti', { code: String(code) }));
     });
