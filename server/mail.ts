@@ -276,7 +276,9 @@ export function receive(projectId: string, peerId: string, t: Thread, items: Ite
   if (cur && (cur.projectId !== projectId || cur.peerId !== peerId)) throw new Error('not your thread');
   const cut = (v: unknown, n: number) => String(v ?? '').slice(0, n);
   t = { ...t, subject: cut(t.subject, 200), branch: t.branch ? cut(t.branch, 200) : null };
-  items = items.slice(0, 200).map((it) => ({
+  // Do not drop items silently: the sender marks the whole batch sent on a 2xx, so a cut tail would be lost
+  // for good. The mirror body is already bounded by the mesh API's request size limit.
+  items = items.map((it) => ({
     ...it,
     id: cut(it.id, 64),
     threadId: t.id,

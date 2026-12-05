@@ -180,3 +180,23 @@ test('an overlong shared mail is refused instead of silently truncated', async (
   assert.equal(ok.item.text.length, 100, 'a normal mail keeps its full text');
   assert.equal(thread(ok.thread.id)?.items.at(-1)?.text.length, 100, 'the stored item keeps its full text');
 });
+
+test('a mirror with more than 200 items is stored in full', async () => {
+  // The sender marks the whole batch sent on a 2xx; a receiver that cuts the batch loses the tail for good.
+  const w = await write(projectId, { from: 'manager', toRole: 'developer', kind: 'message', subject: 'cap', text: 'start' });
+  const stamp = Date.now();
+  const items = Array.from({ length: 201 }, (_, i) => ({
+    id: `cap-${stamp}-${i}`,
+    threadId: w.thread.id,
+    fromNode: peerId,
+    fromName: 'Peer',
+    fromRole: 'manager',
+    toRole: 'developer',
+    kind: 'message',
+    text: `m${i}`,
+    ts: Date.now() + i,
+  }));
+  receive(projectId, peerId, w.thread, items as any);
+  const t = thread(w.thread.id);
+  assert.ok(t?.items.some((i) => i.id === `cap-${stamp}-200`), 'the last item of a 201-item mirror must not be cut');
+});
