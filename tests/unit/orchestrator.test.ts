@@ -692,3 +692,57 @@ test('a Start after the agent process died replaces it instead of returning the 
     await disposeRuntime(p.id);
   }
 });
+
+test('a subagent left running by a dead agent process does not pin the next Stop turn', async () => {
+  const { PtyAgent } = await import('../../server/agents/pty.ts');
+  const subagent = (projectId: string, id: string) => ({
+    id,
+    projectId,
+    role: 'developer' as const,
+    agentType: 'Explore',
+    description: 'died with its CLI',
+    prompt: 'look around',
+    status: 'running' as const,
+    startedAt: Date.now(),
+    endedAt: null,
+    lastMessage: null,
+    toolCalls: 1,
+    lastTool: 'bash',
+    transcriptPath: null,
+    threadId: null,
+  });
+  const stopOnRestart = async (rt: any) => {
+    rt.agents.developer = { state: 'idle', canSteer: false, pid: () => null, send: async () => {}, stop: async () => {} };
+    await rt.stopAgent('developer');
+    const host = rt.host('developer');
+    const agent = new PtyAgent(host, { adapter: 'codex', model: null, effort: null, permission: 'auto' }, { cmd: '/bin/true', args: [], completion: 'claude-hooks' });
+    rt.agents.developer = agent;
+    agent.handleHook('Stop', { session_id: 'test-session', background_tasks: [] });
+    return agent;
+  };
+
+  const control = db.projects.create('stale-subagent-control', join(home, 'stale-subagent-control'), settings());
+  const target = db.projects.create('stale-subagent-target', join(home, 'stale-subagent-target'), settings());
+  const startOnly = db.projects.create('stale-subagent-start', join(home, 'stale-subagent-start'), {
+    ...settings(),
+    agents: { ...settings().agents, developer: { adapter: 'proof-missing', model: null, effort: null, permission: 'auto' } },
+  });
+  db.subagents.upsert(subagent(target.id, 'developer-dead-sub'));
+  db.subagents.upsert(subagent(startOnly.id, 'developer-crashed-sub'));
+  writeFileSync(join(process.env.SELFDRIVE_HOME!, 'adapters.json'), JSON.stringify([{ id: 'proof-missing', terminal: { command: '/nonexistent/selfdrive-proof-agent' } }]));
+  try {
+    const controlAgent = await stopOnRestart(runtime(control.id) as any);
+    assert.equal(controlAgent.state, 'idle', 'control: Stop ends a turn with no subagents');
+
+    const agent = await stopOnRestart(runtime(target.id) as any);
+    assert.notEqual(db.subagents.get('developer-dead-sub')!.status, 'running', 'a stopped agent\'s subagent is closed');
+    assert.equal(agent.state, 'idle', 'the closed subagent no longer pins the restarted agent\'s Stop turn');
+
+    // A crashed CLI that is being started again: the new process cannot own the old subagent either.
+    const restarted = runtime(startOnly.id) as any;
+    await assert.rejects(restarted.startAgent('developer'), /not installed|unknown adapter/i, 'setup: the controlled CLI is absent');
+    assert.notEqual(db.subagents.get('developer-crashed-sub')!.status, 'running', 'a fresh start closes subagents left by the crashed process');
+  } finally {
+    for (const p of [control, target, startOnly]) await disposeRuntime(p.id);
+  }
+});

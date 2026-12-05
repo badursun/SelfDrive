@@ -225,6 +225,7 @@ export class ProjectRuntime {
       delete this.agents[role];
       void existing.stop().catch(() => {});
     }
+    this.closeSubagents(role);
     const config = this.effective(role);
     const adapter = getAdapter(config.adapter);
     if (!adapter) throw new Error(`unknown adapter "${config.adapter}"`);
@@ -244,6 +245,12 @@ export class ProjectRuntime {
     for (const it of db.chat.closeRunning(this.project.id, role)) bus.send({ type: 'chat', projectId: this.project.id, item: it });
   }
 
+  /** A subagent cannot outlive the agent process that spawned it: close what its dead process left running. */
+  private closeSubagents(role: Role) {
+    for (const s of db.subagents.closeStale(this.project.id, role, 'lost track (agent stopped)'))
+      bus.send({ type: 'subagent', projectId: this.project.id, subagent: s });
+  }
+
   async stopAgent(role: Role) {
     // An audit whose auditor is gone has no owner. Releasing it here is what keeps drive() and the stall
     // check from waiting for a verdict that can never arrive (`verifying.size` gates both) — the same rule
@@ -253,6 +260,7 @@ export class ProjectRuntime {
     if (!a) return;
     await a.stop();
     delete this.agents[role];
+    this.closeSubagents(role);
     this.closeOpenItems(role);
     this.broadcastStatus(role);
     this.onAnyStatus();

@@ -421,12 +421,21 @@ export const subagents = {
       .map((r) => JSON.parse(r.data) as Subagent)
       .reverse();
   },
-  /** Subagents still marked running when the daemon stopped cannot be followed any more. */
-  closeStale() {
-    for (const r of db.prepare('SELECT data FROM subagents').all() as Row[]) {
+  /**
+   * Running subagents whose owner is gone cannot be followed any more: at daemon start, and when their
+   * agent process is stopped or replaced — a subagent cannot outlive the process that spawned it.
+   */
+  closeStale(projectId?: string, role?: Role, note = 'lost track (daemon restarted)'): Subagent[] {
+    const rows = (projectId ? db.prepare('SELECT data FROM subagents WHERE project_id = ?').all(projectId) : db.prepare('SELECT data FROM subagents').all()) as Row[];
+    const closed: Subagent[] = [];
+    for (const r of rows) {
       const s = JSON.parse(r.data) as Subagent;
-      if (s.status === 'running') this.upsert({ ...s, status: 'failed', endedAt: s.endedAt ?? Date.now(), lastMessage: s.lastMessage ?? 'lost track (daemon restarted)' });
+      if (s.status !== 'running' || (role && s.role !== role)) continue;
+      const next: Subagent = { ...s, status: 'failed', endedAt: s.endedAt ?? Date.now(), lastMessage: s.lastMessage ?? note };
+      this.upsert(next);
+      closed.push(next);
     }
+    return closed;
   },
 };
 
