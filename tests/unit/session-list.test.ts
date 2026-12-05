@@ -190,3 +190,30 @@ test('an empty Codex state index does not hide a rollout conversation', async (t
   db.close();
   assert.deepEqual(codexSessions(cwd).map((s) => s.id), ['sess-1'], 'an empty state index must not hide the rollout');
 });
+
+test('a real Claude prompt starting with "<" is not hidden from the session list', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-claude-lt-'));
+  const home = join(root, 'home');
+  const project = join(root, 'project');
+  mkdirSync(home);
+  mkdirSync(project);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+  const dir = join(home, '.claude', 'projects', project.replace(/[^a-zA-Z0-9]/g, '-'));
+  mkdirSync(dir, { recursive: true });
+  const add = (id: string, prompt: string) =>
+    writeFileSync(
+      join(dir, `${id}.jsonl`),
+      [JSON.stringify({ type: 'user', message: { content: prompt } }), JSON.stringify({ type: 'assistant', message: { content: 'ok' } })].join('\n') + '\n',
+    );
+  add('html-session', '<div className="x">hello</div>' + 'x'.repeat(300));
+  add('synthetic-session', '<local-command-caveat>caveat' + 'y'.repeat(300));
+  const { claudeSessions } = await import('../../server/sessionList.ts');
+  const ids = claudeSessions(project).map((s) => s.id);
+  assert.ok(ids.includes('html-session'), 'a prompt starting with "<" is real user text, not a synthetic tag');
+  assert.ok(!ids.includes('synthetic-session'), 'an injected local-command caveat is still skipped');
+});

@@ -51,11 +51,22 @@ const oneLine = (s: string, n = 160) => {
   return t.length > n ? t.slice(0, n) + '…' : t;
 };
 
+// Tags the CLI injects as user-type messages; a real prompt may start with '<' (HTML/JSX), so match by name.
+const SYNTHETIC = [
+  '<local-command-',
+  '<command-',
+  '<bash-',
+  '<system-reminder',
+  '<user-prompt-submit-hook',
+  '<task-notification',
+  '<function_results',
+  '<tool_use_error',
+];
 function userText(e: any): string | null {
   if (e?.type !== 'user' || e.isMeta) return null;
   const c = e.message?.content;
   const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x: any) => x.type === 'text').map((x: any) => x.text).join(' ') : '';
-  if (!text.trim() || text.startsWith('<') || text.startsWith('Caveat:')) return null;
+  if (!text.trim() || SYNTHETIC.some((p) => text.startsWith(p)) || text.startsWith('Caveat:')) return null;
   return text;
 }
 
