@@ -167,8 +167,10 @@ export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () =
     try {
       const { bundle, path } = req.body as { bundle: db.ProjectBundle; path: string };
       if (typeof path !== 'string' || !path.startsWith('/') || !existsSync(path) || !statSync(path).isDirectory()) throw new Error(`folder not found here: ${path}`);
+      // Parse the carried-over hold BEFORE importing: importProject() commits, so a bundle this route cannot read
+      // must be refused with nothing written — otherwise the client's retry answers "already exists here".
+      const hold = bundle?.project?.hold ? JSON.parse(String(bundle.project.hold)) : null;
       const id = db.importProject(bundle, path);
-      const hold = bundle.project.hold ? JSON.parse(String(bundle.project.hold)) : null;
       const moved =
         `[SelfDrive move] This project now runs on another machine (${hostname()}), folder ${path}. ` +
         'Your earlier conversation stayed on the previous machine and is not available here. The board, task history, comments, ' +
