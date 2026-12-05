@@ -12,7 +12,7 @@ import { parseCodexRollout } from './adapters/codexRollout.ts';
 import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
 import { execFileSync } from 'node:child_process';
-import { kindLabel, MAX_LINKS, RETRY_DELAYS, type Failure } from './fallback.ts';
+import { classifyText, kindLabel, MAX_LINKS, RETRY_DELAYS, type Failure } from './fallback.ts';
 import { locale, t } from './i18n.ts';
 import * as shared from './shared.ts';
 import * as mail from './mail.ts';
@@ -713,6 +713,11 @@ export class ProjectRuntime {
       this.lastActivity[role] = Date.now();
       this.broadcastStatus(role);
       this.broadcastRuntime();
+      // The transport refused the batch. A provider failure (Codex turn/start: usage limit, overload, auth,
+      // unknown model) must take the same retry / fallback / limit-pause path as a failed turn; a plain
+      // delivery error (the transport is gone) stays a task error and waits for the next pump.
+      const f = classifyText(String(err?.message ?? err));
+      if (f.kind !== 'task' || f.badModel) this.onFailure(role, f);
       return;
     }
     const delivered = db.messages.markDelivered(batch.map((m) => m.id));

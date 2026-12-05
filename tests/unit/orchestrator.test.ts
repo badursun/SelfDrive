@@ -794,3 +794,45 @@ test('a wake-less note to an idle developer does not block the drive or the stal
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('a transport refusal with a provider error takes the retry/limit path', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  const setup = (name: string, send: () => Promise<void>) => {
+    const p = db.projects.create(name, join(home, name), { ...settings(), autopilot: true });
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.agents.developer = { state: 'idle', canSteer: true, approvals: new Map(), pid: () => null, send, stop: async () => {}, status: () => ({}) };
+    db.messages.add(p.id, { sender: 'user', recipient: 'developer', kind: 'user', text: 'carry on', wake: true });
+    return { rt, projectId: p.id };
+  };
+  try {
+    const ok = setup('send-ok', async () => {});
+    await ok.rt.pump('developer');
+    assert.equal(ok.rt.project.hold, null, 'control: no pause');
+    assert.equal(db.messages.pending(ok.projectId, 'developer').length, 0, 'control: the message was delivered');
+
+    const limit = setup('send-limit', async () => {
+      throw new Error('turn/start failed: usage limit reached');
+    });
+    await limit.rt.pump('developer');
+    assert.equal(limit.rt.project.hold?.reason, 'limit', 'a usage limit refused at send must pause the project');
+    assert.equal(db.messages.pending(limit.projectId, 'developer').length, 1, 'the refused message stays queued for after the pause');
+
+    const transient = setup('send-transient', async () => {
+      throw new Error('API Error: 503 Service Unavailable');
+    });
+    await transient.rt.pump('developer');
+    assert.equal(transient.rt.status('developer').retry?.n, 1, 'a temporary provider error is retried');
+
+    const task = setup('send-task', async () => {
+      throw new Error('agent not running');
+    });
+    await task.rt.pump('developer');
+    assert.equal(task.rt.project.hold, null, 'control: a dead transport is not a provider failure');
+    assert.equal(task.rt.status('developer').retry, null, 'control: no provider retry for a task error');
+  } finally {
+    mock.timers.reset();
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
