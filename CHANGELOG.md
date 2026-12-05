@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.2
+
+- **Move a project to another machine:** its board (task numbers kept), comments, history, evidence, chat, waiting
+  messages and checkpoints go along; the agents start fresh there with a hand-over note. Local API:
+  `GET /api/local/projects/:id/export`, `POST /api/local/projects/import` (copy the folder itself with rsync or git).
+- **Full-auto no longer stops between phases:** with full-auto on, the next phase starts by itself; "ask me" applies
+  only when full-auto is off.
+- **Codex manager:** a live clock while the model prepares its next step ("model is preparing its reply · 45 s") and
+  "compacting the conversation" while Codex compacts; the "0s" that never moved is gone.
+- **Sessions:** Claude transcripts of folders with spaces in their name are found; Codex conversations started
+  elsewhere (e.g. in the Codex app) that ran commands in the project are listed; a session can be continued by pasting
+  its id; a picked Codex conversation brings its last messages into the chat, and says clearly when it is open in
+  another app instead of silently starting a new one.
+- **Agents are told the project runs again** after a full stop, and never operate SelfDrive's own window or API.
+- **Chat:** full Markdown (tables, links, quotes, task lists); raw HTML is not rendered; Codex app directives hidden.
+- Toolbar switches (autopilot, full-auto, watchdog) react to clicks again; a side panel's open/closed state is per
+  project.
+- New bundled skill **admin-ui**: tokenised design system, app shell, reusable components and UX rules for admin panels.
+- Local API: send a message to an agent, remove a project from the list (its folder is kept).
+
 ## 0.2.1
 
 - `sudo selfdrive …` on a server now keeps your shell's language when it hands over to the service user (PAM could
