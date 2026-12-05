@@ -136,3 +136,13 @@ test('history events after an on-demand report end do not evict earlier events',
     Date.now = realNow;
   }
 });
+
+test('a non-numeric history task filter returns no rows instead of crashing', () => {
+  const project = db.projects.create('history-task-filter', repo, {} as any);
+  db.history.add(project.id, 1, 'P01 — filter probe', 'status', 'system', 'todo', 'done', null);
+
+  const numeric = db.history.since(project.id, 0, 100, 1);
+  assert.equal(numeric.length, 1, 'valid numeric filter still matches');
+
+  assert.deepEqual(db.history.since(project.id, 0, 100, Number('abc')), []);
+});
