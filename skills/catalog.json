@@ -206,6 +206,22 @@
         "developer": "MANDATORY when hitting any bug, failing test or unexpected behaviour, before proposing a fix."
       },
       "priority": "yüksek"
+    },
+    {
+      "id": "admin-ui",
+      "title": "Admin UI",
+      "summary": "Admin / yönetim paneli arayüzünün temelini kurar: token'lı renk-tipografi-boşluk sistemi (açık/koyu), sidebar + üst bar iskeleti, yeniden kullanılabilir bileşenler (buton, form alanı, durum etiketi, uyarı, bilgi kutusu, kart, diyalog, tablo, sayfalama, boş/yükleniyor/hata durumları), sayfa kalıpları ve UX kuralları.",
+      "source": "SelfDrive",
+      "license": "Apache-2.0",
+      "dirs": [
+        "admin-ui"
+      ],
+      "use": {
+        "manager": "When planning or briefing admin / back-office UI work: make tasks build or reuse the shared tokens and components it defines.",
+        "developer": "MANDATORY when building or changing an admin / back-office web UI: tokens only, reuse shared components, follow its shell, page and UX rules.",
+        "auditor": "When a reviewed change touches admin UI: check it against its definition of done (tokens only, shared components, states, accessibility, no horizontal scroll)."
+      },
+      "priority": "yüksek"
     }
   ]
 }
