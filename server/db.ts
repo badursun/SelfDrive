@@ -27,6 +27,7 @@ import {
   type TriggerEvent,
 } from './types.ts';
 
+const TASK_PRIORITIES: TaskPriority[] = ['low', 'normal', 'high', 'urgent'];
 const db = new DatabaseSync(join(DATA_DIR, 'selfdrive.db'));
 db.exec(`
 PRAGMA journal_mode = WAL;
@@ -319,6 +320,7 @@ export const tasks = {
     patch: Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'sort'>>,
     by = 'unknown',
   ): Task | null {
+    if (patch.priority !== undefined && !TASK_PRIORITIES.includes(patch.priority)) throw new Error('bad priority');
     const cur = this.get(id);
     if (!cur) return null;
     const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
