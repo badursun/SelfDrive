@@ -136,9 +136,9 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
     if (job.log.length > 200) job.log.splice(0, job.log.length - 200);
   };
   steps.push(args);
-  // A private npm cache for this job, removed afterwards: the user's own ~/.npm is left alone, and a server
-  // does not keep hundreds of MB of tarballs around.
-  const cache = join(TOOLS_DIR, '.npm-cache');
+  // A private npm cache per tool: one job finishing must not delete the cache another job is still using.
+  // It is removed afterwards so a server does not keep hundreds of MB of tarballs around.
+  const cache = join(TOOLS_DIR, `.npm-cache-${id}`);
   for (const a of steps) a.push('--cache', cache);
   let finished = false;
   const finish = (ok: boolean, error?: string) => {

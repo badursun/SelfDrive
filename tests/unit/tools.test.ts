@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -79,5 +79,86 @@ test('a failed npm spawn settles a tool job once and keeps the spawn cause', asy
     Object.defineProperty(process, 'execPath', execPath);
     if (path === undefined) delete process.env.PATH;
     else process.env.PATH = path;
+  }
+});
+
+test('concurrent tool installs use independent npm caches', async () => {
+  const fakeBin = join(home, 'cache-race-bin');
+  mkdirSync(fakeBin, { recursive: true });
+  writeFileSync(join(fakeBin, 'node'), '');
+  const npm = join(fakeBin, 'npm');
+  writeFileSync(
+    npm,
+    `#!/bin/sh
+args="$*"
+case "$args" in
+  view*) echo '{}'; exit 0 ;;
+esac
+cache=""
+next_cache=0
+for a in "$@"; do
+  if [ "$next_cache" = "1" ]; then cache="$a"; next_cache=0; continue; fi
+  case "$a" in
+    --cache=*) cache=\${a#--cache=} ;;
+    --cache) next_cache=1 ;;
+  esac
+done
+mkdir -p "$cache" "$OBS_DIR"
+case "$args" in
+  *codex*)
+    touch "$OBS_DIR/codex-started"
+    if [ "$OBS_RACE" = "1" ]; then
+      i=0
+      while [ -d "$cache" ] && [ "$i" -lt 200 ]; do sleep 0.02; i=$((i + 1)); done
+      if [ ! -d "$cache" ]; then echo removed > "$OBS_DIR/saw-removal"; fi
+    fi
+    ;;
+  *claude*)
+    touch "$OBS_DIR/claude-started"
+    i=0
+    while [ ! -f "$OBS_DIR/codex-started" ] && [ "$i" -lt 200 ]; do sleep 0.02; i=$((i + 1)); done
+    ;;
+esac
+exit 0
+`,
+    { mode: 0o755 },
+  );
+  chmodSync(npm, 0o755);
+
+  const obs = join(home, 'cache-race-obs');
+  const resetObs = () => {
+    rmSync(obs, { recursive: true, force: true });
+    mkdirSync(obs, { recursive: true });
+  };
+  const settled = async (job: { state: string }) => {
+    for (let i = 0; i < 300 && job.state === 'running'; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.notEqual(job.state, 'running', `job did not settle: ${job.state}`);
+  };
+
+  const execPath = Object.getOwnPropertyDescriptor(process, 'execPath')!;
+  const oldObs = process.env.OBS_DIR;
+  const oldRace = process.env.OBS_RACE;
+  Object.defineProperty(process, 'execPath', { value: join(fakeBin, 'node'), configurable: true });
+  process.env.OBS_DIR = obs;
+  process.env.OBS_RACE = '0';
+  try {
+    resetObs();
+    const control = runTool('codex', 'install');
+    await settled(control);
+    assert.equal(control.state, 'ok', `control job state: ${control.state}`);
+    assert.equal(existsSync(join(obs, 'saw-removal')), false, 'control: single install must not see its cache removed');
+
+    resetObs();
+    process.env.OBS_RACE = '1';
+    const claude = runTool('claude', 'install');
+    const codex = runTool('codex', 'install');
+    await Promise.all([settled(claude), settled(codex)]);
+    assert.equal(existsSync(join(obs, 'saw-removal')), false, 'a running install saw its npm cache deleted by another job');
+  } finally {
+    Object.defineProperty(process, 'execPath', execPath);
+    if (oldObs === undefined) delete process.env.OBS_DIR;
+    else process.env.OBS_DIR = oldObs;
+    if (oldRace === undefined) delete process.env.OBS_RACE;
+    else process.env.OBS_RACE = oldRace;
   }
 });
