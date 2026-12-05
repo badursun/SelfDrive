@@ -120,6 +120,12 @@ async function pollCodex() {
       }
     });
     p.on('error', () => (clearTimeout(timer), resolve()));
+    // The codex CLI can die mid-poll (killed, upgraded, crashed): writing to its stdin then fails with EPIPE.
+    // An unhandled 'error' on that stream would take the whole daemon down, so it is caught here and the poll ends.
+    p.stdin.on('error', () => {
+      clearTimeout(timer);
+      done();
+    });
     p.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'selfdrive-usage', title: null, version: '1' }, capabilities: null } }) + '\n');
   });
 }
