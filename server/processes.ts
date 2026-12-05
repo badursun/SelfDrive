@@ -106,8 +106,19 @@ export function agentUsage() {
 
 export async function collectProcesses() {
   const live = allRuntimes().filter((rt) => ROLES.some((r) => rt.agents[r]?.pid()));
-  if (!live.length) usage = { cpu: 0, memMb: 0, procs: 0 };
-  if (!live.length && !last.size) return;
+  if (!live.length) {
+    usage = { cpu: 0, memMb: 0, procs: 0 };
+    if (!last.size) return;
+    // One empty snapshot so the UI drops the process rows, then clear the change-detection keys. `last` is not
+    // a record of live processes: leaving it set keeps spawning `ps` every 3 s for the daemon's whole lifetime.
+    for (const id of [...last.keys()]) {
+      latest.set(id, { type: 'processes', projectId: id, agents: [] });
+      bus.send({ type: 'processes', projectId: id, agents: [] });
+    }
+    last.clear();
+    owners.clear();
+    return;
+  }
   const rows = await psTable();
   const sum = { cpu: 0, memMb: 0, procs: 0 };
   const nextOwners = new Map<number, string>();
