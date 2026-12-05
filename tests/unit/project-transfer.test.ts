@@ -41,3 +41,22 @@ test('a project moves to another machine with its board, comments, chat and chec
   assert.throws(() => db.importProject(other, dest), /tasks id \d+ is already used/);
   assert.equal(db.projects.get('other01'), null, 'rolled back');
 });
+
+test('an import the daemon cannot read back is refused, not half-applied', () => {
+  const p = db.projects.create('Bad settings', mkdtempSync(join(tmpdir(), 'sd-src-bad-')), { agents: {} } as any);
+  const bundle = JSON.parse(JSON.stringify(db.exportProject(p.id))) as db.ProjectBundle;
+  db.projects.remove(p.id);
+  const dest = mkdtempSync(join(tmpdir(), 'sd-dst-bad-'));
+
+  // the export travels as a JSON file that can be copied or edited by hand: a `settings` value that does not
+  // parse used to be committed, and then toProject() threw for EVERY listing — the daemon could no longer list
+  // any project, and re-importing said "already exists here".
+  const broken = JSON.parse(JSON.stringify({ ...bundle, project: { ...bundle.project, settings: '{not json' } }));
+  assert.throws(() => db.importProject(broken, dest), /settings is not valid JSON/);
+  assert.equal(db.projects.get(p.id), null, 'a refused import must write nothing');
+  assert.doesNotThrow(() => db.projects.list(), 'the project list must stay readable');
+
+  // control: the same bundle with readable settings imports normally
+  assert.equal(db.importProject(bundle, dest), p.id);
+  assert.ok(db.projects.list().some((x) => x.id === p.id), 'control: a usable bundle still imports');
+});

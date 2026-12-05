@@ -687,6 +687,18 @@ export function importProject(b: ProjectBundle, path: string): string {
   const id = String(b.project.id);
   if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) throw new Error('invalid project id');
   if (db.prepare('SELECT 1 FROM projects WHERE id = ?').get(id)) throw new Error(`project ${id} already exists here`);
+  // The row is inserted verbatim and toProject() parses these columns for EVERY listing: one unparseable value
+  // would make projects.list() throw for the whole daemon, and no API call could undo it. Refuse it up front,
+  // as the "fails without changing anything" contract promises.
+  for (const col of ['settings', 'planning'] as const) {
+    const v = b.project[col];
+    if (v == null) continue;
+    try {
+      JSON.parse(String(v));
+    } catch {
+      throw new Error(`project ${col} is not valid JSON`);
+    }
+  }
   const cols = (t: string) => new Set((db.prepare(`PRAGMA table_info(${t})`).all() as Row[]).map((c) => String(c.name)));
   const insert = (t: string, r: Row) => {
     const have = cols(t);
