@@ -16,7 +16,7 @@ import { claudeSessions, codexSessions } from './sessionList.ts';
 import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile, migrateUserSkills, USER_SKILLS_DIR } from './skills.ts';
 import * as docs from './projectDocs.ts';
 import { localApi, localGate, removeLocalFiles, writeLocalFiles } from './localApi.ts';
-import { hasRestartPlan, resumeAfterRestart, safeRestart, updateState } from './safeRestart.ts';
+import { resumeAfterRestart, safeRestart, updateState } from './safeRestart.ts';
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
 import { metrics, startMetrics } from './sysmetrics.ts';
@@ -1290,14 +1290,21 @@ server.listen(PORT, HOST, () => {
   console.log(`  Open: http://127.0.0.1:${uiPort}/${auth.isConfigured() ? '' : '  (first visit: set the password)'}\n`);
   updateCaffeinate();
   writeLocalFiles(PORT);
-  // A safe restart in progress decides which projects come back; auto-resume would race it.
-  const planned = hasRestartPlan();
-  void resumeAfterRestart().catch((e) => console.error('[safe-restart]', e));
-  if (!planned && db.globalSettings.get().autoResume)
-    for (const p of db.projects.list().filter((x) => x.running)) {
-      console.log(`  resuming ${p.name}`);
-      void runtime(p.id).run().catch((e) => console.error('[resume]', e));
+  // A valid restart plan decides which projects come back; auto-resume is the fallback when there is no plan
+  // to resume — including a stale or unreadable one, which must not silently disable the fallback.
+  void (async () => {
+    let resumed = false;
+    try {
+      resumed = await resumeAfterRestart();
+    } catch (e: any) {
+      console.error('[safe-restart]', e);
     }
+    if (!resumed && db.globalSettings.get().autoResume)
+      for (const p of db.projects.list().filter((x) => x.running)) {
+        console.log(`  resuming ${p.name}`);
+        void runtime(p.id).run().catch((e) => console.error('[resume]', e));
+      }
+  })();
 });
 
 let shuttingDown = false;

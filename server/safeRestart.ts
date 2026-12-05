@@ -81,15 +81,18 @@ function restartProcess() {
 export const hasRestartPlan = () => existsSync(PLAN);
 
 /** On boot: finish a restart that a previous daemon started. */
-export async function resumeAfterRestart() {
-  if (!existsSync(PLAN)) return;
-  let plan: { at: number; projects: { id: string; name: string; wasHeld: boolean; roles: Role[] }[] };
+export async function resumeAfterRestart(): Promise<boolean> {
+  if (!existsSync(PLAN)) return false;
+  let plan: { at: number; projects: { id: string; name: string; wasHeld: boolean; roles: Role[] }[] } | null = null;
   try {
     plan = JSON.parse(readFileSync(PLAN, 'utf8'));
+  } catch {
+    // An unreadable plan cannot say which projects were running; boot's auto-resume is the fallback.
   } finally {
     rmSync(PLAN, { force: true });
   }
-  if (Date.now() - plan.at > 30 * 60_000) return; // stale plan: do nothing on our own
+  if (!plan || !Array.isArray(plan.projects) || typeof plan.at !== 'number' || Date.now() - plan.at > 30 * 60_000)
+    return false; // stale or malformed: nothing to resume
   set({ phase: 'resuming', detail: t('Ajanlar kayıtlı oturumlarıyla açılıyor'), waiting: [], since: Date.now(), done: false });
   for (const p of plan.projects) {
     try {
@@ -104,4 +107,5 @@ export async function resumeAfterRestart() {
     }
   }
   set({ phase: 'idle', detail: t('Güncelleme tamamlandı ({n} proje devam ediyor)', { n: plan.projects.length }), waiting: [], since: Date.now(), done: true });
+  return true;
 }
