@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 
 const home = mkdtempSync(join(tmpdir(), 'sd-gitpoints-'));
 mkdirSync(home, { recursive: true });
@@ -31,9 +31,9 @@ const makeRepo = () => {
 };
 const task = (id: number) => ({ id, title: `P01 — probe ${id}`, projectId: 'x' }) as any;
 
-test('task points report uncommitted paths and rename destinations', async (t) => {
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+after(() => rmSync(home, { recursive: true, force: true }));
 
+test('task points report uncommitted paths and rename destinations', async () => {
   const control = makeRepo();
   writeFileSync(join(control, 'plain.txt'), 'new');
   await recordClosure('control', control, task(1), 'user');
@@ -43,4 +43,16 @@ test('task points report uncommitted paths and rename destinations', async (t) =
   git(target, 'mv', 'old.txt', 'new.txt');
   await recordClosure('target', target, task(2), 'user');
   assert.deepEqual(taskPoints('target')[0].dirty, ['new.txt'], 'an uncommitted rename reports its destination path');
+});
+
+test('task points unquote porcelain paths with spaces', async () => {
+  const untracked = makeRepo();
+  writeFileSync(join(untracked, 'a b.txt'), 'new');
+  await recordClosure('quoted', untracked, task(3), 'user');
+  assert.deepEqual(taskPoints('quoted')[0].dirty, ['a b.txt'], 'a quoted untracked path is a real working-tree path');
+
+  const renamed = makeRepo();
+  git(renamed, 'mv', 'old.txt', 'new name.txt');
+  await recordClosure('quoted-rename', renamed, task(4), 'user');
+  assert.deepEqual(taskPoints('quoted-rename')[0].dirty, ['new name.txt'], 'a quoted rename destination is unquoted');
 });
