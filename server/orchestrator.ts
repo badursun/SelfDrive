@@ -610,14 +610,14 @@ export class ProjectRuntime {
     this.scheduleDrive();
   }
 
-  post(m: { sender: Party; recipient: Role; kind: MessageKind; text: string; taskId?: number | null; wake?: boolean; steer?: boolean }): AgentMessage {
+  post(m: { sender: Party; recipient: Role; kind: MessageKind; text: string; taskId?: number | null; wake?: boolean; steer?: boolean }, pump = true): AgentMessage {
     const msg = db.messages.add(this.project.id, m);
     bus.send({ type: 'message', projectId: this.project.id, message: msg });
     if (m.sender === 'user' && m.recipient === 'manager' && m.kind === 'user')
       this.recordChat(chatItem('manager', 'user', m.text, { id: `msg-${msg.id}`, from: 'user', status: 'pending' }));
     this.broadcastStatus(m.recipient);
     this.broadcastRuntime();
-    void this.pump(m.recipient);
+    if (pump) void this.pump(m.recipient);
     return msg;
   }
 
@@ -977,13 +977,14 @@ export class ProjectRuntime {
       instructions = `Task #${t.id}: ${t.title}\n\n${instructions}\n\nWhen finished, call the selfdrive report tool with task_id=${t.id}.`;
     }
     this.driveStreak = 0;
-    if (taskId != null) {
-      this.currentTask = taskId;
-      void this.takeCheckpoint(taskId);
-    }
+    if (taskId != null) this.currentTask = taskId;
     if (by === 'manager') this.managerMoved = true;
     this.event('dispatch', `${by} → developer${taskId != null ? ` (task #${taskId})` : ''}: ${clip(instructions, 160)}`);
-    const msg = this.post({ sender: by, recipient: 'developer', kind: 'task', text: instructions, taskId });
+    // The checkpoint is the baseline every diff and observation is measured against. Queue the message (so it is
+    // visible immediately) but do not hand it to the developer until the baseline is recorded: post() pumps, and
+    // the agent's first edit would otherwise land while the checkpoint's git snapshot is still running.
+    const msg = this.post({ sender: by, recipient: 'developer', kind: 'task', text: instructions, taskId }, taskId == null);
+    if (taskId != null) void this.takeCheckpoint(taskId).finally(() => void this.pump('developer'));
     return this.describeDelivery(msg);
   }
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -834,5 +835,46 @@ test('a transport refusal with a provider error takes the retry/limit path', asy
   } finally {
     mock.timers.reset();
     for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('the task checkpoint is recorded before the developer can start editing', async () => {
+  // The checkpoint is the baseline every diff and observation uses. dispatch() used to start it with `void`
+  // and then post the task, which pumps the developer synchronously — the agent's first edit could land while
+  // the checkpoint's git snapshot was still running and be recorded as "already there".
+  const repo = mkdtempSync(join(tmpdir(), 'sd-checkpoint-race-'));
+  writeFileSync(join(repo, 'README.md'), '# repo\n');
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test']);
+  execFileSync('git', ['-C', repo, 'add', 'README.md']);
+  execFileSync('git', ['-C', repo, 'commit', '-qm', 'init']);
+  const project = db.projects.create('checkpoint-race', repo, settings());
+  const task = db.tasks.create(project.id, { title: 'P01 — checkpoint baseline', status: 'todo' }, 'user');
+  const rt = runtime(project.id) as any;
+  rt.agents.developer = {
+    state: 'idle',
+    canSteer: true,
+    approvals: new Map(),
+    pid: () => null,
+    send: async () => {
+      writeFileSync(join(repo, 'agent-work.txt'), 'the agent started working\n');
+    },
+    stop: async () => {},
+    status: () => ({}),
+  };
+  try {
+    rt.dispatch('Implement the fix', task.id, 'user');
+    let cp: any = null;
+    for (let i = 0; i < 200 && !cp; i++) {
+      const e = db.evidence.forTask(project.id, task.id).find((x) => x.kind === 'checkpoint');
+      if (!e) await new Promise((r) => setTimeout(r, 25));
+      else cp = e.data;
+    }
+    assert.ok(cp, 'the dispatch recorded a checkpoint');
+    assert.ok(!(cp.dirty ?? []).includes('agent-work.txt'), 'the baseline must not contain the agent file as a pre-existing change');
+    assert.ok(!('agent-work.txt' in (cp.state ?? {})), 'the baseline must not carry a signature for the agent file');
+  } finally {
+    await disposeRuntime(project.id);
   }
 });
