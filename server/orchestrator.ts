@@ -469,7 +469,9 @@ export class ProjectRuntime {
   busyRoles(): Role[] {
     return ROLES.filter((r) => {
       const st = this.agents[r]?.state;
-      return st === 'working' || st === 'starting';
+      // 'waiting' is mid-turn: the agent holds a tool call that runs as soon as the approval is answered,
+      // so a pause must wait for it (and "Stop now" must cut it) like any other running turn.
+      return st === 'working' || st === 'starting' || st === 'waiting';
     });
   }
 

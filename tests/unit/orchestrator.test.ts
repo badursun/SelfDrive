@@ -559,3 +559,45 @@ test('failed checks reopen a task that was overridden to done', () => {
     assert.equal(target, 'in_progress', 'failed checks must reopen an overridden task even after a passing verdict');
   })();
 });
+
+test('a pause treats an agent waiting for an approval as mid-turn', async () => {
+  const rt = runtime(db.projects.create('pause-waiting', '/tmp/pause-waiting', settings()).id);
+  rt.broadcastStatus = () => {};
+  rt.broadcastRuntime = () => {};
+  rt.agents.developer = {
+    state: 'waiting',
+    canSteer: false,
+    approvals: new Map(),
+    send: async () => {},
+    stop: async () => {},
+    interrupt: async () => {},
+  } as any;
+
+  await rt.hold(false);
+  assert.equal(rt.project.hold?.state, 'pausing', 'an agent waiting for an approval is mid-turn, not at a safe point');
+
+  // Control: with no agent mid-turn the pause takes effect at once.
+  const idle = runtime(db.projects.create('pause-idle', '/tmp/pause-idle', settings()).id);
+  idle.broadcastStatus = () => {};
+  idle.broadcastRuntime = () => {};
+  await idle.hold(false);
+  assert.equal(idle.project.hold?.state, 'paused', 'control: a project with no running agent pauses at once');
+});
+
+test('a forced pause cuts the turn of an agent waiting for an approval', async () => {
+  const rt = runtime(db.projects.create('stop-waiting', '/tmp/stop-waiting', settings()).id);
+  rt.broadcastStatus = () => {};
+  rt.broadcastRuntime = () => {};
+  let cut = 0;
+  rt.agents.developer = {
+    state: 'waiting',
+    canSteer: false,
+    approvals: new Map(),
+    send: async () => {},
+    stop: async () => {},
+    interrupt: async () => void cut++,
+  } as any;
+
+  await rt.hold(true);
+  assert.equal(cut, 1, '"Stop now" must cut a turn blocked on an approval');
+});
