@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const moduleUrl = new URL('../../server/agents/claudeStream.ts', import.meta.url).href;
+
+// The fake CLI is an external boundary; the agent itself is the production class under test.
+const harness = `
+const failureKinds = [];
+const host = {
+  project: { id: 'p', path: process.env.SELFDRIVE_HOME, settings: { skills: [] } },
+  role: 'manager',
+  mcpUrl: 'http://127.0.0.1:1/mcp',
+  systemPrompt: 'probe',
+  session: null,
+  saveSession() {},
+  onStatus() {}, onChat() {}, onChatDelta() {}, onPty() {}, onTurnStart() {}, onTurnEnd() {},
+  onCompact() {}, onEvent() {}, onLimit() {}, onFailure(f) { failureKinds.push(f.kind); }, onSubagent() {},
+  termSize: null, onToolDone() {}, runningSubagents: () => 0,
+  autoApprove: false, livePermission: 'auto', pendingRestart: false,
+};
+const { ClaudeStreamAgent } = await import(process.env.SD_MODULE);
+const agent = new ClaudeStreamAgent(host, { adapter: 'claude', model: null, effort: null, permission: 'acceptEdits' }, process.env.SD_BIN);
+try {
+  await agent.start();
+  await new Promise((r) => setTimeout(r, 80));
+  await agent.send('hello');
+  await new Promise((r) => setTimeout(r, 500));
+  console.log(JSON.stringify({ state: agent.state, failures: failureKinds }));
+} finally {
+  agent.child?.kill('SIGKILL');
+}
+process.exit(0);
+`;
+
+function run(bin: string, home: string) {
+  return spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', harness], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 8000,
+    env: { ...process.env, SELFDRIVE_HOME: home, SELFDRIVE_PORT: '4391', SD_MODULE: moduleUrl, SD_BIN: bin },
+  });
+}
+
+test('a Claude stream reports a closed stdin instead of crashing', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'sd-claude-stream-'));
+  const open = join(home, 'open.sh');
+  const closed = join(home, 'closed.sh');
+  writeFileSync(open, '#!/bin/sh\nsleep 5\n', { mode: 0o755 });
+  writeFileSync(closed, '#!/bin/sh\nexec 0<&-\nsleep 5\n', { mode: 0o755 });
+  chmodSync(open, 0o755);
+  chmodSync(closed, 0o755);
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const control = run(open, home);
+  const c = JSON.parse(control.stdout.trim().split('\n').at(-1) ?? '{}');
+  assert.equal(control.status, 0, `control failed: ${control.stderr}`);
+  assert.equal(c.state, 'working', 'control: an open stdin keeps the agent running');
+  assert.deepEqual(c.failures, [], 'control: an open stdin is not a failure');
+
+  const target = run(closed, home);
+  const body = target.stdout.trim().split('\n').at(-1) ?? '';
+  assert.equal(target.status, 0, `a closed stdin must not crash (status ${target.status}): ${target.stderr}`);
+  const parsed = JSON.parse(body);
+  assert.ok(parsed.failures.length, 'a closed stdin must be reported as a failure');
+  assert.equal(parsed.state, 'error', 'a failed stdin must put the agent in error state');
+});
