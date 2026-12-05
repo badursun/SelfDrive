@@ -44,6 +44,8 @@ const app = express();
 app.disable('x-powered-by');
 // Larger limit only for skill uploads (files picked on the computer); everything else stays small.
 const BIG_BODY = /^(\/mesh)?\/api\/(skills\/upload\/preview|projects\/[^/]+\/docs\/upload)$/;
+// a project moved in from another machine: parsed (large) by the token-gated local API itself
+const LOCAL_BIG = /^\/api\/local\/projects\/import$/;
 
 // Another machine's screen: /m/<peer>/api/* goes to that machine with the pairing token (server/mesh.ts).
 // Same gate as /api; registered before body parsing so the body streams through untouched.
@@ -64,7 +66,7 @@ const knownCaller = (req: express.Request) => {
 };
 const bigJson = express.json({ limit: '4mb' });
 const smallJson = express.json({ limit: '64kb' });
-app.use((req, res, next) => (BIG_BODY.test(req.path) ? next() : (knownCaller(req) ? bigJson : smallJson)(req, res, next)));
+app.use((req, res, next) => (BIG_BODY.test(req.path) || LOCAL_BIG.test(req.path) ? next() : (knownCaller(req) ? bigJson : smallJson)(req, res, next)));
 
 // Big JSON answers (a project's state is megabytes on a large board) go gzipped when the client accepts it —
 // matters through a tunnel or to another machine. Compressed off the event loop.
@@ -172,7 +174,7 @@ authApi.post('/logout', (req, res) => {
 });
 app.use('/api/auth', authApi);
 // The macOS menu bar app: local-only, token-gated, a handful of actions (server/localApi.ts). Parsed before the password gate.
-app.use('/api/local', express.json(), localApi(runtime, () => process.kill(process.pid, 'SIGTERM')));
+app.use('/api/local', express.json({ limit: '256mb' }), localApi(runtime, () => process.kill(process.pid, 'SIGTERM')));
 
 const api = express.Router();
 api.use((req: Request, res: Response, next: NextFunction) => {
