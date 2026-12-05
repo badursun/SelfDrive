@@ -165,7 +165,9 @@ function apply(t: Thread, it: Item, fromPeer: boolean, peerNode: string): Thread
   if (it.kind === 'close') Object.assign(n, { status: 'closed', closedAt: it.ts, closedBy: `${it.fromName} · ${it.fromRole}`, waitingOn: null });
   else if (it.kind === 'reopen') Object.assign(n, { status: 'open', closedAt: null, closedBy: null });
   else if (it.kind === 'request') n.waitingOn = other;
-  else if (it.kind === 'reply' || it.kind === 'message') n.waitingOn = n.waitingOn === it.fromNode ? null : n.waitingOn;
+  // Only a reply answers a request: an FYI note ("message") leaves the debt alone, so the thread still shows
+  // that an answer is owed until one actually arrives.
+  else if (it.kind === 'reply') n.waitingOn = n.waitingOn === it.fromNode ? null : n.waitingOn;
   return n;
 }
 

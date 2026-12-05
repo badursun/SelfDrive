@@ -47,7 +47,7 @@ writeFileSync(
   ]),
 );
 
-const { write, receive, thread, threads, branchEvent, onDeliver } = await import('../../server/mail.ts');
+const { write, receive, thread, threads, branchEvent, onDeliver, counts } = await import('../../server/mail.ts');
 const { saveLinks } = await import('../../server/shared.ts');
 saveLinks(projectId, [
   {
@@ -132,6 +132,23 @@ test('a duplicated item id in one mirror is delivered only once', () => {
   } finally {
     onDeliver(null);
   }
+});
+
+test('an FYI note does not discharge an unanswered request', async () => {
+  // The peer asks this machine to do something: this machine owes the answer.
+  receive(projectId, peerId, base('fyi-thread', 'open'), [item('fyi-req', 'fyi-thread', 'request', 100)]);
+  assert.equal(thread('fyi-thread')?.waitingOn, 'local', 'the peer asked us: this machine owes the answer');
+  assert.equal(counts(projectId).waitingHere, 1, 'one request is waiting on this machine');
+
+  // An FYI note is not an answer: the request is still unanswered, so the debt must survive it.
+  await write(projectId, { from: 'user', toRole: 'manager', kind: 'message', text: 'ack, looking into it', threadId: 'fyi-thread' });
+  assert.equal(thread('fyi-thread')?.waitingOn, 'local', 'an FYI note must not discharge the request');
+  assert.equal(counts(projectId).waitingHere, 1, 'the outstanding request must still be counted');
+
+  // A real reply discharges it.
+  await write(projectId, { from: 'user', toRole: 'manager', kind: 'reply', text: 'done', threadId: 'fyi-thread' });
+  assert.equal(thread('fyi-thread')?.waitingOn, null, 'a reply discharges the request');
+  assert.equal(counts(projectId).waitingHere, 0, 'nothing is waiting on this machine any more');
 });
 
 test('a branch prune after merge stays in the closed branch thread', async () => {
