@@ -171,3 +171,36 @@ test('a backup return with pending settings restarts the role exactly once', asy
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('a new action alert replaces a plain alert, but an older action alert stays', async () => {
+  const ids: string[] = [];
+  const action = { type: 'fuse' as const, wakes: 3, max: 3 };
+  const make = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    ids.push(p.id);
+    return runtime(p.id);
+  };
+  try {
+    const control = make('alert-control');
+    control.requestUser('manager', 'plain first', 'need', []);
+    control.requestUser('manager', 'plain second', 'need', []);
+    let open = db.attention.open(control.project.id);
+    assert.equal(open.length, 1, 'control: a newer plain alert replaces the older plain alert');
+    assert.equal(open[0].reason, 'plain second', 'control: the newest plain alert is kept');
+
+    control.requestUser('manager', 'older action alert', 'need', [], false, action);
+    control.requestUser('manager', 'newer plain alert', 'need', []);
+    open = db.attention.open(control.project.id);
+    assert.equal(open.length, 2, 'control: an older action alert stays until the user decides');
+    assert.ok(open.some((a) => a.reason === 'older action alert'), 'control: the old action alert is still open');
+
+    const target = make('alert-target');
+    target.requestUser('manager', 'stale plain alert', 'need', []);
+    target.requestUser('manager', 'new action alert', 'need', [], false, action);
+    open = db.attention.open(target.project.id);
+    assert.equal(open.length, 1, `a new action alert must leave one open alert, got ${open.length}`);
+    assert.equal(open[0].reason, 'new action alert', 'the new action alert must replace the stale plain alert');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});

@@ -1146,7 +1146,7 @@ export class ProjectRuntime {
   requestUser(role: Role, reason: string, need: string, options: string[], auto = false, action: AttentionAction | null = null) {
     // One open alert per agent at a time: a newer one replaces the older.
     // (approval requests with an action stay until the user decides)
-    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role && !a.action && !action)) {
+    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role && !a.action)) {
       const r = db.attention.resolve(old.id, 'dismissed', null);
       if (r) bus.send({ type: 'attention', projectId: this.project.id, attention: r });
     }
