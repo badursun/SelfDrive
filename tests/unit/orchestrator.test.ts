@@ -394,3 +394,63 @@ test('shared branch notifications show the sd/ prefix once', async () => {
     await disposeRuntime(p.id);
   }
 });
+
+test('a restart-pending turn still delivers queued wake-ups after restarting', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
+  };
+  const scenario = async (pendingRestart: boolean) => {
+    const p = db.projects.create(pendingRestart ? 'restart target' : 'restart control', join(home, pendingRestart ? 'restart-target' : 'restart-control'), { ...settings(), autopilot: true, maxAutoWakes: 0 });
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    const delivered: string[] = [];
+    const restarts: string[] = [];
+    rt.agents.manager = {
+      state: 'working',
+      canSteer: false,
+      approvals: new Map(),
+      send: async (text: string) => delivered.push(text),
+      stop: async () => {},
+    };
+    rt.restartAgent = async (role: string) => {
+      restarts.push(role);
+      rt.pendingRestart[role] = false;
+      rt.agents.manager.state = 'idle';
+    };
+    rt.post({ sender: 'system', recipient: 'manager', kind: 'system', text: 'queued wake-up', wake: true, steer: false });
+    await settle();
+    assert.equal(delivered.length, 0, 'setup: message stays queued while the manager works');
+    assert.equal(db.messages.pending(p.id, 'manager').length, 1, 'setup: one message is pending');
+    rt.agents.manager.state = 'idle';
+    rt.pendingRestart.manager = pendingRestart;
+    rt.onTurnEnd('manager', { lastMessage: 'done', reason: 'test' });
+    await settle();
+    if (pendingRestart) {
+      assert.deepEqual(restarts, [], 'setup: restart is deferred');
+      mock.timers.tick(1600);
+      await settle();
+      assert.deepEqual(restarts, ['manager'], 'setup: deferred restart ran');
+    }
+    return { delivered, pending: db.messages.pending(p.id, 'manager') };
+  };
+
+  try {
+    const control = await scenario(false);
+    assert.equal(control.delivered.length, 1, 'control: a normal turn end delivers the queued wake-up');
+    assert.equal(control.pending.length, 0, 'control: no message remains pending');
+
+    const target = await scenario(true);
+    assert.equal(target.delivered.length, 1, 'a restart-pending turn must deliver the queued wake-up after restarting');
+    assert.equal(target.pending.length, 0, 'no message may remain pending after the restart');
+  } finally {
+    mock.timers.reset();
+    for (const id of ids) await disposeRuntime(id);
+  }
+});

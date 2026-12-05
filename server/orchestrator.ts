@@ -741,6 +741,12 @@ export class ProjectRuntime {
         // separately when no return happened or the primary was still blocked.
         if (returning) await this.tryReturn(role);
         if (this.pendingRestart[role]) await this.restartAgent(role).catch((e: any) => this.event('error', `${role}: ${e.message}`));
+        // A restart deferred this turn's normal delivery work; do it now that the agent is idle again.
+        if (restartPending) {
+          void this.pump(role);
+          this.scheduleDrive();
+          this.checkHold();
+        }
       }, 1500);
     }
     if (info.lastMessage?.trim()) this.lastWords[role] = info.lastMessage.trim().replace(/\s+/g, ' ');
