@@ -68,3 +68,25 @@ test('Codex chains a user notify written with TOML literal strings', () => {
     else process.env.HOME = prevHome;
   }
 });
+
+test('an adapter entry without a usable command is skipped, not fatal', () => {
+  // control: a complete entry next to the built-ins still loads
+  writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'ok', terminal: { command: '/bin/sh' } }]));
+  assert.ok(adapters().some((a) => a.id === 'ok'), 'control: a complete entry still loads');
+
+  // a hand-written entry whose runner object is present but carries no command used to reach resolveBin()
+  // as `undefined` and throw, so the whole adapter list (and every agent start) failed.
+  writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'no-command', acp: {} }, { id: 'no-terminal-command', terminal: {} }]));
+  let list: any[] = [];
+  assert.doesNotThrow(() => (list = adapters()), 'an entry without a command must not break the registry');
+  assert.equal(list.some((a) => a.id === 'no-command'), false, 'an entry with no command is dropped');
+  assert.equal(list.some((a) => a.id === 'no-terminal-command'), false, 'an entry with no command is dropped');
+  assert.ok(list.some((a) => a.id === 'claude'), 'the built-in adapters survive');
+
+  // a view is offered only when its own runner has a command (create() resolves that runner's command too)
+  writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'mixed', acp: { command: '/bin/sh' }, terminal: {} }]));
+  const mixed = adapters().find((a) => a.id === 'mixed');
+  assert.ok(mixed, 'an entry with one usable runner is still kept');
+  assert.deepEqual(mixed!.views, ['chat'], 'only the view whose runner has a command is offered');
+  assert.equal(mixed!.command, '/bin/sh', 'the adapter command comes from the usable runner');
+});

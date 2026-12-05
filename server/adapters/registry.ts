@@ -275,17 +275,22 @@ function loadCustom(): AdapterDef[] {
     console.error(`[selfdrive] ${ADAPTERS_FILE}: ${err.message}`);
     return [];
   }
+  // A hand-written adapters.json is only checked here (the read/parse guard above cannot see the shape). An
+  // entry whose runner has no usable `command` must be dropped, and a view must only be offered when its own
+  // runner has one: `command: undefined` otherwise reaches resolveBin() — from adapterInfo() for the whole
+  // adapter list, and from create() for an agent that is starting — and throws, taking the agent UI down.
+  const usable = (r: { command?: string } | undefined) => typeof r?.command === 'string' && r.command.trim().length > 0;
   return specs
-    .filter((s) => s.id && (s.acp || s.terminal))
+    .filter((s) => s.id && (usable(s.acp) || usable(s.terminal)))
     .map((s) => {
       const views: View[] = [];
-      if (s.acp) views.push('chat');
-      if (s.terminal) views.push('terminal');
+      if (usable(s.acp)) views.push('chat');
+      if (usable(s.terminal)) views.push('terminal');
       const perms = s.permissions?.length ? s.permissions : [{ id: 'default', label: 'Default' }];
       return {
         id: s.id,
         name: s.name ?? s.id,
-        command: (s.acp ?? s.terminal)!.command,
+        command: usable(s.acp) ? s.acp!.command : s.terminal!.command,
         views,
         permissions: perms,
         defaultPermission: perms[0].id,
