@@ -619,6 +619,14 @@ export const events = {
       .all(projectId, limit) as Row[];
     return rows.map((r) => ({ id: r.id, projectId: r.project_id, type: r.type, text: r.text, ts: r.ts })).reverse();
   },
+  /** The newest `limit` events of the given types in `(since, until]`, oldest first: filtered before the limit, unlike list(). */
+  window(projectId: string, since: number, until: number, types: string[], limit: number): TimelineEvent[] {
+    if (!types.length) return [];
+    const rows = db
+      .prepare(`SELECT * FROM events WHERE project_id = ? AND ts > ? AND ts <= ? AND type IN (${types.map(() => '?').join(', ')}) ORDER BY id DESC LIMIT ?`)
+      .all(projectId, since, until, ...types, limit) as Row[];
+    return rows.map((r) => ({ id: r.id, projectId: r.project_id, type: r.type, text: r.text, ts: r.ts })).reverse();
+  },
 };
 
 export const triggers = {

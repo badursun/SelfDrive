@@ -31,7 +31,7 @@ export interface ProjectReport {
   board: { open: number; doing: number; review: number; blocked: number; done: number; backlog: number };
 }
 
-const INCIDENT = /^(limit|watchdog|fuse|error|attention|project|notice)$/;
+const INCIDENT_TYPES = ['limit', 'watchdog', 'fuse', 'error', 'attention', 'project', 'notice'];
 import { phaseOf } from './phases.ts';
 
 async function gitSince(path: string, since: number, until: number) {
@@ -112,7 +112,8 @@ export async function buildReport(projectId: string, since: number, until = Date
       return { id: t.id, title: t.title, why: (last?.text ?? '').replace(/\s+/g, ' ').slice(0, 240) };
     })
     .slice(0, 30);
-  const events = db.events.list(projectId, 2000).filter((e) => e.ts > since && e.ts <= until && INCIDENT.test(e.type));
+  // Window and types are applied in the query, before the candidate cap: newer events must not crowd out this period.
+  const events = db.events.window(projectId, since, until, INCIDENT_TYPES, 2000);
   const incidents = events
     .map((e) => ({ ts: e.ts, type: e.type, text: incidentTr(e.text) }))
     .filter((e): e is { ts: number; type: string; text: string } => !!e.text)

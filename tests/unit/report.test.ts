@@ -240,3 +240,39 @@ test('a commit on the boundary second belongs to only one of two consecutive rep
     assert.deepEqual([first.diff?.files, second.diff?.files], [2, 1], 'diff stats use the same bounds as the commit list');
   }
 });
+
+test('historical report incidents survive more than 2000 newer events', async () => {
+  const realNow = Date.now;
+  const at = (ts: number, f: () => void) => {
+    Date.now = () => ts;
+    try {
+      f();
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const since = Date.parse('2026-03-01T00:00:00Z');
+  const until = since + 60_000;
+  const project = db.projects.create('report-incident-window', repo, {} as any);
+  const other = db.projects.create('report-incident-other', repo, {} as any);
+  at(since, () => db.events.add(project.id, 'error', 'at since (excluded)'));
+  at(since + 1, () => db.events.add(project.id, 'error', 'first in window'));
+  at(since + 2, () => db.events.add(project.id, 'status', 'not an incident type'));
+  at(since + 3, () => db.events.add(project.id, 'project', 'project resumed'));
+  at(since + 4, () => db.events.add(other.id, 'error', 'other project'));
+  for (let i = 0; i < 44; i++) at(since + 10 + i, () => db.events.add(project.id, 'watchdog', `incident ${i}`));
+  at(until, () => db.events.add(project.id, 'error', 'at until'));
+  at(until + 1, () => db.events.add(project.id, 'error', 'after until (excluded)'));
+  // Newer rows, incident types included, that used to fill the 2000-row candidate list.
+  for (let i = 0; i < 2100; i++) at(until + 1000 + i, () => db.events.add(project.id, i % 2 ? 'status' : 'error', `newer ${i}`));
+
+  const r = await buildReport(project.id, since, until);
+  // 46 qualifying incidents (first, 44 watchdog, at until); the report keeps the latest 40 in chronological order.
+  const expected = [...Array.from({ length: 44 }, (_, i) => `incident ${i}`), 'at until'].slice(-40);
+  assert.deepEqual(r.incidents.map((e) => e.text), expected);
+  assert.deepEqual(r.incidents.map((e) => e.ts), [...r.incidents.map((e) => e.ts)].sort((a, b) => a - b));
+
+  const narrow = await buildReport(project.id, since, since + 5);
+  assert.deepEqual(narrow.incidents.map((e) => e.text), ['first in window'], 'endpoints, other types, silent lines and other projects stay out');
+  assert.equal(db.events.list(project.id).length, 200, 'the general event feed keeps its default size');
+});
