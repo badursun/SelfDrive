@@ -13,6 +13,7 @@ const { CodexAppServerAgent } = await import('../../server/agents/codexAppServer
 function harness() {
   const failures: any[] = [];
   const turns: any[] = [];
+  const chats: any[] = [];
   const host = {
     project: { id: 'p', path: '/tmp', name: 'Test' },
     role: 'developer',
@@ -25,7 +26,7 @@ function harness() {
     livePermission: 'auto',
     pendingRestart: false,
     onStatus() {},
-    onChat() {},
+    onChat: (item: any) => chats.push(item),
     onChatDelta() {},
     onPty() {},
     onTurnStart() {},
@@ -39,7 +40,7 @@ function harness() {
   };
   const agent = new (CodexAppServerAgent as any)(host, { adapter: 'codex', model: null, effort: null, permission: 'auto' }, '/bin/true');
   agent.threadId = 'thread-1';
-  return { agent, failures, turns };
+  return { agent, failures, turns, chats };
 }
 
 test('a classified Codex error survives a generic failed completion', () => {
@@ -76,4 +77,26 @@ test('a successful Codex turn does not report an earlier in-turn error', () => {
   h.agent.onNotification('turn/completed', { turn: { status: 'completed' } });
   assert.equal(h.failures.length, 0, 'a completed turn must not report a nonfatal in-turn error');
   assert.equal(h.turns.length, 1, 'the successful turn still ends normally');
+});
+
+test('a completed Codex command with no exit code is shown as ok', () => {
+  const command = (exitCode: number | null) => ({
+    type: 'commandExecution',
+    id: `cmd-${exitCode ?? 'null'}`,
+    status: 'completed',
+    command: 'echo hi',
+    aggregatedOutput: 'hi',
+    exitCode,
+  });
+  const control = harness();
+  control.agent.onNotification('item/completed', { item: command(0) });
+  assert.equal(control.chats.at(-1)?.status, 'ok', 'control: zero exit is ok');
+
+  const target = harness();
+  target.agent.onNotification('item/completed', { item: command(null) });
+  assert.equal(target.chats.at(-1)?.status, 'ok', 'a protocol-valid null exit code on a completed command must not look failed');
+
+  const failed = harness();
+  failed.agent.onNotification('item/completed', { item: { ...command(null), status: 'failed' } });
+  assert.equal(failed.chats.at(-1)?.status, 'error', 'a failed command with no exit code is still an error');
 });

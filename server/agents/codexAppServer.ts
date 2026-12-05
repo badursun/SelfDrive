@@ -228,7 +228,7 @@ export class CodexAppServerAgent extends AgentRuntime {
           chatItem(role, 'command', done ? (item.aggregatedOutput ?? '').slice(-4000) : '', {
             id: item.id,
             title: item.command,
-            status: done ? (item.exitCode === 0 ? 'ok' : `exit ${item.exitCode ?? '?'}`) : 'running',
+            status: done ? (item.status === 'completed' && item.exitCode == null ? 'ok' : item.exitCode === 0 ? 'ok' : item.exitCode != null ? `exit ${item.exitCode}` : item.status === 'failed' ? 'error' : 'ok') : 'running',
           }),
         );
         break;
