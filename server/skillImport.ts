@@ -81,7 +81,7 @@ const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING)(\.(md|txt))?$/i;
 
 function findLicense(skillDir: string, repoRoot: string): { text: string; file: string } | null {
   for (const d of [skillDir, repoRoot]) {
-    const f = readdirSync(d).find((n) => LICENSE_FILE.test(n));
+    const f = readdirSync(d).find((n) => LICENSE_FILE.test(n) && !lstatSync(join(d, n)).isSymbolicLink());
     if (f) return { text: readFileSync(join(d, f), 'utf8'), file: join(d, f) };
   }
   return null;

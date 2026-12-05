@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -78,4 +78,42 @@ test('skill preview scan does not follow symlinks outside the skill', () => {
   const targetScan = scanSkill(target);
   assert.equal(targetScan.hosts.some((h) => h.includes('evil.example.com')), false, 'outside content must not be scanned');
   assert.equal(targetScan.warnings.some((w) => w.includes('evil.example.com')), false, 'outside content must not produce warnings');
+});
+
+test('commitImport does not copy a symlinked license into the user skill library', () => {
+  mkdirSync(staging, { recursive: true });
+
+  const importSkill = (token: string, name: string) => {
+    const dest = join(staging, token);
+    const dir = join(dest, name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), skillMd(name));
+    writeFileSync(join(staging, `${token}.json`), JSON.stringify({ repo: 'acme/test', commit: 'abc123', dest }));
+    return dir;
+  };
+
+  const controlDir = importSkill('c333333333333333', 'License Control');
+  writeFileSync(join(controlDir, 'LICENSE'), 'Control MIT license\n');
+  const [control] = commitImport('c333333333333333', ['license-control']);
+  const controlLicense = join(USER_SKILLS_DIR, control.dirs[0], 'LICENSE');
+  assert.equal(readFileSync(controlLicense, 'utf8'), 'Control MIT license\n', 'control: ordinary license is imported');
+
+  const targetDir = importSkill('d444444444444444', 'Symlink License');
+  const outside = join(staging, 'outside-license-secret.txt');
+  writeFileSync(outside, 'TOP SECRET OUTSIDE LICENSE\n');
+  symlinkSync(outside, join(targetDir, 'LICENSE'), 'file');
+
+  let entry: any;
+  let failure: unknown = null;
+  try {
+    [entry] = commitImport('d444444444444444', ['symlink-license']);
+  } catch (e) {
+    failure = e;
+  }
+  if (!failure) {
+    const imported = join(USER_SKILLS_DIR, entry.dirs[0], 'LICENSE');
+    const st = lstatSync(imported, { throwIfNoEntry: false });
+    assert.ok(!st?.isSymbolicLink(), 'imported LICENSE must not be a symlink');
+    assert.ok(!existsSync(imported) || !readFileSync(imported, 'utf8').includes('TOP SECRET'), 'outside license must not be copied');
+  }
 });
