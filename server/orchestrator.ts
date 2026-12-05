@@ -924,9 +924,11 @@ export class ProjectRuntime {
     if (status !== 'partial') this.currentTask = null;
     if (status !== 'partial' && this.linkIdx.developer > 0) this.returnAfterTurn.developer = true;
     let label = '';
+    let ownTaskId: number | null = null;
     if (taskId != null) {
       const t = db.tasks.get(taskId);
       if (t && t.projectId === this.project.id) {
+        ownTaskId = taskId;
         label = ` for #${t.id} "${t.title}"`;
         const next: TaskStatus = status === 'done' ? 'review' : status === 'blocked' ? 'blocked' : 'in_progress';
         if (t.status !== next) this.setTaskStatus(t, next, 'developer');
@@ -938,8 +940,8 @@ export class ProjectRuntime {
     this.fire('developer_report', summary);
     // The developer's turn end wakes the manager, so it sees the final state; the report itself rides along.
     const devIdle = this.agents.developer?.state === 'idle';
-    this.post({ sender: 'developer', recipient: 'manager', kind: 'report', taskId, wake: devIdle, steer: true, text: `Report${label}: ${status.toUpperCase()}\n${summary}` });
-    if (taskId != null && status === 'done') void this.verifyPipeline(taskId, summary);
+    this.post({ sender: 'developer', recipient: 'manager', kind: 'report', taskId: ownTaskId, wake: devIdle, steer: true, text: `Report${label}: ${status.toUpperCase()}\n${summary}` });
+    if (ownTaskId != null && status === 'done') void this.verifyPipeline(ownTaskId, summary);
   }
 
   // ======================= verification =======================

@@ -204,3 +204,46 @@ test('a new action alert replaces a plain alert, but an older action alert stays
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('a foreign task id in a report cannot enter this project verification', async () => {
+  const ids: string[] = [];
+  const make = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    ids.push(p.id);
+    return p;
+  };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (fn: () => boolean) => {
+    for (let i = 0; i < 25; i++) {
+      if (fn()) return true;
+      await wait(20);
+    }
+    return false;
+  };
+  try {
+    const own = make('report-foreign-own');
+    const other = make('report-foreign-other');
+    const ownTask = db.tasks.create(own.id, { title: 'P01 — own work', status: 'review' }, 'user');
+    const foreignTask = db.tasks.create(other.id, { title: 'P01 — other work', status: 'review' }, 'user');
+    const rt = runtime(own.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+
+    rt.report(ownTask.id, 'done', 'own report');
+    assert.equal(await waitFor(() => db.evidence.forTask(own.id, ownTask.id).length > 0), true, 'control: own report still verifies');
+    assert.ok(db.messages.list(own.id, 100).some((m) => m.taskId === ownTask.id), 'control: own task id still reaches the manager');
+
+    rt.report(foreignTask.id, 'done', 'foreign report');
+    await waitFor(() => db.evidence.forTask(own.id, foreignTask.id).length > 0);
+    assert.deepEqual(db.evidence.forTask(own.id, foreignTask.id), [], 'a foreign task must not create verification evidence here');
+    assert.equal(
+      db.messages.list(own.id, 100).some((m) => m.taskId === foreignTask.id),
+      false,
+      'a foreign task id must not be delivered to this project manager',
+    );
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
