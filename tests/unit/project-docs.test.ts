@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDoc, linkDoc, listDocs, removeDoc } from '../../server/projectDocs.ts';
+import { createDoc, linkDoc, listDocs, removeDoc, writeDoc } from '../../server/projectDocs.ts';
 
 const repo = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), 'sd-docs-'));
@@ -51,4 +51,14 @@ test('document round-trip preserves user-owned leading whitespace', () => {
 test('paths outside the project are refused', () => {
   const dir = repo({ 'CLAUDE.md': '' });
   for (const bad of ['../x.md', '/etc/passwd', 'docs/../../x']) assert.throws(() => linkDoc(dir, bad));
+});
+
+test('created documents use an extension the write path accepts', () => {
+  const control = repo({ 'CLAUDE.md': '' });
+  const path = createDoc(control, 'Notes', '# Notes\n');
+  writeDoc(control, path, '# Updated\n');
+  assert.equal(read(control, path), '# Updated\n');
+
+  const target = repo({ 'CLAUDE.md': '' });
+  assert.throws(() => createDoc(target, 'notes.bak', '# Notes\n'), /yalnızca metin|text/i);
 });

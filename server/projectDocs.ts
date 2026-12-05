@@ -145,9 +145,11 @@ export function uploadDocs(root: string, files: { name: string; data: string }[]
 }
 
 export function createDoc(root: string, name: string, content: string, opts: { when?: string; mandatory?: boolean } = {}) {
-  if (!String(name).trim()) throw new Error(t('Ad gerekli'));
+  const trimmed = String(name).trim();
+  if (!trimmed) throw new Error(t('Ad gerekli'));
   if (content.length > 2_000_000) throw new Error(t('Belge çok büyük'));
-  const rel = uniquePath(root, String(name).trim());
+  if (!TEXT_EXT.test(extname(trimmed) || '.md')) throw new Error(t('{name}: yalnızca metin belgeleri (md, txt, json, yaml, csv…)', { name: trimmed }));
+  const rel = uniquePath(root, trimmed);
   writeIn(root, rel, content.endsWith('\n') ? content : content + '\n');
   add(root, { path: rel, title: titleOf(content, String(name).trim()), when: opts.when ?? '', mandatory: !!opts.mandatory });
   return rel;
