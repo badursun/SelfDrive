@@ -746,3 +746,51 @@ test('a subagent left running by a dead agent process does not pin the next Stop
     for (const p of [control, target, startOnly]) await disposeRuntime(p.id);
   }
 });
+
+test('a wake-less note to an idle developer does not block the drive or the stall alert', async () => {
+  const setup = (name: string, fullAuto: boolean, wake: boolean | null) => {
+    const p = db.projects.create(name, join(home, name), { ...settings(), autopilot: true, fullAuto, heartbeatMin: 0 });
+    db.tasks.create(p.id, { title: 'P01 — open work', status: 'todo' }, 'user');
+    const rt = runtime(p.id) as any;
+    const sent: string[] = [];
+    const agent = () => ({
+      state: 'idle',
+      canSteer: false,
+      approvals: new Map(),
+      pid: () => null,
+      send: async (text: string) => sent.push(text),
+      stop: async () => {},
+      status: () => ({}),
+    });
+    rt.agents.manager = agent();
+    rt.agents.developer = agent();
+    if (wake !== null)
+      db.messages.add(p.id, { sender: 'manager', recipient: 'developer', kind: wake ? 'task' : 'note', text: wake ? 'do the work' : 'FYI, no action', wake });
+    return { rt, id: p.id, sent };
+  };
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  const ids: string[] = [];
+  try {
+    const drive = setup('note-drive', true, false);
+    ids.push(drive.id);
+    assert.equal(db.messages.pending(drive.id, 'developer').length, 1, 'setup: the note is pending and does not start a turn');
+    drive.rt.drive();
+    await settle();
+    assert.ok(drive.sent.length > 0, 'a wake-less note must not block the full-auto drive nudge');
+
+    const stall = setup('note-stall', false, false);
+    ids.push(stall.id);
+    stall.rt.checkManagerStall('done');
+    assert.equal(db.attention.open(stall.id).length, 1, 'a wake-less note must not hide the manager stall');
+
+    const work = setup('note-work', true, true);
+    ids.push(work.id);
+    work.rt.drive();
+    await settle();
+    assert.equal(work.sent.length, 0, 'control: a wake-up message to the developer is real pending work; no manager nudge');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});

@@ -869,7 +869,7 @@ export class ProjectRuntime {
     const d = this.agents.developer;
     const idle = (a?: AgentRuntime) => !a || a.state === 'idle';
     if (!idle(m) || !idle(d) || !idle(this.agents.auditor) || this.verifying.size) return this.scheduleDrive();
-    if (db.messages.pending(this.project.id, 'manager').some((x) => x.wake) || db.messages.pending(this.project.id, 'developer').length) return;
+    if (db.messages.pending(this.project.id, 'manager').some((x) => x.wake) || db.messages.pending(this.project.id, 'developer').some((m) => m.wake)) return;
     const all = db.tasks.list(this.project.id);
     const open = all.filter((t) => ['todo', 'in_progress', 'review'].includes(t.status));
     if (!open.length) {
@@ -1317,7 +1317,7 @@ export class ProjectRuntime {
     if (this.managerMoved || this.managerTurnByUser || !this.settings.autopilot || this.verifying.size) return;
     const dev = this.agents.developer;
     if (dev && dev.state !== 'idle') return; // developer still working: the manager is rightly waiting for its report
-    if (db.messages.pending(this.project.id, 'developer').length || db.messages.pending(this.project.id, 'manager').some((m) => m.wake)) return;
+    if (db.messages.pending(this.project.id, 'developer').some((m) => m.wake) || db.messages.pending(this.project.id, 'manager').some((m) => m.wake)) return;
     if (db.attention.open(this.project.id).length) return;
     const open = db.tasks.list(this.project.id).filter((t) => ['todo', 'in_progress', 'review'].includes(t.status));
     if (!open.length) return;
