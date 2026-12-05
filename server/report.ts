@@ -90,7 +90,7 @@ function incidentTr(line: string): string | null {
 export async function buildReport(projectId: string, since: number, until = Date.now()): Promise<ProjectReport> {
   const p = db.projects.get(projectId);
   if (!p) throw new Error('project not found');
-  const hist = db.history.since(projectId, since, 5000).filter((h) => h.ts <= until);
+  const hist = db.history.since(projectId, since, 5000, undefined, until);
   const tasks = db.tasks.list(projectId);
   const lastVerdict = (id: number) => hist.find((h) => h.kind === 'verdict' && h.taskId === id);
 

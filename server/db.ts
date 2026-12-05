@@ -571,24 +571,24 @@ export const history = {
       Date.now(),
     );
   },
-  /** Everything that happened to the board after `since` (newest first): moves, edits, deletions, new tasks, comments, verdicts. */
-  since(projectId: string, since: number, limit = 1500, taskId?: number): TaskHistoryItem[] {
+  /** Everything that happened to the board in `[since, until]` (newest first): moves, edits, deletions, new tasks, comments, verdicts. */
+  since(projectId: string, since: number, limit = 1500, taskId?: number, until = Number.MAX_SAFE_INTEGER): TaskHistoryItem[] {
     const out: TaskHistoryItem[] = [];
     // Optional single-task filter, appended to each query as "AND <col> = ?".
     const f = (col: string) => (taskId != null ? ` AND ${col} = ${Number(taskId)}` : '');
-    for (const r of db.prepare(`SELECT * FROM task_history WHERE project_id = ? AND ts > ?${f('task_id')} ORDER BY ts DESC LIMIT ?`).all(projectId, since, limit) as Row[])
+    for (const r of db.prepare(`SELECT * FROM task_history WHERE project_id = ? AND ts > ? AND ts <= ?${f('task_id')} ORDER BY ts DESC LIMIT ?`).all(projectId, since, until, limit) as Row[])
       out.push({ ts: r.ts, taskId: r.task_id, title: r.title, kind: r.kind, by: r.by, from: r.from_v, to: r.to_v, text: r.text });
-    for (const r of db.prepare(`SELECT id, title, COALESCE((SELECT h.from_v FROM task_history h WHERE h.task_id = tasks.id AND h.kind = 'status' ORDER BY h.ts LIMIT 1), status) AS status, created_by, created_at FROM tasks WHERE project_id = ? AND created_at > ?${f('id')} ORDER BY created_at DESC LIMIT ?`).all(projectId, since, limit) as Row[])
+    for (const r of db.prepare(`SELECT id, title, COALESCE((SELECT h.from_v FROM task_history h WHERE h.task_id = tasks.id AND h.kind = 'status' ORDER BY h.ts LIMIT 1), status) AS status, created_by, created_at FROM tasks WHERE project_id = ? AND created_at > ? AND created_at <= ?${f('id')} ORDER BY created_at DESC LIMIT ?`).all(projectId, since, until, limit) as Row[])
       out.push({ ts: r.created_at, taskId: r.id, title: r.title, kind: 'created', by: r.created_by, to: r.status });
     for (const r of db
-      .prepare(`SELECT c.task_id, c.author, c.text, c.ts, t.title FROM task_comments c JOIN tasks t ON t.id = c.task_id WHERE t.project_id = ? AND c.ts > ?${f('c.task_id')} ORDER BY c.ts DESC LIMIT ?`)
-      .all(projectId, since, limit) as Row[])
+      .prepare(`SELECT c.task_id, c.author, c.text, c.ts, t.title FROM task_comments c JOIN tasks t ON t.id = c.task_id WHERE t.project_id = ? AND c.ts > ? AND c.ts <= ?${f('c.task_id')} ORDER BY c.ts DESC LIMIT ?`)
+      .all(projectId, since, until, limit) as Row[])
       out.push({ ts: r.ts, taskId: r.task_id, title: r.title, kind: 'comment', by: r.author, text: r.text });
     for (const r of db
       .prepare(
-        `SELECT e.task_id, e.by, e.data, e.ts, t.title FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE e.project_id = ? AND e.kind IN ('verdict', 'override') AND e.ts > ?${f('e.task_id')} ORDER BY e.ts DESC LIMIT ?`,
+        `SELECT e.task_id, e.by, e.data, e.ts, t.title FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE e.project_id = ? AND e.kind IN ('verdict', 'override') AND e.ts > ? AND e.ts <= ?${f('e.task_id')} ORDER BY e.ts DESC LIMIT ?`,
       )
-      .all(projectId, since, limit) as Row[]) {
+      .all(projectId, since, until, limit) as Row[]) {
       const d = JSON.parse(r.data ?? '{}');
       out.push({ ts: r.ts, taskId: r.task_id, title: r.title, kind: 'verdict', by: r.by, to: d.verdict ?? 'override', text: d.summary ?? d.reason ?? null });
     }

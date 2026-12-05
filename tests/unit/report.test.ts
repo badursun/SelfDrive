@@ -108,3 +108,31 @@ test('daily reports use the local date in the stamp', () => {
   });
   assert.match(out, /PASS: daily report stamp is the local date 2026-12-05/);
 });
+
+test('history events after an on-demand report end do not evict earlier events', async () => {
+  const realNow = Date.now;
+  const t0 = Date.parse('2026-01-03T00:00:00Z');
+  const add = (projectId: string, ts: number) => {
+    Date.now = () => ts;
+    try {
+      db.history.add(projectId, 1, 'P01 — history window', 'status', 'system', 'todo', 'done', null);
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  try {
+    const control = db.projects.create('history-window-control', repo, {} as any);
+    add(control.id, t0 + 1000);
+    for (let i = 0; i < 100; i++) add(control.id, t0 + 2000 + i);
+    const controlReport = await buildReport(control.id, t0, t0 + 1500);
+    assert.equal(controlReport.moved, 1, 'control: one in-window event');
+
+    const target = db.projects.create('history-window-target', repo, {} as any);
+    add(target.id, t0 + 1000);
+    for (let i = 0; i < 5000; i++) add(target.id, t0 + 2000 + i);
+    const targetReport = await buildReport(target.id, t0, t0 + 1500);
+    assert.equal(targetReport.moved, 1, 'in-window event must survive later events filling the query limit');
+  } finally {
+    Date.now = realNow;
+  }
+});
