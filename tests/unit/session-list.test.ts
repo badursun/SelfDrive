@@ -60,3 +60,31 @@ test('Claude session lookup uses the CLI project slug for paths with spaces', as
   assert.deepEqual(claudeSessions(plain).map((s) => s.id), ['plain-session'], 'plain path control');
   assert.deepEqual(claudeSessions(spaced).map((s) => s.id), ['spaced-session'], 'path with a space');
 });
+
+test('Claude session recovery reads a final JSONL line without a trailing newline', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-session-no-newline-'));
+  const home = join(root, 'home');
+  mkdirSync(home);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+
+  const { claudeSessions } = await import('../../server/sessionList.ts');
+  const line = JSON.stringify({ type: 'user', message: { content: `Recover this session ${'x'.repeat(260)}` } });
+  const addSession = (cwd: string, id: string, text: string) => {
+    const dir = join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.jsonl`), text);
+  };
+
+  const controlCwd = '/session-with-newline';
+  addSession(controlCwd, 'newline-session', `${line}\n`);
+  assert.deepEqual(claudeSessions(controlCwd).map((s) => s.id), ['newline-session'], 'control: newline-terminated transcript');
+
+  const targetCwd = '/session-without-newline';
+  addSession(targetCwd, 'no-newline-session', line);
+  assert.deepEqual(claudeSessions(targetCwd).map((s) => s.id), ['no-newline-session'], 'a valid last JSONL line must be read without a trailing newline');
+});
