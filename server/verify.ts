@@ -48,6 +48,42 @@ async function uncommittedState(cwd: string): Promise<Record<string, string>> {
   return state;
 }
 
+/** `git diff --name-status -z` records as [path, status]; a rename/copy carries old and new path, the new one is kept. */
+function nameStatusZ(out: string): [string, string][] {
+  const f = out.split('\0');
+  const entries: [string, string][] = [];
+  for (let i = 0; i < f.length && f[i]; ) {
+    const status = f[i];
+    const twoPaths = status[0] === 'R' || status[0] === 'C';
+    entries.push([f[i + (twoPaths ? 2 : 1)], status]);
+    i += twoPaths ? 3 : 2;
+  }
+  return entries;
+}
+
+/** Undo Git's C-style path quoting (core.quotePath), as stored in `dirty` by `git status --porcelain`. */
+function unquoteGitPath(p: string): string {
+  if (p.length < 2 || !p.startsWith('"') || !p.endsWith('"')) return p;
+  // Code points, not UTF-16 units: with core.quotePath=false an astral character stays literal inside the quotes.
+  const s = Array.from(p.slice(1, -1));
+  const esc: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+  const bytes: number[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const octal = s.slice(i + 1, i + 4).join('');
+    if (s[i] !== '\\' || i + 1 >= s.length) {
+      bytes.push(...Buffer.from(s[i], 'utf8'));
+    } else if (/^[0-7]{3}$/.test(octal)) {
+      bytes.push(parseInt(octal, 8));
+      i += 3;
+    } else {
+      const e = esc[s[i + 1]];
+      bytes.push(...(e === undefined ? Buffer.from(s[i + 1], 'utf8') : [e]));
+      i++;
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 export interface Checkpoint {
   head: string | null;
   dirty: string[];
@@ -83,13 +119,11 @@ export async function observe(cwd: string, cp: Checkpoint | null, tools: ToolEnt
     const committed = new Map<string, string>();
     if (cp.head !== headAfter) {
       commits = ((await git(cwd, ['log', '--oneline', `${cp.head}..HEAD`])) ?? '').split('\n').filter(Boolean);
-      const committedDiff = (await git(cwd, ['diff', '--name-status', cp.head, headAfter])) ?? '';
-      for (const l of committedDiff.split('\n').filter(Boolean)) {
-        const [status, ...rest] = l.split('\t');
-        committed.set(rest[rest.length - 1], status);
-      }
+      // -z: paths verbatim, matching the -z keys of the checkpoint signatures (git-diff(1), core.quotePath).
+      const committedDiff = (await git(cwd, ['diff', '--name-status', '-z', cp.head, headAfter])) ?? '';
+      for (const [path, status] of nameStatusZ(committedDiff)) committed.set(path, status);
     }
-    const diff = (await git(cwd, ['diff', '--name-status', cp.head])) ?? '';
+    const diff = (await git(cwd, ['diff', '--name-status', '-z', cp.head])) ?? '';
     const seen = new Set<string>();
     const add = (path: string, status: string) => {
       if (!seen.has(path)) {
@@ -98,19 +132,18 @@ export async function observe(cwd: string, cp: Checkpoint | null, tools: ToolEnt
       }
     };
     for (const [path, status] of committed) add(path, status);
-    for (const l of diff.split('\n').filter(Boolean)) {
-      const [status, ...rest] = l.split('\t');
-      const path = rest[rest.length - 1];
+    for (const [path, status] of nameStatusZ(diff)) {
       if (committed.has(path)) continue;
       if (baseline && current && baseline[path] === current[path]) continue;
       add(path, status);
     }
-    const untracked = ((await git(cwd, ['ls-files', '--others', '--exclude-standard'])) ?? '').split('\n').filter(Boolean);
+    const untracked = ((await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) ?? '').split('\0').filter(Boolean);
+    const legacyDirty = new Set(cp.dirty.map(unquoteGitPath));
     for (const u of untracked) {
       if (files.some((f) => f.path === u)) continue;
       if (baseline && current) {
         if (baseline[u] === current[u]) continue;
-      } else if (cp.dirty.includes(u)) continue;
+      } else if (legacyDirty.has(u)) continue;
       add(u, '?');
     }
     if (baseline && current) {

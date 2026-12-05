@@ -129,3 +129,59 @@ test('observe still reports files committed during the task', async (t) => {
   assert.equal(obs.commits.length, 1, 'the new commit is in the observation');
   assert.ok(obs.files.some((f) => f.path === 'tracked.txt'), 'the committed file is still reported');
 });
+
+test('observe reports paths Git would quote (non-ASCII) verbatim and does not lose them', async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'sd-observe-quoted-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  git(repo, 'init', '-q', '-b', 'main');
+  writeFileSync(join(repo, 'ü.txt'), 'base\n');
+  writeFileSync(join(repo, 'é.txt'), 'base\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'start');
+  writeFileSync(join(repo, 'ü.txt'), 'pre-existing\n');
+  writeFileSync(join(repo, 'ç.txt'), 'pre-existing\n');
+  const cp = await checkpoint(repo);
+  assert.deepEqual((await observe(repo, cp, [], 'no code changes')).files, [], 'pre-existing non-ASCII dirt is not task work');
+
+  writeFileSync(join(repo, 'é.txt'), 'task work\n');
+  git(repo, 'add', '--', 'é.txt');
+  git(repo, 'commit', '-q', '-m', 'task work');
+  writeFileSync(join(repo, 'ñ.txt'), 'new\n');
+  writeFileSync(join(repo, 'ü.txt'), 'task work\n');
+  const obs = await observe(repo, cp, [], 'changed files');
+  assert.deepEqual(
+    obs.files.map((f) => `${f.status} ${f.path}`).sort(),
+    ['? ñ.txt', 'M é.txt', 'M ü.txt'],
+    'committed, edited and new non-ASCII paths are all reported, unquoted',
+  );
+});
+
+test('observe keeps old checkpoints without signatures working for non-ASCII untracked paths', async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'sd-observe-legacy-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  git(repo, 'init', '-q', '-b', 'main');
+  writeFileSync(join(repo, 'base.txt'), 'base\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'start');
+  writeFileSync(join(repo, 'ğ.txt'), 'pre-existing\n');
+  // Older versions stored only `dirty`, as Git's porcelain (C-quoted) paths.
+  const legacy = { head: git(repo, 'rev-parse', 'HEAD'), dirty: [git(repo, 'status', '--porcelain').slice(3)], ts: Date.now() };
+  assert.deepEqual((await observe(repo, legacy, [], 'no code changes')).files, [], 'pre-existing untracked path is not task work');
+  writeFileSync(join(repo, 'ş.txt'), 'new\n');
+  assert.deepEqual((await observe(repo, legacy, [], 'added')).files, [{ path: 'ş.txt', status: '?' }]);
+});
+
+test('observe unquotes legacy dirty paths without splitting astral characters (core.quotePath=false)', async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'sd-observe-astral-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'core.quotePath', 'false');
+  writeFileSync(join(repo, 'base.txt'), 'base\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'start');
+  // The tab forces quoting; with quotePath=false the emoji stays literal inside the quotes.
+  writeFileSync(join(repo, '😀\tx.txt'), 'pre-existing\n');
+  const legacy = { head: git(repo, 'rev-parse', 'HEAD'), dirty: [git(repo, 'status', '--porcelain').slice(3)], ts: Date.now() };
+  assert.equal(legacy.dirty[0], '"😀\\tx.txt"');
+  assert.deepEqual((await observe(repo, legacy, [], 'no code changes')).files, []);
+});
