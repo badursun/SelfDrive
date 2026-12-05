@@ -124,6 +124,12 @@ export class CodexRolloutWatcher {
     let fd: number | null = null;
     try {
       const size = statSync(t.path).size;
+      // A truncated/rotated file can be reused at the same path. Its old offset no longer describes the bytes now
+      // on disk; start again instead of silently skipping the new content forever.
+      if (size < t.offset) {
+        t.offset = 0;
+        t.partial = '';
+      }
       if (size <= t.offset) return;
       fd = openSync(t.path, 'r');
       const buf = Buffer.alloc(Math.min(size - t.offset, 4 * 1024 * 1024));
