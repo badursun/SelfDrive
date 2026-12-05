@@ -340,6 +340,13 @@ export class ProjectRuntime {
   async dispose() {
     if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
     if (this.driveTimer) clearTimeout(this.driveTimer);
+    if (this.holdResumeTimer) clearTimeout(this.holdResumeTimer);
+    this.holdResumeTimer = null;
+    for (const role of ROLES) {
+      const retry = this.retryState[role];
+      if (retry) clearTimeout(retry.timer);
+      this.retryState[role] = null;
+    }
     for (const role of ROLES) {
       const a = this.agents[role];
       if (a) await a.stop();
