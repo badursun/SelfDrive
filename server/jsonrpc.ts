@@ -29,6 +29,7 @@ export class JsonRpcProcess extends EventEmitter {
     this.child.stdout.on('data', (d: string) => this.onData(d));
     this.child.stderr.setEncoding('utf8');
     this.child.stderr.on('data', (d: string) => this.emit('stderr', d));
+    this.child.stdin.on('error', (err) => this.failAll(err));
     this.child.on('error', (err) => {
       this.failAll(err);
       this.emit('exit', -1, err.message);
@@ -70,9 +71,10 @@ export class JsonRpcProcess extends EventEmitter {
     }
   }
 
-  private write(obj: Record<string, unknown>) {
-    if (this.child.stdin.destroyed) return;
+  private write(obj: Record<string, unknown>): boolean {
+    if (this.child.stdin.destroyed) return false;
     this.child.stdin.write(JSON.stringify(this.strict ? { jsonrpc: '2.0', ...obj } : obj) + '\n');
+    return true;
   }
 
   request<T = any>(method: string, params?: unknown, timeoutMs = 0): Promise<T> {
@@ -94,7 +96,13 @@ export class JsonRpcProcess extends EventEmitter {
         },
         method,
       });
-      this.write(params === undefined ? { id, method } : { id, method, params });
+      const sent = this.write(params === undefined ? { id, method } : { id, method, params });
+      if (!sent) {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.reject(new Error(`${method}: stdin closed`));
+        return;
+      }
       if (timeoutMs > 0)
         timer = setTimeout(() => {
           if (this.pending.delete(id)) {

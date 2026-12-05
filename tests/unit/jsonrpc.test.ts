@@ -27,20 +27,35 @@ const peer = [
 const script = `
 const { JsonRpcProcess } = await import(process.env.SD_MODULE);
 const mode = process.env.SD_MODE;
-const rpc = new JsonRpcProcess(process.execPath, ['-e', process.env.SD_PEER], { cwd: process.cwd(), strict: false });
+const broken = mode === 'stdin';
+const cmd = broken ? '/bin/sh' : process.execPath;
+const args = broken ? ['-c', 'sleep 0.2; exec 0<&-; sleep 0.5'] : ['-e', process.env.SD_PEER];
+const rpc = new JsonRpcProcess(cmd, args, { cwd: process.cwd(), strict: false });
 const exited = new Promise((resolve) => rpc.child.once('exit', resolve));
 try {
-  const got = await rpc.request('ping', {}, mode === 'control' ? 0 : 2500);
-  if (mode === 'error') throw new Error('expected a rejection');
-  if (got !== 'pong') throw new Error('bad result: ' + got);
+  if (mode === 'stdin') {
+    await new Promise((r) => setTimeout(r, 400));
+    let rejected = false;
+    try {
+      await rpc.request('probe', {}, 1000);
+    } catch (e) {
+      rejected = /EPIPE|write/i.test(String(e.message));
+    }
+    if (!rejected) throw new Error('broken stdin did not reject the request');
+  } else {
+    const got = await rpc.request('ping', {}, mode === 'control' ? 0 : 2500);
+    if (mode === 'error') throw new Error('expected a rejection');
+    if (got !== 'pong') throw new Error('bad result: ' + got);
+  }
 } catch (e) {
   if (mode !== 'error' || !String(e.message).includes('boom')) throw e;
+} finally {
+  rpc.kill();
+  await exited;
 }
-rpc.kill();
-await exited;
 `;
 
-function run(mode: 'control' | 'success' | 'error', reply: Record<string, unknown>) {
+function run(mode: 'control' | 'success' | 'error' | 'stdin', reply: Record<string, unknown>) {
   const started = Date.now();
   const r = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
     cwd: root,
@@ -63,4 +78,14 @@ test('settled JSON-RPC requests do not keep the process alive for their timeout'
   const bad = run('error', { error: { message: 'boom' } });
   assert.equal(bad.status, 0, `error case failed: ${bad.stderr}`);
   assert.ok(bad.ms < 1200, `rejected request kept the process alive ${bad.ms}ms`);
+});
+
+test('a broken JSON-RPC stdin rejects the request without an uncaught error', () => {
+  const control = run('control', { result: 'pong' });
+  assert.equal(control.status, 0, `control failed: ${control.stderr}`);
+
+  const broken = run('stdin', {});
+  assert.equal(broken.status, 0, `broken stdin case failed: ${broken.stderr}`);
+  assert.doesNotMatch(broken.stderr, /EPIPE|uncaught/i, 'stdin error must be handled');
+  assert.ok(broken.ms < 2000, `broken stdin request took ${broken.ms}ms`);
 });
