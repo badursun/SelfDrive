@@ -79,7 +79,8 @@ async function tick() {
       const done = handled.get(key);
       if (!done) {
         handled.set(key, 'warn');
-        toolLevel = 'watch';
+        // The aggregate level is computed once per long call further down, so it keeps the worst
+        // level seen; setting it here would let a newly started call downgrade an existing alert.
         rt.post({
           sender: 'system',
           recipient: role,
