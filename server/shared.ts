@@ -84,6 +84,8 @@ export const branchPrefix = () => `sd/${slug(mesh.node().name)}/`;
 // ---------------- pre-push guard (machines that are not the main one) ----------------
 
 const HOOK_MARK = '# selfdrive:pre-push';
+/** What an unlinked project's hook becomes. It carries no marker, so syncHook must still recognise it as ours. */
+const INACTIVE_HOOK = '#!/bin/sh\nexit 0\n';
 const HOOK = `#!/bin/sh
 ${HOOK_MARK} — this machine is not the main machine of a shared SelfDrive project: main is merged only there.
 while read local_ref local_sha remote_ref remote_sha; do
@@ -101,16 +103,19 @@ export function syncHook(project: Project): 'installed' | 'removed' | 'foreign' 
   const dir = join(project.path, '.git', 'hooks');
   if (!existsSync(dir)) return 'none';
   const f = join(dir, 'pre-push');
-  const ours = existsSync(f) && readFileSync(f, 'utf8').includes(HOOK_MARK);
+  const content = existsSync(f) ? readFileSync(f, 'utf8') : null;
+  // The inactive stub written on unlink carries no marker; recognising it keeps our own hook ours, so a
+  // relink re-arms the guard instead of classifying the stub as someone else's hook and leaving main open.
+  const ours = content !== null && (content.includes(HOOK_MARK) || content === INACTIVE_HOOK);
   const want = links(project.id).length > 0 && !isMain(project.id);
   if (want) {
-    if (existsSync(f) && !ours) return 'foreign';
+    if (content !== null && !ours) return 'foreign';
     writeFileSync(f, HOOK);
     chmodSync(f, 0o755);
     return 'installed';
   }
   if (ours) {
-    writeFileSync(f, '#!/bin/sh\nexit 0\n');
+    writeFileSync(f, INACTIVE_HOOK);
     return 'removed';
   }
   return 'none';

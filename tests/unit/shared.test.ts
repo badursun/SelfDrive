@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -80,4 +80,31 @@ test('branch prefix keeps Turkish machine names readable', async () => {
   const { branchPrefix } = await import('../../server/shared.ts');
   saveNode({ name: 'Masaüstü Çalışma İstasyonu' });
   assert.equal(branchPrefix(), 'sd/masaustu-calisma-istasyo/');
+});
+
+test('unlinking and relinking a project re-arms the pre-push guard', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'sd-shared-relink-'));
+  mkdirSync(join(repo, '.git', 'hooks'), { recursive: true });
+  const project = { id: 'proj-relink', path: repo } as any;
+  const link = { id: 'l1', peerId: 'p', peerName: 'Mac', peerProjectId: 'x', peerProjectName: 'x', main: 'peer' as const, remote: null, createdAt: 0 };
+  const hook = () => readFileSync(join(repo, '.git', 'hooks', 'pre-push'), 'utf8');
+
+  saveLinks('proj-relink', [link]);
+  assert.equal(syncHook(project), 'installed', 'setup: the guard is installed on link');
+  assert.match(hook(), /# selfdrive:pre-push/);
+
+  saveLinks('proj-relink', []);
+  assert.equal(syncHook(project), 'removed', 'unlink deactivates the guard');
+
+  saveLinks('proj-relink', [link]);
+  assert.equal(syncHook(project), 'installed', 'relinking must re-arm the guard, not treat our stub as foreign');
+  assert.match(hook(), /# selfdrive:pre-push/, 'the real guard is back after a relink');
+
+  // Control: a hook SelfDrive never wrote is still left alone.
+  const foreign = mkdtempSync(join(tmpdir(), 'sd-shared-foreign-'));
+  mkdirSync(join(foreign, '.git', 'hooks'), { recursive: true });
+  writeFileSync(join(foreign, '.git', 'hooks', 'pre-push'), '#!/bin/sh\necho mine\n');
+  saveLinks('proj-foreign', [link]);
+  assert.equal(syncHook({ id: 'proj-foreign', path: foreign } as any), 'foreign');
+  assert.match(readFileSync(join(foreign, '.git', 'hooks', 'pre-push'), 'utf8'), /echo mine/);
 });
