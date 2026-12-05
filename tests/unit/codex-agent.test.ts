@@ -68,3 +68,12 @@ test('an idle Codex error is reported immediately and not replayed on the next t
   assert.equal(h.failures.length, 1, 'a successful turn must not re-report the idle error');
   assert.equal(h.turns.length, 1, 'the successful turn still ends normally');
 });
+
+test('a successful Codex turn does not report an earlier in-turn error', () => {
+  const h = harness();
+  h.agent.onNotification('turn/started', { turn: { id: 'turn-3' } });
+  h.agent.onNotification('error', { error: { codexErrorInfo: 'usageLimitExceeded', message: 'usage limit reached' } });
+  h.agent.onNotification('turn/completed', { turn: { status: 'completed' } });
+  assert.equal(h.failures.length, 0, 'a completed turn must not report a nonfatal in-turn error');
+  assert.equal(h.turns.length, 1, 'the successful turn still ends normally');
+});

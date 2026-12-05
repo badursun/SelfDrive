@@ -157,6 +157,9 @@ export class CodexAppServerAgent extends AgentRuntime {
           const info = p.turn?.error?.codexErrorInfo;
           if (info !== undefined || !this.failure || this.failure.kind === 'task')
             this.failure = classifyCodex(info, p.turn?.error?.message ?? '');
+        } else {
+          // A nonfatal notification during a successful turn must not be reported as the turn's failure.
+          this.failure = null;
         }
         this.setState('idle', null);
         if (this.failure) {
