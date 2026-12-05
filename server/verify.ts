@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { CheckResult, Observation } from './types.ts';
 import { agentEnv } from './env.ts';
@@ -27,9 +29,30 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
   }
 }
 
+/** Content+mode signature of a working-tree path; a deleted path gets a stable marker. */
+async function pathState(cwd: string, p: string): Promise<string> {
+  const hash = await git(cwd, ['hash-object', '--no-filters', '--', p]);
+  let mode = '';
+  try {
+    mode = lstatSync(join(cwd, p)).mode.toString(8);
+  } catch {}
+  return `${mode}:${hash?.trim() ?? 'missing'}`;
+}
+
+/** Everything dirty relative to HEAD at one point in time, so later comparisons can tell old work from new. */
+async function uncommittedState(cwd: string): Promise<Record<string, string>> {
+  const state: Record<string, string> = {};
+  const tracked = (await git(cwd, ['diff', '--name-only', '--no-renames', '-z', 'HEAD'])) ?? '';
+  const untracked = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) ?? '';
+  for (const p of new Set([...tracked.split('\0'), ...untracked.split('\0')].filter(Boolean))) state[p] = await pathState(cwd, p);
+  return state;
+}
+
 export interface Checkpoint {
   head: string | null;
   dirty: string[];
+  /** Signatures of pre-existing uncommitted work; absent in checkpoints saved by older versions. */
+  state?: Record<string, string>;
   ts: number;
 }
 
@@ -37,7 +60,7 @@ export interface Checkpoint {
 export async function checkpoint(cwd: string): Promise<Checkpoint> {
   const head = (await git(cwd, ['rev-parse', 'HEAD']))?.trim() ?? null;
   const status = (await git(cwd, ['status', '--porcelain'])) ?? '';
-  return { head, dirty: status.split('\n').filter(Boolean).map((l) => l.slice(3)), ts: Date.now() };
+  return { head, dirty: status.split('\n').filter(Boolean).map((l) => l.slice(3)), state: await uncommittedState(cwd), ts: Date.now() };
 }
 
 const TEST_CMD = /\b(test|tests|jest|vitest|pytest|go test|cargo test|rspec|phpunit|mocha|playwright|cypress|make (ci|test|check)|npm (run )?test|pnpm (run )?test|yarn test|bun test|ctest|tox|unittest)\b/i;
@@ -55,17 +78,46 @@ export async function observe(cwd: string, cp: Checkpoint | null, tools: ToolEnt
   let files: { path: string; status: string }[] = [];
 
   if (isGit && cp?.head) {
-    if (cp.head !== headAfter) commits = ((await git(cwd, ['log', '--oneline', `${cp.head}..HEAD`])) ?? '').split('\n').filter(Boolean);
-    const diff = (await git(cwd, ['diff', '--name-status', cp.head])) ?? '';
-    files = diff
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => {
+    const baseline = cp.state;
+    const current = baseline ? await uncommittedState(cwd) : null;
+    const committed = new Map<string, string>();
+    if (cp.head !== headAfter) {
+      commits = ((await git(cwd, ['log', '--oneline', `${cp.head}..HEAD`])) ?? '').split('\n').filter(Boolean);
+      const committedDiff = (await git(cwd, ['diff', '--name-status', cp.head, headAfter])) ?? '';
+      for (const l of committedDiff.split('\n').filter(Boolean)) {
         const [status, ...rest] = l.split('\t');
-        return { path: rest[rest.length - 1], status };
-      });
+        committed.set(rest[rest.length - 1], status);
+      }
+    }
+    const diff = (await git(cwd, ['diff', '--name-status', cp.head])) ?? '';
+    const seen = new Set<string>();
+    const add = (path: string, status: string) => {
+      if (!seen.has(path)) {
+        seen.add(path);
+        files.push({ path, status });
+      }
+    };
+    for (const [path, status] of committed) add(path, status);
+    for (const l of diff.split('\n').filter(Boolean)) {
+      const [status, ...rest] = l.split('\t');
+      const path = rest[rest.length - 1];
+      if (committed.has(path)) continue;
+      if (baseline && current && baseline[path] === current[path]) continue;
+      add(path, status);
+    }
     const untracked = ((await git(cwd, ['ls-files', '--others', '--exclude-standard'])) ?? '').split('\n').filter(Boolean);
-    for (const u of untracked) if (!cp.dirty.includes(u) && !files.some((f) => f.path === u)) files.push({ path: u, status: '?' });
+    for (const u of untracked) {
+      if (files.some((f) => f.path === u)) continue;
+      if (baseline && current) {
+        if (baseline[u] === current[u]) continue;
+      } else if (cp.dirty.includes(u)) continue;
+      add(u, '?');
+    }
+    if (baseline && current) {
+      for (const [path, sig] of Object.entries(baseline)) {
+        if (current[path] !== sig && !committed.has(path)) add(path, 'D');
+      }
+    }
   }
 
   const shell = tools.filter((t) => /^(bash|shell|exec_command|local_shell)$/i.test(t.name) || t.name === 'shell');
