@@ -1207,7 +1207,10 @@ export class ProjectRuntime {
 
   setTaskStatus(t: Task, status: TaskStatus, by: Party) {
     db.tasks.update(t.id, { status }, by);
-    if (status === 'done' && t.status !== 'done') void recordClosure(this.project.id, this.project.path, t, by);
+    if (status === 'done' && t.status !== 'done')
+      // The caller may have just renamed or re-described the task (the task form, kanban_update): the closure
+      // point must carry what the task is now, not the snapshot the caller loaded before its own update.
+      void recordClosure(this.project.id, this.project.path, db.tasks.get(t.id) ?? t, by);
     this.driveStreak = 0;
     this.event('task', `#${t.id} ${t.title}: ${t.status} → ${status} (${by})`);
     this.fire('task_status', `#${t.id} ${t.title}: ${t.status} -> ${status}`);

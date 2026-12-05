@@ -954,3 +954,32 @@ test('a structured provider error pauses the project even with a generic message
     await disposeRuntime(project.id);
   }
 });
+
+test('a task renamed and closed in one action records the new title', async () => {
+  // The task form and kanban_update write the row and then call setTaskStatus() with the object they loaded
+  // before that write; the closure point must carry the current title, not the pre-edit snapshot.
+  const repo = mkdtempSync(join(tmpdir(), 'sd-point-title-'));
+  writeFileSync(join(repo, 'README.md'), '# repo\n');
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test']);
+  execFileSync('git', ['-C', repo, 'add', 'README.md']);
+  execFileSync('git', ['-C', repo, 'commit', '-qm', 'init']);
+  const project = db.projects.create('point-title', repo, settings());
+  const task = db.tasks.create(project.id, { title: 'Old title', status: 'todo' }, 'user');
+  const rt = runtime(project.id) as any;
+  try {
+    const stale = db.tasks.get(task.id)!;
+    db.tasks.update(task.id, { title: 'New title' }, 'user');
+    rt.setTaskStatus(stale, 'done', 'user');
+    let point: any = null;
+    for (let i = 0; i < 150 && !point; i++) {
+      point = (db.kv.get<any[]>(`points:${project.id}`) ?? []).find((p) => p.taskId === task.id) ?? null;
+      if (!point) await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(point, 'the closure point was recorded');
+    assert.equal(point.title, 'New title', 'the point must use the task title after the caller update');
+  } finally {
+    await disposeRuntime(project.id);
+  }
+});
