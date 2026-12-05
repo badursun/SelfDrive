@@ -83,7 +83,8 @@ export function ProjectView({ project }: { project: Project }) {
   const narrow = useNarrow();
   const [mtab, setMtab] = useState<'manager' | 'developer' | 'auditor' | 'board'>('manager');
   const [right, setRight] = useState<'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points' | null>(() => {
-    const v = localStorage.getItem('selfdrive.right');
+    // per project: opening a side panel in one project must not open it in the others
+    const v = localStorage.getItem(`selfdrive.right.${project.id}`);
     return v && v !== 'watchdog' ? (v as any) : null; // the watchdog moved to a modal
   });
   const toggleRight = (v: 'verify' | 'auditor' | 'skills' | 'docs' | 'watchdog' | 'points') => {
@@ -94,8 +95,8 @@ export function ProjectView({ project }: { project: Project }) {
     }
     const next = right === v ? null : v;
     setRight(next);
-    if (next) localStorage.setItem('selfdrive.right', next);
-    else localStorage.removeItem('selfdrive.right');
+    if (next) localStorage.setItem(`selfdrive.right.${project.id}`, next);
+    else localStorage.removeItem(`selfdrive.right.${project.id}`);
   };
 
   useEffect(() => {
