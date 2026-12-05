@@ -188,8 +188,12 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'error':
         this.host.onChat(chatItem(this.host.role, 'error', p?.error?.message ?? JSON.stringify(p)));
-        // an error during the turn; the turn/completed that follows reports it (once)
-        if (p?.error) this.failure = classifyCodex(p.error.codexErrorInfo, p.error.message ?? '');
+        if (p?.error) {
+          const f = classifyCodex(p.error.codexErrorInfo, p.error.message ?? '');
+          // Only an error during a turn is held for its completion. An idle error has no turn to report it.
+          if (this.turnId) this.failure = f;
+          else this.host.onFailure(f);
+        }
         break;
     }
   }
