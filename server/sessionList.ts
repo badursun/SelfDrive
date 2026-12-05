@@ -248,7 +248,9 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
 /** Codex sessions for a folder: from Codex's thread index, or by scanning rollouts if that is unavailable. */
 export function codexSessions(cwd: string, days = 90): SessionInfo[] {
   const fromState = codexSessionsFromState(cwd);
-  if (fromState) return fromState;
+  // An empty index is not proof there are no conversations: a Codex state reset or a fresh state_N database
+  // leaves the old rollouts behind. Fall back to them when the index has no rows, not only when it is unreadable.
+  if (fromState && fromState.length) return fromState;
   return codexSessionsFromRollouts(cwd, days);
 }
 

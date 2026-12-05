@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -152,4 +153,40 @@ test('a transcript removed between the listing and the stat is skipped', async (
     fs.statSync = origStat;
     syncBuiltinESMExports();
   }
+});
+
+test('an empty Codex state index does not hide a rollout conversation', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-codex-empty-'));
+  const home = join(root, 'home');
+  mkdirSync(home);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+  const cwd = '/codex-project';
+  const codex = join(home, '.codex');
+  const now = new Date();
+  const day = join(codex, 'sessions', String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0'));
+  mkdirSync(day, { recursive: true });
+  writeFileSync(
+    join(day, 'rollout-1.jsonl'),
+    [
+      JSON.stringify({ type: 'session_meta', payload: { id: 'sess-1', cwd } }),
+      JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text: 'hello' }] } }),
+    ].join('\n') + '\n',
+  );
+  const { codexSessions } = await import('../../server/sessionList.ts');
+  assert.deepEqual(codexSessions(cwd).map((s) => s.id), ['sess-1'], 'control: the rollout is visible');
+
+  // A Codex state reset leaves a state_N database with an empty thread index while the rollout stays on disk.
+  const db = new DatabaseSync(join(codex, 'state_5.sqlite'));
+  db.exec(`CREATE TABLE threads (
+    id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT, preview TEXT,
+    updated_at_ms INTEGER, updated_at INTEGER, archived INTEGER, originator TEXT, rollout_path TEXT,
+    cwd TEXT, agent_role TEXT, source TEXT
+  )`);
+  db.close();
+  assert.deepEqual(codexSessions(cwd).map((s) => s.id), ['sess-1'], 'an empty state index must not hide the rollout');
 });
