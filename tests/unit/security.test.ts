@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as auth from '../../server/auth.ts';
-import { createDoc, writeDoc } from '../../server/projectDocs.ts';
+import { createDoc, linkDoc, readDoc, writeDoc } from '../../server/projectDocs.ts';
 
 const dir = (p: string) => mkdtempSync(join(tmpdir(), p));
 const req = (headers: Record<string, string>) => ({ headers, socket: { remoteAddress: '127.0.0.1' } }) as unknown as IncomingMessage;
@@ -59,6 +59,24 @@ test('a manifest that lists .git/config or a hidden file cannot get it written',
   writeFileSync(join(repo, 'docs', 'agents', 'index.json'), JSON.stringify({ docs }));
   for (const d of docs) assert.throws(() => writeDoc(repo, d.path, 'evil'));
   assert.equal(readFileSync(join(repo, '.git', 'config'), 'utf8'), '[core]\n');
+});
+
+test('hidden repo files cannot be linked or read as project documents', () => {
+  const repo = dir('sd-repo-');
+  mkdirSync(join(repo, '.git'));
+  writeFileSync(join(repo, '.git', 'config'), '[core]\n\tsecret = hidden\n');
+  mkdirSync(join(repo, 'docs'), { recursive: true });
+  writeFileSync(join(repo, 'docs', 'architecture.md'), '# Architecture\npublic\n');
+
+  assert.equal(linkDoc(repo, 'docs/architecture.md'), 'docs/architecture.md', 'control: normal repo file');
+  assert.match(readDoc(repo, 'docs/architecture.md'), /public/, 'control: normal document is readable');
+
+  assert.throws(() => linkDoc(repo, '.git/config'), /gizli|hidden/i, 'hidden file must not be linkable');
+
+  // Even a planted manifest entry must not turn a hidden file into a readable document.
+  mkdirSync(join(repo, 'docs', 'agents'), { recursive: true });
+  writeFileSync(join(repo, 'docs', 'agents', 'index.json'), JSON.stringify({ docs: [{ path: '.git/config', title: 'x', when: '', mandatory: false }] }));
+  assert.throws(() => readDoc(repo, '.git/config'), /gizli|hidden/i, 'hidden file must not be readable');
 });
 
 test('first-run setup needs the one-time code from the data folder', async () => {

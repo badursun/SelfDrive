@@ -66,6 +66,7 @@ function writeIn(root: string, rel: string, data: string | Buffer) {
   }
 }
 const present = (f: string) => !!lstatSync(f, { throwIfNoEntry: false });
+const hidden = (rel: string) => rel.split('/').some((p) => p.startsWith('.'));
 
 export function readManifest(root: string): ProjectDoc[] {
   try {
@@ -155,6 +156,7 @@ export function createDoc(root: string, name: string, content: string, opts: { w
 /** A file already in the repo (e.g. docs/architecture.md): referenced where it is, not copied. */
 export function linkDoc(root: string, rel: string, opts: { when?: string; mandatory?: boolean } = {}) {
   rel = posix(String(rel).trim()).replace(/^\.\//, '');
+  if (hidden(rel)) throw new Error(t('gizli klasöre/dosyaya yazılmaz: {path}', { path: rel }));
   const full = inside(root, rel);
   if (!existsSync(full) || !statSync(full).isFile()) throw new Error(t('dosya yok: {path}', { path: rel }));
   if (['CLAUDE.md', 'AGENTS.md'].includes(rel)) throw new Error(t('{path} zaten ajanlara yükleniyor', { path: rel }));
@@ -186,6 +188,7 @@ export function removeDoc(root: string, path: string) {
 }
 
 export function readDoc(root: string, path: string): string {
+  if (hidden(path)) throw new Error(t('gizli klasöre/dosyaya yazılmaz: {path}', { path }));
   if (!readManifest(root).some((x) => x.path === path)) throw new Error(t('listede yok: {path}', { path }));
   return readFileSync(inside(root, path), 'utf8');
 }
