@@ -52,6 +52,47 @@ test('skill_read reports a removed skill cleanly when project settings still nam
   );
 });
 
+test('a blocked done update does not persist other task fields', () => {
+  const update = TOOLS.find((t) => t.name === 'kanban_update')!;
+
+  const make = (blocker: string | null) => {
+    const project = db.projects.create('mcp-atomic', '/tmp/mcp-atomic', {} as any);
+    const task = db.tasks.create(project.id, { title: 'P01 — work', status: 'review', priority: 'normal' }, 'user');
+    const statusCalls: string[] = [];
+    const ctx = {
+      projectId: project.id,
+      role: 'manager',
+      rt: {
+        settings: { auditor: false },
+        closeBlocker: () => blocker,
+        setTaskStatus(t: any, status: string) {
+          statusCalls.push(status);
+          db.tasks.update(t.id, { status }, 'manager');
+        },
+        broadcastTask() {},
+      },
+    } as any;
+    return { task, ctx, statusCalls };
+  };
+
+  const control = make(null);
+  String(update.run({ task_id: control.task.id, status: 'in_progress', priority: 'high' }, control.ctx));
+  const updated = db.tasks.get(control.task.id);
+  assert.equal(updated?.priority, 'high', 'control: unblocked update persists priority');
+  assert.equal(updated?.status, 'in_progress', 'control: unblocked update persists status');
+
+  const target = make('definition-of-done checks failed');
+  assert.throws(
+    () => update.run({ task_id: target.task.id, status: 'done', priority: 'high' }, target.ctx),
+    /cannot be marked done|checks failed/i,
+    'blocked transition must be refused',
+  );
+  const after = db.tasks.get(target.task.id);
+  assert.equal(after?.priority, 'normal', 'blocked transition must not persist priority');
+  assert.equal(after?.status, 'review', 'blocked transition must not persist status');
+  assert.deepEqual(target.statusCalls, [], 'blocked transition must not call setTaskStatus');
+});
+
 test('send_message refuses a task id from another project', async () => {
   const settings = () => ({
     heartbeatMin: 0,

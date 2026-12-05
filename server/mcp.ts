@@ -123,7 +123,6 @@ export const TOOLS: ToolDef[] = [
       // the task text is what the work is verified against: only the manager (or the user) rewrites it
       if (c.role === 'developer' && (rest.title !== undefined || rest.description !== undefined))
         throw new Error('The developer cannot change a task\'s title or description; add a comment (kanban_comment) instead.');
-      if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest, c.role);
       let next = status as TaskStatus | undefined;
       if (c.role === 'developer' && next === 'done') next = 'review';
       if (next === 'done' && t.status !== 'done') {
@@ -133,6 +132,7 @@ export const TOOLS: ToolDef[] = [
             `#${task_id} cannot be marked done: ${blocker}. ${c.rt.settings.auditor ? 'The auditor verifies done reports; wait for its verdict.' : 'Verify it yourself and call verify_task.'}`,
           );
       }
+      if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest, c.role);
       if (next && next !== t.status) c.rt.setTaskStatus(db.tasks.get(task_id)!, next, c.role);
       else c.rt.broadcastTask(task_id);
       return `Updated ${taskLine(db.tasks.get(task_id)!)}`;
