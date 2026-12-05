@@ -126,9 +126,14 @@ function codexLockHolders(ids: string[]): Set<string> {
 /** Codex's own thread index (~/.codex/state_N.sqlite): titles as the app shows them, all dates, archive state. */
 function codexSessionsFromState(cwd: string): SessionInfo[] | null {
   const dir = join(homedir(), '.codex');
-  const db = readdirSync(dir)
-    .filter((f) => /^state_\d+\.sqlite$/.test(f))
-    .sort((a, b) => Number(b.match(/\d+/)![0]) - Number(a.match(/\d+/)![0]))[0];
+  let db: string | undefined;
+  try {
+    db = readdirSync(dir)
+      .filter((f) => /^state_\d+\.sqlite$/.test(f))
+      .sort((a, b) => Number(b.match(/\d+/)![0]) - Number(a.match(/\d+/)![0]))[0];
+  } catch {
+    return null; // no Codex folder yet: the rollout scan below is the fallback
+  }
   if (!db) return null;
   let conn: DatabaseSync | null = null;
   try {
