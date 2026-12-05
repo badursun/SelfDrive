@@ -35,7 +35,9 @@ const INCIDENT = /^(limit|watchdog|fuse|error|attention|project|notice)$/;
 import { phaseOf } from './phases.ts';
 
 async function gitSince(path: string, since: number, until: number) {
-  const after = `@${Math.floor(since / 1000)}`;
+  // Git dates are whole seconds and --since/--until are both inclusive. The report window is (since, until] like task
+  // history, so a commit at second s belongs here when since < s*1000 <= until; adjacent reports never share one.
+  const after = `@${Math.floor(since / 1000) + 1}`;
   const before = `@${Math.floor(until / 1000)}`;
   try {
     const { stdout } = await run('git', ['-C', path, 'log', `--since=${after}`, `--until=${before}`, '--no-merges', '-n', '60', '--pretty=format:%h\t%s'], { timeout: 10_000 });

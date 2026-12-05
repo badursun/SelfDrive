@@ -215,3 +215,28 @@ test('a report acknowledged while the daily report waits on Git stays seen', () 
   });
   assert.match(out, /PASS: acknowledgement kept/);
 });
+
+test('a commit on the boundary second belongs to only one of two consecutive reports', async () => {
+  // Daily reports chain: the next one starts at the previous `until`. The window is (since, until], like history.
+  const dir = mkdtempSync(join(tmpdir(), 'sd-report-boundary-'));
+  const at = (sec: number) => `@${sec} +0000`;
+  const commit = (msg: string, sec: number) => {
+    writeFileSync(join(dir, 'f.txt'), msg);
+    execFileSync('git', ['-C', dir, 'add', 'f.txt'], { env: { ...gitEnv, GIT_AUTHOR_DATE: at(sec), GIT_COMMITTER_DATE: at(sec) } });
+    execFileSync('git', ['-C', dir, 'commit', '-q', '-m', msg], { env: { ...gitEnv, GIT_AUTHOR_DATE: at(sec), GIT_COMMITTER_DATE: at(sec) } });
+  };
+  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main']);
+  const S = Date.parse('2026-02-01T00:00:00Z') / 1000;
+  commit('inside', S - 500);
+  commit('boundary', S);
+  commit('after', S + 500);
+  const project = db.projects.create('report-boundary', dir, {} as any);
+
+  for (const until of [S * 1000, S * 1000 + 500]) {
+    const first = await buildReport(project.id, (S - 1000) * 1000, until);
+    const second = await buildReport(project.id, until, (S + 1000) * 1000);
+    assert.deepEqual(first.commits.map((c) => c.subject), ['boundary', 'inside'], `first report up to ${until}`);
+    assert.deepEqual(second.commits.map((c) => c.subject), ['after'], `second report from ${until}`);
+    assert.deepEqual([first.diff?.files, second.diff?.files], [2, 1], 'diff stats use the same bounds as the commit list');
+  }
+});
