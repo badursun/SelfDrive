@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -122,4 +122,76 @@ test('the usage poll records the limits of a well-behaved codex CLI', () => {
   assert.equal(codex?.windows?.[0]?.usedPercent, 12, `codex usage not recorded: ${res.stdout}`);
   // and the running daemon sees it too
   assert.equal(usageView().length, 0, 'the parent process must not have been polluted by the child');
+});
+
+test('the usage poll escalates to SIGKILL for a codex CLI that ignores SIGTERM', () => {
+  // A hung app-server can install a SIGTERM handler that never gets to exit. The poll gives up after 20 s
+  // and the next poll is five minutes away, so leaving that process behind leaks one per cycle.
+  const dir = mkdtempSync(join(tmpdir(), 'sd-usage-stubborn-'));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const pidFile = join(dir, 'codex.pid');
+  writeFileSync(join(bin, 'codex'), `#!/bin/sh\ntrap '' TERM\necho $$ > "${pidFile}"\nwhile :; do sleep 1; done\n`);
+  chmodSync(join(bin, 'codex'), 0o755);
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\nprintf \'{"loggedIn":true}\\n\'\n');
+  chmodSync(join(bin, 'claude'), 0o755);
+
+  const script = `
+    import { existsSync, readFileSync } from 'node:fs';
+    import { mock } from 'node:test';
+    const realTimeout = setTimeout;
+    const sleep = (ms) => new Promise((r) => realTimeout(r, ms));
+    mock.timers.enable({ apis: ['setTimeout'] });
+    let pid = 0;
+    try {
+      const { startUsage } = await import(process.env.SD_USAGE_URL);
+      startUsage();
+      mock.timers.tick(3000);
+      const file = process.env.SD_PID_FILE;
+      const t0 = Date.now();
+      while (!existsSync(file) && Date.now() - t0 < 5000) await sleep(50);
+      if (!existsSync(file)) throw new Error('setup: the fake codex did not start');
+      pid = Number(readFileSync(file, 'utf8'));
+      if (!(pid > 0)) throw new Error('setup: the fake codex wrote no pid');
+      mock.timers.tick(20000); // the poll's 20 s timeout: SIGTERM only
+      await sleep(250);
+      mock.timers.tick(3000);  // the escalation window
+      await sleep(600);
+      let alive = true;
+      try { process.kill(pid, 0); } catch { alive = false; }
+      if (alive) throw new Error('FAIL: the abandoned poll process ' + pid + ' was left running');
+      console.log('PASS: abandoned codex process is gone');
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    } finally {
+      if (pid) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+      mock.timers.reset();
+    }
+    process.exit(0);
+  `;
+  const home = mkdtempSync(join(tmpdir(), 'sd-usage-home-'));
+  const res = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    timeout: 30_000,
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      SELFDRIVE_HOME: home,
+      SELFDRIVE_PORT: '4391',
+      SD_USAGE_URL: process.env.SD_USAGE_URL ?? new URL('../../server/usage.ts', import.meta.url).href,
+      SD_PID_FILE: pidFile,
+    },
+  });
+  try {
+    assert.equal(res.status, 0, `the poll left a SIGTERM-ignoring process behind:\n${res.stderr?.slice(0, 1200)}`);
+    assert.match(res.stdout ?? '', /PASS: abandoned codex process is gone/);
+  } finally {
+    if (existsSync(pidFile)) {
+      try {
+        process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+      } catch {}
+    }
+  }
 });

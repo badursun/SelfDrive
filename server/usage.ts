@@ -96,8 +96,18 @@ async function pollCodex() {
   await new Promise<void>((resolve) => {
     const p = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], env: agentEnv() });
     let buf = '';
+    let finished = false;
     const done = () => {
+      if (finished) return;
+      finished = true;
       p.kill();
+      // A CLI that ignores (or defers) SIGTERM must not be abandoned: the poll has given up and the next
+      // poll is five minutes away, so a server that stays behind leaks one process per cycle.
+      const kill = setTimeout(() => {
+        if (p.exitCode === null) p.kill('SIGKILL');
+      }, 3000);
+      if (p.exitCode !== null) clearTimeout(kill);
+      else p.once('exit', () => clearTimeout(kill));
       resolve();
     };
     const timer = setTimeout(done, 20_000);
