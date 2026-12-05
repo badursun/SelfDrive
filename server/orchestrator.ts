@@ -236,6 +236,10 @@ export class ProjectRuntime {
   }
 
   async stopAgent(role: Role) {
+    // An audit whose auditor is gone has no owner. Releasing it here is what keeps drive() and the stall
+    // check from waiting for a verdict that can never arrive (`verifying.size` gates both) — the same rule
+    // the auditor-off settings path states. Before the early return, so a crash-then-stop still releases it.
+    if (role === 'auditor') for (const taskId of [...this.auditing]) this.setVerifying(taskId, null);
     const a = this.agents[role];
     if (!a) return;
     await a.stop();

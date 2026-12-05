@@ -9,13 +9,14 @@ import { CLAUDE_PLUGIN_DIR } from '../config.ts';
 import { projectPluginDir } from '../skills.ts';
 import { t } from '../i18n.ts';
 
+/** Labels are the Turkish source text: `permLabel()` translates them for the interface language. */
 export const CLAUDE_PERMISSIONS: PermissionOption[] = [
-  { id: 'manual', label: 'Ask every time' },
-  { id: 'acceptEdits', label: 'Accept edits' },
-  { id: 'plan', label: 'Plan only' },
-  { id: 'auto', label: 'Auto (classifier)' },
-  { id: 'dontAsk', label: "Don't ask (deny unlisted)" },
-  { id: 'bypassPermissions', label: 'Bypass permissions', dangerous: true },
+  { id: 'manual', label: 'Her defasında sor' },
+  { id: 'acceptEdits', label: 'Düzenlemeleri kabul et' },
+  { id: 'plan', label: 'Yalnızca plan' },
+  { id: 'auto', label: 'Otomatik (sınıflandırıcı)' },
+  { id: 'dontAsk', label: 'Sorma (listede olmayanı reddet)' },
+  { id: 'bypassPermissions', label: 'İzinleri atla', dangerous: true },
 ];
 
 /** Flags shared by the terminal (TUI) and chat (stream-json) launches. */

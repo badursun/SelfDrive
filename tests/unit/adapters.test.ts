@@ -90,3 +90,30 @@ test('an adapter entry without a usable command is skipped, not fatal', () => {
   assert.deepEqual(mixed!.views, ['chat'], 'only the view whose runner has a command is offered');
   assert.equal(mixed!.command, '/bin/sh', 'the adapter command comes from the usable runner');
 });
+
+test('permission labels are translated for the interface language', async () => {
+  // The labels travel to the browser as data (`adapterInfo()`), so they bypass the normal t('…') call sites:
+  // they used to stay English in every language, leaving a Turkish/German/Spanish/Russian user with an
+  // untranslated permission menu (the control that decides how much an agent may do).
+  writeFileSync(ADAPTERS_FILE, '[]');
+  const db = await import('../../server/db.ts');
+  const { adapterInfo } = await import('../../server/adapters/registry.ts');
+  const labelsUnder = async (lang: string) => {
+    db.globalSettings.set({ ...db.globalSettings.get(), uiLanguage: lang });
+    const info = await adapterInfo();
+    return Object.fromEntries(info.map((a) => [a.id, a.permissions.map((p) => p.label)]));
+  };
+
+  const en = await labelsUnder('en');
+  const de = await labelsUnder('de');
+  const tr = await labelsUnder('tr');
+  db.globalSettings.set({ ...db.globalSettings.get(), uiLanguage: 'en' });
+
+  // control: the same adapters and options are offered whatever the language — only the text may change
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(de).sort(), 'control: the same adapters in every language');
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(tr).sort(), 'control: the same adapters in every language');
+  assert.ok(en.claude?.length === 6 && en.codex?.length === 4, 'control: the built-in permission sets are intact');
+
+  assert.notDeepEqual(en, de, 'German permission labels must differ from English');
+  assert.notDeepEqual(en, tr, 'Turkish permission labels must differ from English');
+});

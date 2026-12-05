@@ -15,7 +15,7 @@ import * as auth from './auth.ts';
 import { claudeSessions, codexSessions } from './sessionList.ts';
 import { catalog, defaultSkills, readSkillFile, skillInfo, writeSkillFile, migrateUserSkills, USER_SKILLS_DIR } from './skills.ts';
 import * as docs from './projectDocs.ts';
-import { localApi, removeLocalFiles, writeLocalFiles } from './localApi.ts';
+import { localApi, localGate, removeLocalFiles, writeLocalFiles } from './localApi.ts';
 import { hasRestartPlan, resumeAfterRestart, safeRestart, updateState } from './safeRestart.ts';
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
 import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
@@ -173,8 +173,10 @@ authApi.post('/logout', (req, res) => {
   res.set('Set-Cookie', auth.endSession(req)).json({ ok: true });
 });
 app.use('/api/auth', authApi);
-// The macOS menu bar app: local-only, token-gated, a handful of actions (server/localApi.ts). Parsed before the password gate.
-app.use('/api/local', express.json({ limit: '256mb' }), localApi(runtime, () => process.kill(process.pid, 'SIGTERM')));
+// The macOS menu bar app: local-only, token-gated, a handful of actions (server/localApi.ts). The gate runs before
+// the parser so an unauthenticated caller cannot make the daemon buffer the 256 MB import body; the router keeps
+// its own gate as well, for any other mount.
+app.use('/api/local', localGate, express.json({ limit: '256mb' }), localApi(runtime, () => process.kill(process.pid, 'SIGTERM')));
 
 const api = express.Router();
 api.use((req: Request, res: Response, next: NextFunction) => {

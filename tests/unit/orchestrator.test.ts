@@ -601,3 +601,30 @@ test('a forced pause cuts the turn of an agent waiting for an approval', async (
   await rt.hold(true);
   assert.equal(cut, 1, '"Stop now" must cut a turn blocked on an approval');
 });
+
+test('stopping the auditor releases its in-flight audit', async () => {
+  const scenario = async (name: string, stopRole: 'auditor' | 'developer') => {
+    const p = db.projects.create(name, join(home, name), { ...settings(), auditor: true });
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    const task = db.tasks.create(p.id, { title: 'P01 — audit in flight', status: 'review' }, 'user');
+    const fake = { state: 'idle', canSteer: false, approvals: new Map(), send: async () => {}, stop: async () => {} };
+    rt.agents.auditor = { ...fake };
+    rt.agents.developer = { ...fake };
+    try {
+      rt.setVerifying(task.id, 'denetçi inceliyor', true);
+      await rt.stopAgent(stopRole);
+      return rt.verifyingList();
+    } finally {
+      await disposeRuntime(p.id);
+    }
+  };
+
+  // the control proves the release is scoped to the role that owned the audit
+  const control = await scenario('stop-developer', 'developer');
+  assert.equal(control.length, 1, 'control: stopping another role keeps the auditor-backed audit');
+
+  const target = await scenario('stop-auditor', 'auditor');
+  assert.equal(target.length, 0, 'stopping the auditor must release the audit; verifying.size else blocks drive() forever');
+});

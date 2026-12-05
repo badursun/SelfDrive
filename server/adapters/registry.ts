@@ -14,6 +14,7 @@ import { CodexAppServerAgent } from '../agents/codexAppServer.ts';
 import { PtyAgent } from '../agents/pty.ts';
 import { JsonRpcProcess } from '../jsonrpc.ts';
 import type { AdapterInfo, AgentConfig, ModelOption, PermissionOption, View } from '../types.ts';
+import { t } from '../i18n.ts';
 import { CLAUDE_PERMISSIONS, claudeCommonArgs, claudeHookSettings, claudeSessionArgs } from './claudeShared.ts';
 import { CODEX_PERMISSIONS, codexPermission, toml } from './codexShared.ts';
 
@@ -230,8 +231,8 @@ const opencode: AdapterDef = {
   command: 'opencode',
   views: ['chat', 'terminal'],
   permissions: [
-    { id: 'build', label: 'Build (full tools)' },
-    { id: 'plan', label: 'Plan (read only)' },
+    { id: 'build', label: 'Derle (tüm araçlar)' },
+    { id: 'plan', label: 'Planla (yalnızca okuma)' },
   ],
   defaultPermission: 'build',
   efforts: [],
@@ -319,6 +320,43 @@ export function getAdapter(id: string): AdapterDef | null {
   return adapters().find((a) => a.id === id) ?? null;
 }
 
+/**
+ * Permission labels travel to the browser as data, so they bypass the translation call sites and were never
+ * translated. The built-in labels are the Turkish source text; each one is named here as a literal so the
+ * extractor collects it, and translated per request (the language is per request, not per module).
+ * A custom adapter's own label is not ours to translate and is shown as given.
+ */
+function permLabel(label: string): string {
+  switch (label) {
+    case 'Her defasında sor':
+      return t('Her defasında sor');
+    case 'Düzenlemeleri kabul et':
+      return t('Düzenlemeleri kabul et');
+    case 'Yalnızca plan':
+      return t('Yalnızca plan');
+    case 'Otomatik (sınıflandırıcı)':
+      return t('Otomatik (sınıflandırıcı)');
+    case 'Sorma (listede olmayanı reddet)':
+      return t('Sorma (listede olmayanı reddet)');
+    case 'İzinleri atla':
+      return t('İzinleri atla');
+    case 'Yalnızca okuma (sor)':
+      return t('Yalnızca okuma (sor)');
+    case 'Çalışma alanına yaz, gerekince sor':
+      return t('Çalışma alanına yaz, gerekince sor');
+    case 'Çalışma alanına yaz, hiç sorma':
+      return t('Çalışma alanına yaz, hiç sorma');
+    case 'Onayları ve korumalı alanı atla':
+      return t('Onayları ve korumalı alanı atla');
+    case 'Derle (tüm araçlar)':
+      return t('Derle (tüm araçlar)');
+    case 'Planla (yalnızca okuma)':
+      return t('Planla (yalnızca okuma)');
+    default:
+      return label;
+  }
+}
+
 export async function adapterInfo(): Promise<AdapterInfo[]> {
   return Promise.all(
     adapters().map(async (a) => {
@@ -331,7 +369,7 @@ export async function adapterInfo(): Promise<AdapterInfo[]> {
         version: ver,
         views: a.views,
         models,
-        permissions: a.permissions,
+        permissions: a.permissions.map((p) => ({ ...p, label: permLabel(p.label) })),
         defaultPermission: a.defaultPermission,
         efforts: a.efforts,
         custom: !!a.custom,
