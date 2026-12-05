@@ -3,27 +3,28 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './config.ts';
 import { defaultSkills } from './skills.ts';
-import type {
-  AttentionAction,
-  Evidence,
-  Attention,
-  AgentMessage,
-  GlobalSettings,
-  MessageKind,
-  Party,
-  Subagent,
-  TaskComment,
-  TaskHistoryItem,
-  ChatItem,
-  Project,
-  ProjectSettings,
-  Role,
-  Task,
-  TaskPriority,
-  TaskStatus,
-  TimelineEvent,
-  Trigger,
-  TriggerEvent,
+import {
+  TASK_STATUSES,
+  type AttentionAction,
+  type Evidence,
+  type Attention,
+  type AgentMessage,
+  type GlobalSettings,
+  type MessageKind,
+  type Party,
+  type Subagent,
+  type TaskComment,
+  type TaskHistoryItem,
+  type ChatItem,
+  type Project,
+  type ProjectSettings,
+  type Role,
+  type Task,
+  type TaskPriority,
+  type TaskStatus,
+  type TimelineEvent,
+  type Trigger,
+  type TriggerEvent,
 } from './types.ts';
 
 const db = new DatabaseSync(join(DATA_DIR, 'selfdrive.db'));
@@ -291,6 +292,8 @@ export const tasks = {
     input: { title: string; description?: string; status?: TaskStatus; priority?: TaskPriority },
     createdBy: string,
   ): Task {
+    const status = input.status ?? 'todo';
+    if (!TASK_STATUSES.includes(status)) throw new Error('bad status');
     const max = db.prepare('SELECT MAX(sort) AS m FROM tasks WHERE project_id = ?').get(projectId) as Row;
     const now = Date.now();
     const res = db
@@ -302,7 +305,7 @@ export const tasks = {
         projectId,
         input.title,
         input.description ?? '',
-        input.status ?? 'todo',
+        status,
         input.priority ?? 'normal',
         (max?.m ?? 0) + 1,
         createdBy,
