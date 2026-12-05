@@ -73,7 +73,12 @@ export function githubRepo(url: string): { owner: string; repo: string } | null 
   return m ? { owner: m[1], repo: m[2] } : null;
 }
 const keyName = (o: string, r: string) => `sd_github_${o}_${r}`.replace(/[^\w.-]/g, '_').toLowerCase();
-const hostAlias = (o: string, r: string) => `sd-github-${o}-${r}`.replace(/[^\w.-]/g, '-').toLowerCase();
+// Owner/repo names may themselves contain '-', so joining them with '-' alone is ambiguous.
+// Plain names keep their familiar alias; names that can collide get a length prefix that makes the split unique.
+const hostAlias = (o: string, r: string) => {
+  if (!/[-_]/.test(o) && !/[-_]/.test(r)) return `sd-github-${o}-${r}`.toLowerCase();
+  return `sd-github-${o.length}-${o}-${r}`.replace(/[^\w.-]/g, '-').toLowerCase();
+};
 
 /**
  * This machine (the one that will clone): its own key for this one repository (GitHub allows a deploy key on one

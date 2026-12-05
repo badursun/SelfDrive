@@ -37,6 +37,19 @@ test('the alias still counts as github.com when matching shared projects', () =>
   assert.equal(normalizeRemote('git@github.com:acme/app.git'), 'github.com/acme/app');
 });
 
+test('different repositories cannot collapse to the same SSH host alias', async () => {
+  const a = await repoKey('git@github.com:acme-x/app.git');
+  const b = await repoKey('git@github.com:acme/x-app.git');
+  const aliasOf = (url: string) => url.match(/^git@([^:]+):/)?.[1] ?? '';
+  const aliasA = aliasOf(a.cloneUrl);
+  const aliasB = aliasOf(b.cloneUrl);
+
+  assert.notEqual(aliasA, aliasB, 'colliding owner/repo names must get different aliases');
+  const cfg = readFileSync(join(process.env.HOME!, '.ssh', 'config'), 'utf8');
+  assert.match(cfg, new RegExp(`^Host ${aliasA}$`, 'm'));
+  assert.match(cfg, new RegExp(`^Host ${aliasB}$`, 'm'));
+});
+
 test('one deploy key can be granted to two peers without losing either grant', async () => {
   const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISHARED test@host';
   const repo = 'acme/shared-grants';
