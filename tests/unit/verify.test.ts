@@ -185,3 +185,24 @@ test('observe unquotes legacy dirty paths without splitting astral characters (c
   assert.equal(legacy.dirty[0], '"😀\\tx.txt"');
   assert.deepEqual((await observe(repo, legacy, [], 'no code changes')).files, []);
 });
+
+test('observe does not report a reverted pre-existing edit as a deletion', async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'sd-observe-revert-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  git(repo, 'init', '-q', '-b', 'main');
+  writeFileSync(join(repo, 'tracked.txt'), 'base\n');
+  git(repo, 'add', 'tracked.txt');
+  git(repo, 'commit', '-q', '-m', 'start');
+  writeFileSync(join(repo, 'tracked.txt'), 'pre-existing\n');
+  writeFileSync(join(repo, 'old-untracked.txt'), 'pre-existing\n');
+  const cp = await checkpoint(repo);
+
+  git(repo, 'checkout', '--', 'tracked.txt');
+  unlinkSync(join(repo, 'old-untracked.txt'));
+  const obs = await observe(repo, cp, [], 'reverted');
+  assert.deepEqual(
+    obs.files.map((f) => `${f.status} ${f.path}`).sort(),
+    ['D old-untracked.txt', 'M tracked.txt'],
+    'the reverted file still exists (M); only the removed one is D',
+  );
+});

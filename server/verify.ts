@@ -148,7 +148,16 @@ export async function observe(cwd: string, cp: Checkpoint | null, tools: ToolEnt
     }
     if (baseline && current) {
       for (const [path, sig] of Object.entries(baseline)) {
-        if (current[path] !== sig && !committed.has(path)) add(path, 'D');
+        if (current[path] === sig || committed.has(path)) continue;
+        // No longer dirty is not the same as gone: an edit reverted to HEAD leaves the file in place.
+        let exists = true;
+        try {
+          lstatSync(join(cwd, path));
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          exists = code !== 'ENOENT' && code !== 'ENOTDIR';
+        }
+        add(path, exists ? 'M' : 'D');
       }
     }
   }
