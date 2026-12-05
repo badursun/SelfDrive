@@ -454,3 +454,60 @@ test('a restart-pending turn still delivers queued wake-ups after restarting', a
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('closed-thread branch events do not wake the manager', async () => {
+  const mail = await import('../../server/mail.ts');
+  const p = db.projects.create('mail-wake-rule', join(home, 'mail-wake-rule'), settings());
+  const rt = runtime(p.id) as any;
+  rt.broadcastStatus = () => {};
+  rt.broadcastRuntime = () => {};
+  rt.pump = async () => {};
+  mail.onDeliver((projectId, t, it) => runtime(projectId).deliverMail(t, it));
+
+  const thread = (id: string, status: 'open' | 'closed') => ({
+    id,
+    projectId: p.id,
+    peerId: 'peer',
+    subject: 'Branch',
+    status,
+    waitingOn: null,
+    openedNode: 'peer',
+    openedName: 'Peer',
+    openedRole: 'user' as const,
+    branch: `sd/laptop/${id}`,
+    createdAt: 100,
+    updatedAt: 100,
+    closedAt: status === 'closed' ? 150 : null,
+    closedBy: status === 'closed' ? 'Peer · user' : null,
+  });
+  const item = (id: string, threadId: string, kind: string, ts: number, toRole: 'manager' | null = 'manager') => ({
+    id,
+    threadId,
+    fromNode: 'peer',
+    fromName: 'Peer',
+    fromRole: 'system' as const,
+    toRole,
+    kind,
+    text: `${kind}-text`,
+    ts,
+  });
+  const wakeFor = (id: string) =>
+    db.messages.pending(p.id, 'manager').filter((m) => m.text.includes(`thread ${id.slice(0, 8)}`)).map((m) => m.wake);
+
+  try {
+    mail.receive(p.id, 'peer', thread('open-thread', 'open'), [item('open-event', 'open-thread', 'event', 200)]);
+    assert.deepEqual(wakeFor('open-thread'), [false], 'control: an event in an open thread must not wake');
+
+    mail.receive(p.id, 'peer', thread('closed-message', 'closed'), [
+      item('closed-message-reopen', 'closed-message', 'reopen', 249, null),
+      item('closed-message-item', 'closed-message', 'message', 250),
+    ]);
+    assert.deepEqual(wakeFor('closed-message'), [true], 'control: a real message in a closed thread still reopens and wakes');
+
+    mail.receive(p.id, 'peer', thread('closed-thread', 'closed'), [item('closed-event', 'closed-thread', 'event', 300)]);
+    assert.deepEqual(wakeFor('closed-thread'), [false], 'a closed-thread branch event must stay in the archive without waking');
+  } finally {
+    mail.onDeliver(null);
+    await disposeRuntime(p.id);
+  }
+});

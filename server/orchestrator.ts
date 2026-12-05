@@ -1532,7 +1532,7 @@ export class ProjectRuntime {
       it.kind === 'event'
         ? ''
         : `\n\n(Reply with shared_mail_send(thread_id="${t.id}", kind="reply", to_role="${it.fromRole === 'user' || it.fromRole === 'system' ? 'manager' : it.fromRole}"); close it with shared_mail_close when the subject is done.)`;
-    this.post({ sender: 'system', recipient: it.toRole, kind: it.kind === 'request' ? 'request' : 'note', text: `${head}\n${it.text}${tail}`, wake: it.kind !== 'event' || t.status === 'closed' });
+    this.post({ sender: 'system', recipient: it.toRole, kind: it.kind === 'request' ? 'request' : 'note', text: `${head}\n${it.text}${tail}`, wake: it.kind !== 'event' });
     this.event('mail', `${it.fromName}/${it.fromRole} → ${it.toRole}: ${clip(it.text, 140)}`);
   }
 
