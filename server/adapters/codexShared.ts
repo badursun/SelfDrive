@@ -1,10 +1,11 @@
 import type { PermissionOption } from '../types.ts';
 
+/** Labels are the Turkish source text: `permLabel()` translates them for the interface language. */
 export const CODEX_PERMISSIONS: PermissionOption[] = [
-  { id: 'read-only', label: 'Read only (ask)' },
-  { id: 'auto', label: 'Workspace write, ask when needed' },
-  { id: 'full-auto', label: 'Workspace write, never ask' },
-  { id: 'bypass', label: 'Bypass approvals and sandbox', dangerous: true },
+  { id: 'read-only', label: 'Yalnızca okuma (sor)' },
+  { id: 'auto', label: 'Çalışma alanına yaz, gerekince sor' },
+  { id: 'full-auto', label: 'Çalışma alanına yaz, hiç sorma' },
+  { id: 'bypass', label: 'Onayları ve korumalı alanı atla', dangerous: true },
 ];
 
 export function codexPermission(id: string): { approval: 'untrusted' | 'on-request' | 'never'; sandbox: 'read-only' | 'workspace-write' | 'danger-full-access' } {
