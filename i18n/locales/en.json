@@ -1019,6 +1019,7 @@
   "konu bulunamadı: {id}": "thread not found: {id}",
   "Konu kapatıldı.": "Thread closed.",
   "Konu tamamlandı: arşive taşı (iki makinede de)": "Thread complete: move to archive (on both machines)",
+  "Konu yeniden açıldı": "Thread reopened",
   "Konu yeniden açıldı.": "Thread reopened.",
   "konularda ara…": "search threads…",
   "Kopyala": "Copy",
