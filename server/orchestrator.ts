@@ -1083,7 +1083,7 @@ export class ProjectRuntime {
     const blocker = verdict === 'pass' ? this.closeBlocker(taskId) : 'failed';
     if (verdict === 'pass' && !blocker) {
       if (t.status !== 'done') this.setTaskStatus(t, 'done', by);
-    } else if (t.status === 'review') this.setTaskStatus(t, 'in_progress', by);
+    } else if (t.status === 'review' || t.status === 'done') this.setTaskStatus(t, 'in_progress', by);
     this.broadcastTask(taskId);
     if (by === 'auditor')
       this.post({

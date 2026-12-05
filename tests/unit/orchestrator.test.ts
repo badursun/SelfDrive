@@ -533,3 +533,29 @@ test('disabling the auditor clears an in-flight audit', async () => {
   const target = await scenario('auditor-disabled', false);
   assert.equal(target.length, 0, 'disabling the auditor must clear the in-flight audit state');
 });
+
+test('failed checks reopen a task that was overridden to done', () => {
+  const scenario = async (name: string, ok: boolean) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    const task = db.tasks.create(p.id, { title: 'P01 — override', status: 'review' }, 'user');
+    try {
+      rt.userOverrideDone(task.id);
+      rt.setTaskStatus(db.tasks.get(task.id), 'done', 'user');
+      db.evidence.add(p.id, { taskId: task.id, kind: 'observation', by: 'system', data: { files: [], flags: [] } });
+      db.evidence.add(p.id, { taskId: task.id, kind: 'checks', by: 'system', data: [{ cmd: 'test', ok }] });
+      rt.verifyTask('manager', task.id, 'pass', 'report', []);
+      return db.tasks.get(task.id)?.status;
+    } finally {
+      await disposeRuntime(p.id);
+    }
+  };
+
+  return (async () => {
+    const control = await scenario('override-passing-checks', true);
+    assert.equal(control, 'done', 'control: passing checks leave an overridden task done');
+    const target = await scenario('override-failing-checks', false);
+    assert.equal(target, 'in_progress', 'failed checks must reopen an overridden task even after a passing verdict');
+  })();
+});
