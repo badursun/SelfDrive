@@ -242,12 +242,12 @@ export const TOOLS: ToolDef[] = [
     description:
       'Shared project only: write to an agent on the OTHER machine (same project, other computer). Threads keep a subject; ' +
       'start one with subject, continue one with thread_id. kind: request (asks them to do something; they owe an answer), reply, message (FYI). ' +
-      'Use it for cross-machine coordination (an API change, a branch ready to merge, a question about their part).',
+      'Use it for cross-machine coordination (an API change, a branch ready to merge, a question about their part). Text max 8000 characters; an overlong mail is refused, not truncated.',
     input: {
       to_role: z.enum(['manager', 'developer', 'auditor']),
-      text: z.string().min(1),
+      text: z.string().min(1).max(8000),
       kind: z.enum(['request', 'reply', 'message']).default('message'),
-      subject: z.string().optional().describe('required when starting a new thread'),
+      subject: z.string().max(140).optional().describe('required when starting a new thread (max 140)'),
       thread_id: z.string().optional(),
     },
     run: async ({ to_role, text, kind, subject, thread_id }, c) => {

@@ -214,6 +214,9 @@ export interface Write {
 
 /** Write here (an agent, the user or SelfDrive) and send it over. */
 export async function write(projectId: string, w: Write): Promise<{ thread: Thread; item: Item; delivered: boolean }> {
+  // Never cut a message silently: refuse it and let the caller split or shorten it. A truncated mail reads as
+  // complete on both machines while the tail is simply gone.
+  if (w.text.length > 8000) throw new Error(t('Mesaj çok uzun (en fazla 8000 karakter).'));
   const me = mesh.node();
   let th: Thread;
   if (w.threadId) {
@@ -223,12 +226,14 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
   } else {
     const l = linkFor(projectId, w.peerId);
     if (!w.subject?.trim()) throw new Error(t('yeni konu için subject gerekli'));
+    const subject = w.subject.trim();
+    if (subject.length > 140) throw new Error(t('Konu başlığı çok uzun (en fazla 140 karakter).'));
     const now = Date.now();
     th = {
       id: randomUUID(),
       projectId,
       peerId: l.peerId,
-      subject: w.subject.trim().slice(0, 140),
+      subject,
       status: 'open',
       waitingOn: null,
       openedNode: me.id,
@@ -241,7 +246,7 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
       closedBy: null,
     };
   }
-  const item: Item = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: w.toRole, kind: w.kind, text: w.text.slice(0, 8000), ts: Date.now() };
+  const item: Item = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: w.toRole, kind: w.kind, text: w.text, ts: Date.now() };
   const peerNode = linkFor(projectId, th.peerId).peerId;
   // Writing into a closed thread (other than reopen/close) reopens it. This is a real item: both machines must see it.
   let reopen: Item | null = null;

@@ -170,3 +170,13 @@ test('a branch prune after merge stays in the closed branch thread', async () =>
   const items = thread(closed[0].id)?.items ?? [];
   assert.match(items.map((i) => i.text).join('\n'), /branch deleted/i, 'the closed thread must record the prune');
 });
+
+test('an overlong shared mail is refused instead of silently truncated', async () => {
+  await assert.rejects(
+    write(projectId, { from: 'manager', toRole: 'developer', kind: 'message', subject: 'long', text: 'x'.repeat(9000) }),
+    /8000|uzun/i,
+  );
+  const ok = await write(projectId, { from: 'manager', toRole: 'developer', kind: 'message', subject: 'short', text: 'y'.repeat(100) });
+  assert.equal(ok.item.text.length, 100, 'a normal mail keeps its full text');
+  assert.equal(thread(ok.thread.id)?.items.at(-1)?.text.length, 100, 'the stored item keeps its full text');
+});
