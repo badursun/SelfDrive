@@ -355,7 +355,9 @@ export class PtyAgent extends AgentRuntime {
         if (p?.session_id) this.host.saveSession(p.session_id, true);
         // Background subagents/tasks still running: Claude resumes on its own when they finish,
         // so the work is not over and nobody should be told it is.
-        const bg = Math.max(Array.isArray(p?.background_tasks) ? p.background_tasks.length : 0, this.host.runningSubagents());
+        // Newer CLIs report their own background list; it is authoritative for the turn. The DB rows are the
+        // fallback for older CLIs — and `max` would let a stale row (a missed SubagentStop) pin the turn forever.
+        const bg = Array.isArray(p?.background_tasks) ? p.background_tasks.length : this.host.runningSubagents();
         if (bg > 0) {
           this.setState('working', t('arka planda {n} iş sürüyor', { n: bg }));
           break;

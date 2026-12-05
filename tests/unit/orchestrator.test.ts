@@ -983,3 +983,56 @@ test('a task renamed and closed in one action records the new title', async () =
     await disposeRuntime(project.id);
   }
 });
+
+test('a stale subagent row does not override the CLI explicit empty background list', async () => {
+  const { PtyAgent } = await import('../../server/agents/pty.ts');
+  const row = (projectId: string, id: string) => ({
+    id,
+    projectId,
+    role: 'developer' as const,
+    agentType: 'Explore',
+    description: 'missed SubagentStop',
+    prompt: 'look around',
+    status: 'running' as const,
+    startedAt: Date.now(),
+    endedAt: null,
+    lastMessage: null,
+    toolCalls: 1,
+    lastTool: 'bash',
+    transcriptPath: null,
+    threadId: null,
+  });
+  const setup = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    const rt = runtime(p.id) as any;
+    const agent = new PtyAgent(
+      rt.host('developer'),
+      { adapter: 'claude', model: null, effort: null, permission: 'auto' },
+      { cmd: '/bin/true', args: [], completion: 'claude-hooks' },
+    );
+    rt.agents.developer = agent;
+    return { p, agent };
+  };
+  const ids: string[] = [];
+  try {
+    const stale = setup('stop-stale');
+    ids.push(stale.p.id);
+    db.subagents.upsert(row(stale.p.id, 'stale-sub'));
+    stale.agent.handleHook('Stop', { session_id: 's', background_tasks: [], last_assistant_message: 'done' });
+    assert.equal(stale.agent.state, 'idle', 'the CLI says no background tasks; a stale row must not pin the turn');
+
+    const real = setup('stop-real');
+    ids.push(real.p.id);
+    db.subagents.upsert(row(real.p.id, 'real-sub'));
+    real.agent.handleHook('Stop', { session_id: 's', background_tasks: [{ id: 't1' }], last_assistant_message: 'done' });
+    assert.equal(real.agent.state, 'working', 'a listed background task still holds the turn open');
+
+    const old = setup('stop-old');
+    ids.push(old.p.id);
+    db.subagents.upsert(row(old.p.id, 'old-sub'));
+    old.agent.handleHook('Stop', { session_id: 's', last_assistant_message: 'done' });
+    assert.equal(old.agent.state, 'working', 'without a payload list the subagent rows still hold the turn open');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
