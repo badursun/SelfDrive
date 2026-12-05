@@ -71,7 +71,7 @@ export abstract class AgentRuntime {
   tool: RunningTool | null = null;
   detail: string | null = null;
   context: ContextUsage | null = null;
-  approvals = new Map<string, Approval & { resolve: (optionId: string) => void }>();
+  approvals = new Map<string, Approval & { resolve: (optionId: string) => void; reject: (error: unknown) => void }>();
   /** True when send() may be called while the agent is working (it steers the running turn). */
   abstract readonly canSteer: boolean;
   abstract readonly transport: string;
@@ -124,40 +124,63 @@ export abstract class AgentRuntime {
     this.host.onStatus();
   }
 
+  /** Full-auto choice for one approval; a read-only role is never lifted, whenever the switch happened. */
+  private autoChoice(a: Approval): string {
+    // Full-auto answers for you, but a role you set to read-only stays read-only: what it asks beyond that
+    // (write, run outside its sandbox, more permissions) is refused, not granted. Its independence depends on it.
+    if (a.source === 'permission' && READ_ONLY.has(this.host.livePermission) && !a.readOnlySafe) {
+      const deny = a.options.find((o) => o.kind === 'deny');
+      if (deny) {
+        this.host.onEvent('approval', `${this.host.role}: refused "${a.title}" (read-only role, full-auto)`);
+        return deny.id;
+      }
+      // No deny option means the CLI left us no safe choice. Never fall through to auto-approve.
+      this.host.onEvent('approval', `${this.host.role}: refused "${a.title}" (read-only role, no deny option)`);
+      throw new Error(`${this.host.role}: read-only role cannot approve "${a.title}" without a deny option`);
+    }
+    this.host.onEvent('approval', `${this.host.role}: auto-approved "${a.title}" (full-auto)`);
+    return a.autoOption!;
+  }
+
   addApproval(a: Approval): Promise<string> {
     if (this.host.autoApprove && a.autoOption) {
-      // Full-auto answers for you, but a role you set to read-only stays read-only: what it asks beyond that
-      // (write, run outside its sandbox, more permissions) is refused, not granted. Its independence depends on it.
-      if (a.source === 'permission' && READ_ONLY.has(this.host.livePermission) && !a.readOnlySafe) {
-        const deny = a.options.find((o) => o.kind === 'deny');
-        if (deny) {
-          this.host.onEvent('approval', `${this.host.role}: refused "${a.title}" (read-only role, full-auto)`);
-          return Promise.resolve(deny.id);
-        }
-        // No deny option means the CLI left us no safe choice. Never fall through to auto-approve.
-        this.host.onEvent('approval', `${this.host.role}: refused "${a.title}" (read-only role, no deny option)`);
-        return Promise.reject(new Error(`${this.host.role}: read-only role cannot approve "${a.title}" without a deny option`));
+      try {
+        return Promise.resolve(this.autoChoice(a));
+      } catch (e) {
+        return Promise.reject(e);
       }
-      this.host.onEvent('approval', `${this.host.role}: auto-approved "${a.title}" (full-auto)`);
-      return Promise.resolve(a.autoOption);
     }
     this.host.onEvent('approval', `${this.host.role}: waiting for approval: ${a.title}`);
     const prev = this.state;
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      const settle = () => {
+        if (this.state === 'waiting' && this.approvals.size === 0) this.setState(prev === 'waiting' ? 'working' : prev, null);
+      };
       this.approvals.set(a.id, {
         ...a,
         resolve: (o) => {
-          if (this.state === 'waiting' && this.approvals.size === 0) this.setState(prev === 'waiting' ? 'working' : prev, null);
+          settle();
           resolve(o);
+        },
+        reject: (e) => {
+          settle();
+          reject(e);
         },
       });
       this.setState('waiting', a.title);
     });
   }
 
-  /** Approve everything still open (full-auto switched on while something was waiting). */
+  /** Approve or refuse everything still open (full-auto switched on while something was waiting). */
   autoResolveAll() {
-    for (const a of [...this.approvals.values()]) if (a.autoOption) this.resolveApproval(a.id, a.autoOption);
+    for (const a of [...this.approvals.values()]) {
+      if (!a.autoOption) continue;
+      try {
+        this.resolveApproval(a.id, this.autoChoice(a));
+      } catch (e) {
+        this.rejectApproval(a.id, e);
+      }
+    }
   }
 
   resolveApproval(id: string, optionId: string) {
@@ -165,6 +188,15 @@ export abstract class AgentRuntime {
     if (!a) return false;
     this.approvals.delete(id);
     a.resolve(optionId);
+    this.host.onStatus();
+    return true;
+  }
+
+  private rejectApproval(id: string, error: unknown) {
+    const a = this.approvals.get(id);
+    if (!a) return false;
+    this.approvals.delete(id);
+    a.reject(error);
     this.host.onStatus();
     return true;
   }

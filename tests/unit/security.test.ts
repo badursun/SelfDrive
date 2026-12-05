@@ -151,3 +151,56 @@ test('full-auto refuses read-only escalation even when only allow options are of
   assert.ok(refusedByError || choice !== 'allow', 'an allow-only option set must not grant a read-only role');
   assert.ok(events.some((e) => /refused/i.test(e)), 'the refusal must be visible in the event log');
 });
+
+test('delayed full-auto does not lift a pending read-only approval', async () => {
+  const { AgentRuntime } = await import('../../server/agents/base.ts');
+  class Probe extends (AgentRuntime as any) {
+    canSteer = false;
+    transport = 'test';
+  }
+  const pendingAgent = () => {
+    const events: string[] = [];
+    const host = {
+      role: 'auditor',
+      autoApprove: false,
+      livePermission: 'read-only',
+      onEvent: (_t: string, x: string) => events.push(x),
+      onStatus() {},
+    };
+    return { agent: new (Probe as any)(host, {}), host, events };
+  };
+  const ask = (overrides: Record<string, unknown> = {}) => ({
+    id: 'x',
+    role: 'auditor',
+    title: 'Write file',
+    detail: '',
+    source: 'permission',
+    autoOption: 'allow',
+    readOnlySafe: false,
+    options: [
+      { id: 'allow', label: 'Allow', kind: 'allow' },
+      { id: 'deny', label: 'Deny', kind: 'deny' },
+    ],
+    ...overrides,
+  });
+  const settle = async (overrides: Record<string, unknown> = {}) => {
+    const { agent, host, events } = pendingAgent();
+    let answer: string | undefined;
+    let error: unknown = null;
+    const done = agent.addApproval(ask(overrides)).then((v: string) => (answer = v), (e: unknown) => (error = e));
+    await Promise.resolve();
+    host.autoApprove = true;
+    agent.autoResolveAll();
+    await done;
+    return { answer, error, events };
+  };
+
+  const safe = await settle({ readOnlySafe: true });
+  assert.equal(safe.answer, 'allow', `control: safe read-only work: ${safe.answer}`);
+  const question = await settle({ source: 'question' });
+  assert.equal(question.answer, 'allow', `control: a question is not a permission: ${question.answer}`);
+
+  const target = await settle();
+  assert.ok(target.error || target.answer !== 'allow', `pending read-only escalation must not resolve to allow; got ${target.answer}`);
+  assert.ok(target.events.some((e) => /refused/i.test(e)), 'the refusal must be visible in the event log');
+});
