@@ -166,6 +166,7 @@ export const TOOLS: ToolDef[] = [
       const target = (to as Role | undefined) ?? other(c.role);
       if (target === c.role) throw new Error('you cannot message yourself');
       if (target === 'auditor' && !c.rt.settings.auditor) throw new Error('this project has no auditor');
+      if (task_id !== undefined && task_id !== null) ownTask(c, task_id);
       return c.rt.sendMessage(c.role, target, kind, text, task_id ?? null);
     },
   },
