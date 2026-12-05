@@ -112,11 +112,16 @@ function frontmatter(md: string): { name: string; description: string } {
   let description = body.match(/^description:\s*"?(.*?)"?\s*$/m)?.[1] ?? '';
   if (/^[>|]-?$/.test(description.trim())) {
     const block = body.split(/^description:.*$/m)[1] ?? '';
-    description = block
-      .split('\n')
-      .filter((l) => /^\s+\S/.test(l))
-      .map((l) => l.trim())
-      .join(' ');
+    const parts: string[] = [];
+    let started = false;
+    for (const line of block.split('\n')) {
+      if (/^\s+\S/.test(line)) {
+        parts.push(line.trim());
+        started = true;
+      } else if (!line.trim() && started) continue;
+      else if (started) break;
+    }
+    description = parts.join(' ');
   }
   return { name, description: description.trim() };
 }

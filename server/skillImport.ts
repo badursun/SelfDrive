@@ -37,12 +37,19 @@ function frontmatter(md: string) {
   const body = md.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
   const name = body.match(/^name:\s*"?([^"\n]+)"?/m)?.[1]?.trim() ?? '';
   let description = body.match(/^description:\s*"?(.*?)"?\s*$/m)?.[1] ?? '';
-  if (/^[>|]-?$/.test(description.trim()))
-    description = (body.split(/^description:.*$/m)[1] ?? '')
-      .split('\n')
-      .filter((l) => /^\s+\S/.test(l))
-      .map((l) => l.trim())
-      .join(' ');
+  if (/^[>|]-?$/.test(description.trim())) {
+    const block = (body.split(/^description:.*$/m)[1] ?? '').split('\n');
+    const parts: string[] = [];
+    let started = false;
+    for (const line of block) {
+      if (/^\s+\S/.test(line)) {
+        parts.push(line.trim());
+        started = true;
+      } else if (!line.trim() && started) continue;
+      else if (started) break;
+    }
+    description = parts.join(' ');
+  }
   return { name, description: description.trim() };
 }
 
