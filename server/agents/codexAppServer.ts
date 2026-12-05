@@ -144,22 +144,27 @@ export class CodexAppServerAgent extends AgentRuntime {
   async send(text: string) {
     if (!this.rpc || !this.threadId) throw new Error('agent not running');
     const input: any[] = [{ type: 'text', text, text_elements: [] }];
-    if (this.needsSkill) {
-      input.unshift({ type: 'skill', name: 'selfdrive', path: SKILL_PATH });
-      this.needsSkill = false;
-    }
+    // The SelfDrive skill belongs to the thread's first turn, so it is spent only once a turn really took it:
+    // a rejected turn/start must leave it pending for the retry (only thread/start ever re-arms it).
+    const withSkill = this.needsSkill;
+    if (withSkill) input.unshift({ type: 'skill', name: 'selfdrive', path: SKILL_PATH });
     if (this.turnId && this.state !== 'idle') {
       await this.rpc.request('turn/steer', { threadId: this.threadId, input, expectedTurnId: this.turnId });
+      if (withSkill) this.needsSkill = false;
       return;
     }
-    this.setState('working', null);
-    this.host.onTurnStart('selfdrive');
+    // Nothing about the turn is committed until turn/start resolves: if it rejects (usage limit, overload,
+    // unknown model) the agent must not be left 'working' with no turn running — isActive, busyRoles and the
+    // watchdog all read that state. 'turn/started' sets 'working' too, so nothing is lost either way.
     const res = await this.rpc.request('turn/start', {
       threadId: this.threadId,
       input,
       effort: this.config.effort || null,
     });
+    if (this.state !== 'working') this.setState('working', null);
+    this.host.onTurnStart('selfdrive');
     this.turnId = res?.turn?.id ?? this.turnId;
+    if (withSkill) this.needsSkill = false;
   }
 
   pid() {
@@ -215,7 +220,13 @@ export class CodexAppServerAgent extends AgentRuntime {
         const status = p.turn?.status;
         if (status === 'failed') {
           this.host.onChat(chatItem(this.host.role, 'error', p.turn?.error?.message ?? 'turn failed'));
-          this.failure = classifyCodex(p.turn?.error?.codexErrorInfo, p.turn?.error?.message ?? '');
+          // An earlier error notification may carry the real Codex code. A completion with generic text must not erase it.
+          const info = p.turn?.error?.codexErrorInfo;
+          if (info !== undefined || !this.failure || this.failure.kind === 'task')
+            this.failure = classifyCodex(info, p.turn?.error?.message ?? '');
+        } else {
+          // A nonfatal notification during a successful turn must not be reported as the turn's failure.
+          this.failure = null;
         }
         this.setState('idle', null);
         if (this.failure) {
@@ -251,8 +262,12 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'error':
         this.host.onChat(chatItem(this.host.role, 'error', p?.error?.message ?? JSON.stringify(p)));
-        // an error during the turn; the turn/completed that follows reports it (once)
-        if (p?.error) this.failure = classifyCodex(p.error.codexErrorInfo, p.error.message ?? '');
+        if (p?.error) {
+          const f = classifyCodex(p.error.codexErrorInfo, p.error.message ?? '');
+          // Only an error during a turn is held for its completion. An idle error has no turn to report it.
+          if (this.turnId) this.failure = f;
+          else this.host.onFailure(f);
+        }
         break;
     }
   }
@@ -289,7 +304,7 @@ export class CodexAppServerAgent extends AgentRuntime {
           chatItem(role, 'command', done ? (item.aggregatedOutput ?? '').slice(-4000) : '', {
             id: item.id,
             title: item.command,
-            status: done ? (item.exitCode === 0 ? 'ok' : `exit ${item.exitCode ?? '?'}`) : 'running',
+            status: done ? (item.status === 'completed' && item.exitCode == null ? 'ok' : item.exitCode === 0 ? 'ok' : item.exitCode != null ? `exit ${item.exitCode}` : item.status === 'failed' ? 'error' : 'ok') : 'running',
           }),
         );
         break;

@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+
+// This test owns its local API files and a fake peer endpoint, so it must import the production modules late.
+const home = mkdtempSync(join(tmpdir(), 'sd-mail-'));
+mkdirSync(home, { recursive: true });
+process.env.SELFDRIVE_HOME = home;
+process.env.SELFDRIVE_PORT = '4391';
+
+const projectId = 'proj';
+const peerId = 'peer';
+
+let mirror: { thread: any; items: any[] } | null = null;
+const server = createServer((req, res) => {
+  let body = '';
+  req.on('data', (d) => (body += d));
+  req.on('end', () => {
+    mirror = JSON.parse(body);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{}');
+  });
+});
+await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+const addr = server.address();
+assert.ok(addr && typeof addr !== 'string');
+const port = addr.port;
+
+writeFileSync(join(home, 'node.json'), JSON.stringify({ id: 'local', name: 'Local', enabled: false, publicUrl: null }));
+writeFileSync(
+  join(home, 'peers.json'),
+  JSON.stringify([
+    {
+      id: peerId,
+      name: 'Peer',
+      url: `http://127.0.0.1:${port}`,
+      via: 'local',
+      token: 'peer-token-1234567890',
+      grant: createHash('sha256').update('token').digest('hex'),
+      addedAt: 0,
+    },
+  ]),
+);
+
+const { write, receive, thread, threads, branchEvent, onDeliver, counts } = await import('../../server/mail.ts');
+const { saveLinks } = await import('../../server/shared.ts');
+saveLinks(projectId, [
+  {
+    id: 'link',
+    peerId,
+    peerName: 'Peer',
+    peerProjectId: projectId,
+    peerProjectName: 'Proj',
+    main: 'here',
+    remote: null,
+    createdAt: 0,
+  },
+]);
+
+const base = (id: string, status: 'open' | 'closed') => ({
+  id,
+  projectId,
+  peerId,
+  subject: 'Thread',
+  status,
+  waitingOn: null,
+  openedNode: peerId,
+  openedName: 'Peer',
+  openedRole: 'user',
+  branch: null,
+  createdAt: 100,
+  updatedAt: 100,
+  closedAt: status === 'closed' ? 150 : null,
+  closedBy: status === 'closed' ? 'Peer · user' : null,
+});
+const item = (id: string, threadId: string, kind: string, ts: number) => ({
+  id,
+  threadId,
+  fromNode: peerId,
+  fromName: 'Peer',
+  fromRole: 'user',
+  toRole: 'manager',
+  kind,
+  text: kind,
+  ts,
+});
+
+test('a write into a closed thread reopens it on both machines', async (t) => {
+  t.after(() => new Promise<void>((r) => server.close(() => r())));
+
+  // Control: an explicit reopen item already works through receive().
+  const controlId = 'control-thread';
+  receive(projectId, peerId, base(controlId, 'closed'), [item('c1', controlId, 'close', 150)]);
+  assert.equal(thread(controlId)?.status, 'closed');
+  receive(projectId, peerId, base(controlId, 'open'), [item('c2', controlId, 'reopen', 200)]);
+  assert.equal(thread(controlId)?.status, 'open');
+
+  const targetId = 'target-thread';
+  receive(projectId, peerId, base(targetId, 'closed'), [item('t1', targetId, 'close', 150)]);
+  assert.equal(thread(targetId)?.status, 'closed');
+
+  const written = await write(projectId, { from: 'user', toRole: 'manager', kind: 'message', text: 'hello', threadId: targetId });
+  assert.equal(written.thread.status, 'open');
+  assert.equal(thread(targetId)?.status, 'open');
+  assert.ok(mirror, 'peer should receive the mirror');
+  assert.ok(mirror.items.some((i) => i.kind === 'reopen'), 'the implicit reopen must be a mirrored item');
+
+  // The peer has its own database: remove only the items just written here so receive() does not treat them as duplicates.
+  const peerDb = new DatabaseSync(join(home, 'selfdrive.db'));
+  for (const it of mirror.items) peerDb.prepare('DELETE FROM mail_items WHERE id = ?').run(it.id);
+  peerDb.close();
+
+  // Re-create the peer's older closed state, then apply exactly the captured mirror.
+  receive(projectId, peerId, base(targetId, 'closed'), [item('t3', targetId, 'close', 300)]);
+  assert.equal(thread(targetId)?.status, 'closed');
+  receive(projectId, peerId, mirror.thread, mirror.items);
+  assert.equal(thread(targetId)?.status, 'open', 'the mirrored write must reopen the peer thread');
+});
+
+test('a duplicated item id in one mirror is delivered only once', () => {
+  const delivered: string[] = [];
+  onDeliver((_projectId, _thread, it) => delivered.push(it.id));
+  try {
+    const id = 'duplicate-thread';
+    receive(projectId, peerId, base(id, 'open'), [item('dup1', id, 401), item('dup1', id, 401)]);
+    assert.deepEqual(delivered, ['dup1'], 'a known id must be ignored within the same mirror batch');
+  } finally {
+    onDeliver(null);
+  }
+});
+
+test('an FYI note does not discharge an unanswered request', async () => {
+  // The peer asks this machine to do something: this machine owes the answer.
+  receive(projectId, peerId, base('fyi-thread', 'open'), [item('fyi-req', 'fyi-thread', 'request', 100)]);
+  assert.equal(thread('fyi-thread')?.waitingOn, 'local', 'the peer asked us: this machine owes the answer');
+  assert.equal(counts(projectId).waitingHere, 1, 'one request is waiting on this machine');
+
+  // An FYI note is not an answer: the request is still unanswered, so the debt must survive it.
+  await write(projectId, { from: 'user', toRole: 'manager', kind: 'message', text: 'ack, looking into it', threadId: 'fyi-thread' });
+  assert.equal(thread('fyi-thread')?.waitingOn, 'local', 'an FYI note must not discharge the request');
+  assert.equal(counts(projectId).waitingHere, 1, 'the outstanding request must still be counted');
+
+  // A real reply discharges it.
+  await write(projectId, { from: 'user', toRole: 'manager', kind: 'reply', text: 'done', threadId: 'fyi-thread' });
+  assert.equal(thread('fyi-thread')?.waitingOn, null, 'a reply discharges the request');
+  assert.equal(counts(projectId).waitingHere, 0, 'nothing is waiting on this machine any more');
+});
+
+test('a branch prune after merge stays in the closed branch thread', async () => {
+  const branch = 'sd/laptop/pruned';
+  const settle = async () => {
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
+  };
+
+  await branchEvent(projectId, branch, 'merged into main', true, null);
+  await settle();
+  await branchEvent(projectId, branch, 'branch deleted', false, null);
+  await settle();
+
+  const open = threads(projectId).filter((t) => t.branch === branch);
+  const closed = threads(projectId, { closed: true }).filter((t) => t.branch === branch);
+  assert.equal(open.length, 0, 'a merged then pruned branch must not open a second thread');
+  assert.equal(closed.length, 1, 'the original closed thread must remain');
+  const items = thread(closed[0].id)?.items ?? [];
+  assert.match(items.map((i) => i.text).join('\n'), /branch deleted/i, 'the closed thread must record the prune');
+});

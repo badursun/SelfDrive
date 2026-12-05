@@ -23,6 +23,7 @@ import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolE
 import {
   ROLE_VIEW,
   ROLES,
+  sdBranchLabel,
   type AgentLink,
   type AgentMessage,
   type Attention,
@@ -316,18 +317,27 @@ export class ProjectRuntime {
       this.scheduleDrive();
     }
     if (!prev.fullAuto && next.fullAuto) for (const r of ROLES) this.agents[r]?.autoResolveAll();
-    if (prev.auditor && !next.auditor) await this.stopAgent('auditor');
+    if (prev.auditor && !next.auditor) {
+      await this.stopAgent('auditor');
+      // An audit that can no longer finish has no owner: clear its badge instead of pinning the task in UI.
+      for (const taskId of [...this.auditing]) this.setVerifying(taskId, null);
+    }
     // Switching the auditor on starts it only alongside agents that are actually running;
     // otherwise it starts with the others on the next Start/Resume.
     if (!prev.auditor && next.auditor && (this.agents.manager || this.agents.developer))
       await this.startAgent('auditor').catch((e) => this.event('error', `auditor: ${e.message}`));
+    const linksOf = (s: ProjectSettings, role: Role) => {
+      const { fallbacks, ...primary } = s.agents[role];
+      return [primary, ...(fallbacks ?? [])].slice(0, MAX_LINKS);
+    };
     for (const role of ROLES) {
-      // editing only the backup list does not restart the agent that runs now
-      const { fallbacks: _pf, ...prevLink } = prev.agents[role];
-      const { fallbacks: _nf, ...nextLink } = next.agents[role];
-      if (JSON.stringify(_pf ?? []) !== JSON.stringify(_nf ?? []) && this.linkIdx[role] >= this.chain(role).length) this.linkIdx[role] = 0;
+      // Editing an unused backup does not restart the agent; editing the link that runs now does.
+      const before = linksOf(prev, role);
+      const after = linksOf(next, role);
+      const running = before[Math.min(this.linkIdx[role], before.length - 1)];
+      if (JSON.stringify(before.slice(1)) !== JSON.stringify(after.slice(1)) && this.linkIdx[role] >= after.length) this.linkIdx[role] = 0;
       const changed =
-        JSON.stringify(prevLink) !== JSON.stringify(nextLink) ||
+        JSON.stringify(running) !== JSON.stringify(after[Math.min(this.linkIdx[role], after.length - 1)]) ||
         prev.instructions[role] !== next.instructions[role] ||
         prev.fullAuto !== next.fullAuto ||
         JSON.stringify(prev.skills) !== JSON.stringify(next.skills) ||
@@ -349,6 +359,13 @@ export class ProjectRuntime {
   async dispose() {
     if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
     if (this.driveTimer) clearTimeout(this.driveTimer);
+    if (this.holdResumeTimer) clearTimeout(this.holdResumeTimer);
+    this.holdResumeTimer = null;
+    for (const role of ROLES) {
+      const retry = this.retryState[role];
+      if (retry) clearTimeout(retry.timer);
+      this.retryState[role] = null;
+    }
     for (const role of ROLES) {
       const a = this.agents[role];
       if (a) await a.stop();
@@ -461,7 +478,9 @@ export class ProjectRuntime {
   busyRoles(): Role[] {
     return ROLES.filter((r) => {
       const st = this.agents[r]?.state;
-      return st === 'working' || st === 'starting';
+      // 'waiting' is mid-turn: the agent holds a tool call that runs as soon as the approval is answered,
+      // so a pause must wait for it (and "Stop now" must cut it) like any other running turn.
+      return st === 'working' || st === 'starting' || st === 'waiting';
     });
   }
 
@@ -531,11 +550,12 @@ export class ProjectRuntime {
       : t('{name} kullanım limiti doldu ({role}); sıfırlanma saati bilinmiyor, {time}\'de kendiliğinden devam edecek', { name, role: roleLabel(role), time: when });
     this.event('limit', `${role}: ${clip(info.text, 200)} → resume at ${new Date(resumeAt).toISOString()}`);
     const h = this.project.hold;
-    if (h && h.reason !== 'limit') return; // the user's own pause wins; they resume by hand
+    if (h?.reason === 'user') return; // the user's own pause wins; they resume by hand
     if (h) {
-      // Already waiting on a limit: move the resume time if this one lifts later.
-      if ((h.resumeAt ?? 0) < resumeAt) {
-        this.setHold({ ...h, resumeAt, note, interrupted: [...new Set([...h.interrupted, role])] });
+      // A memory pause is automatic: a real usage limit must outlive it, or the calm watchdog would resume
+      // agents into an exhausted provider. An existing limit only moves when this reset is later.
+      if (h.reason === 'memory' || (h.resumeAt ?? 0) < resumeAt) {
+        this.setHold({ ...h, reason: 'limit', resumeAt: Math.max(h.resumeAt ?? 0, resumeAt), note, interrupted: [...new Set([...h.interrupted, role])] });
         this.scheduleHoldResume();
       }
       return;
@@ -664,7 +684,10 @@ export class ProjectRuntime {
     const delivered = db.messages.markDelivered(batch.map((m) => m.id));
     for (const m of delivered) bus.send({ type: 'message', projectId: this.project.id, message: m });
     if (role === 'manager') {
-      if (agent.state === 'idle') this.managerTurnByUser = delivered.some((m) => m.sender === 'user');
+      const userTurn = delivered.some((m) => m.sender === 'user');
+      // A user message steered into a running turn makes that turn user-driven too; only a fresh
+      // idle delivery without user words clears the marker.
+      if (userTurn || agent.state === 'idle') this.managerTurnByUser = userTurn;
       for (const m of delivered.filter((m) => m.sender === 'user' && m.kind === 'user'))
         this.recordChat(chatItem('manager', 'user', m.text, { id: `msg-${m.id}`, from: 'user', status: 'delivered', ts: m.createdAt }));
       const auto = delivered.filter((m) => !(m.sender === 'user' && m.kind === 'user'));
@@ -723,7 +746,24 @@ export class ProjectRuntime {
     }
     this.clearRetry(role);
     // A backup finished its turn/task: back to the primary (the developer only after its task is reported).
-    if (this.linkIdx[role] > 0 && (role !== 'developer' || this.returnAfterTurn[role])) setTimeout(() => this.tryReturn(role), 1500);
+    // A settings change made during that turn must share the same restart, not schedule a second one.
+    const returning = this.linkIdx[role] > 0 && (role !== 'developer' || this.returnAfterTurn[role]);
+    const restartPending = this.pendingRestart[role];
+    if (returning || restartPending) {
+      if (restartPending) this.event('agent', `${role}: turn ended, restarting with the new settings`);
+      setTimeout(async () => {
+        // tryReturn restarts the role itself when it can go back to the primary; only restart
+        // separately when no return happened or the primary was still blocked.
+        if (returning) await this.tryReturn(role);
+        if (this.pendingRestart[role]) await this.restartAgent(role).catch((e: any) => this.event('error', `${role}: ${e.message}`));
+        // A restart deferred this turn's normal delivery work; do it now that the agent is idle again.
+        if (restartPending) {
+          void this.pump(role);
+          this.scheduleDrive();
+          this.checkHold();
+        }
+      }, 1500);
+    }
     if (info.lastMessage?.trim()) this.lastWords[role] = info.lastMessage.trim().replace(/\s+/g, ' ');
     if (role === 'developer') {
       const t = this.devTurn;
@@ -748,12 +788,7 @@ export class ProjectRuntime {
       this.fire('manager_turn_end', info.lastMessage ?? '');
       this.checkManagerStall(info.lastMessage);
     }
-    if (this.pendingRestart[role]) {
-      // Apply settings that changed during the turn before anything else is delivered.
-      this.event('agent', `${role}: turn ended, restarting with the new settings`);
-      setTimeout(() => void this.restartAgent(role).catch((e) => this.event('error', `${role}: ${e.message}`)), 1500);
-      return;
-    }
+    if (restartPending) return;
     void this.pump(role);
     this.scheduleDrive();
     this.checkHold();
@@ -892,10 +927,10 @@ export class ProjectRuntime {
   // ======================= actions used by MCP tools and the UI =======================
 
   dispatch(instructions: string, taskId: number | null, by: Party) {
+    if (by === 'manager' && this.planningActive) throw new Error('Planning mode: the user has not accepted the plan yet. Do not dispatch; finish the plan and call plan_ready.');
     if (taskId != null) {
       const t = db.tasks.get(taskId);
       if (!t || t.projectId !== this.project.id) throw new Error(`task #${taskId} not found`);
-      if (by === 'manager' && this.planningActive) throw new Error('Planning mode: the user has not accepted the plan yet. Do not dispatch; finish the plan and call plan_ready.');
       // One thing at a time: a task left "in progress" while the developer moves on is how boards rot.
       const wip = this.settings.wipLimit;
       const others = db.tasks.list(this.project.id).filter((x) => x.status === 'in_progress' && x.id !== taskId);
@@ -923,9 +958,11 @@ export class ProjectRuntime {
     if (status !== 'partial') this.currentTask = null;
     if (status !== 'partial' && this.linkIdx.developer > 0) this.returnAfterTurn.developer = true;
     let label = '';
+    let ownTaskId: number | null = null;
     if (taskId != null) {
       const t = db.tasks.get(taskId);
       if (t && t.projectId === this.project.id) {
+        ownTaskId = taskId;
         label = ` for #${t.id} "${t.title}"`;
         const next: TaskStatus = status === 'done' ? 'review' : status === 'blocked' ? 'blocked' : 'in_progress';
         if (t.status !== next) this.setTaskStatus(t, next, 'developer');
@@ -937,8 +974,8 @@ export class ProjectRuntime {
     this.fire('developer_report', summary);
     // The developer's turn end wakes the manager, so it sees the final state; the report itself rides along.
     const devIdle = this.agents.developer?.state === 'idle';
-    this.post({ sender: 'developer', recipient: 'manager', kind: 'report', taskId, wake: devIdle, steer: true, text: `Report${label}: ${status.toUpperCase()}\n${summary}` });
-    if (taskId != null && status === 'done') void this.verifyPipeline(taskId, summary);
+    this.post({ sender: 'developer', recipient: 'manager', kind: 'report', taskId: ownTaskId, wake: devIdle, steer: true, text: `Report${label}: ${status.toUpperCase()}\n${summary}` });
+    if (ownTaskId != null && status === 'done') void this.verifyPipeline(ownTaskId, summary);
   }
 
   // ======================= verification =======================
@@ -1064,7 +1101,7 @@ export class ProjectRuntime {
     const blocker = verdict === 'pass' ? this.closeBlocker(taskId) : 'failed';
     if (verdict === 'pass' && !blocker) {
       if (t.status !== 'done') this.setTaskStatus(t, 'done', by);
-    } else if (t.status === 'review') this.setTaskStatus(t, 'in_progress', by);
+    } else if (t.status === 'review' || t.status === 'done') this.setTaskStatus(t, 'in_progress', by);
     this.broadcastTask(taskId);
     if (by === 'auditor')
       this.post({
@@ -1145,7 +1182,7 @@ export class ProjectRuntime {
   requestUser(role: Role, reason: string, need: string, options: string[], auto = false, action: AttentionAction | null = null) {
     // One open alert per agent at a time: a newer one replaces the older.
     // (approval requests with an action stay until the user decides)
-    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role && !a.action && !action)) {
+    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role && !a.action)) {
       const r = db.attention.resolve(old.id, 'dismissed', null);
       if (r) bus.send({ type: 'attention', projectId: this.project.id, attention: r });
     }
@@ -1518,7 +1555,7 @@ export class ProjectRuntime {
       it.kind === 'event'
         ? ''
         : `\n\n(Reply with shared_mail_send(thread_id="${t.id}", kind="reply", to_role="${it.fromRole === 'user' || it.fromRole === 'system' ? 'manager' : it.fromRole}"); close it with shared_mail_close when the subject is done.)`;
-    this.post({ sender: 'system', recipient: it.toRole, kind: it.kind === 'request' ? 'request' : 'note', text: `${head}\n${it.text}${tail}`, wake: it.kind !== 'event' || t.status === 'closed' });
+    this.post({ sender: 'system', recipient: it.toRole, kind: it.kind === 'request' ? 'request' : 'note', text: `${head}\n${it.text}${tail}`, wake: it.kind !== 'event' });
     this.event('mail', `${it.fromName}/${it.fromRole} → ${it.toRole}: ${clip(it.text, 140)}`);
   }
 
@@ -1529,14 +1566,15 @@ export class ProjectRuntime {
     let wake = false;
     for (const e of ev) {
       const who = e.branch.split('/')[1] ?? '?';
+      const label = sdBranchLabel(e.branch);
       const line =
         e.type === 'new'
-          ? `new branch sd/${e.branch} from ${who}: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+          ? `new branch ${label} from ${who}: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
           : e.type === 'commits'
-            ? `sd/${e.branch}: ${e.count} new commit(s), last "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+            ? `${label}: ${e.count} new commit(s), last "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
             : e.type === 'merged'
-              ? `sd/${e.branch} was merged into main (${e.s.sha.slice(0, 8)})`
-              : `sd/${e.branch} was deleted`;
+              ? `${label} was merged into main (${e.s.sha.slice(0, 8)})`
+              : `${label} was deleted`;
       this.event('shared', line);
       lines.push(`- ${line}`);
       if (main ? e.type === 'new' || e.type === 'commits' : e.type === 'merged') wake = true;
@@ -1780,6 +1818,8 @@ function recordModelLimit(l: AgentLink) {
 // ======================= transcripts =======================
 
 function findClaudeSubagentTranscript(agentId: string): string | null {
+  // A hook reports this id; never let it become a path segment (or climb out of the transcript folder).
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) return null;
   const base = join(homedir(), '.claude', 'projects');
   try {
     for (const proj of readdirSync(base)) {

@@ -6,7 +6,7 @@ import { catalog, readSkillFile, skillInfo } from './skills.ts';
 import * as db from './db.ts';
 import * as mail from './mail.ts';
 import { runtime, type ProjectRuntime } from './orchestrator.ts';
-import { TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
+import { sdBranchLabel, TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
 import { t } from './i18n.ts';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
@@ -29,6 +29,53 @@ interface ToolDef {
   description: string | ((role: Role) => string);
   input?: z.ZodRawShape;
   run: (args: any, ctx: Ctx) => Promise<string> | string;
+}
+
+const QUANTIFIER = /[?*+{]/;
+/**
+ * A quantifier applied to a group whose body already quantifies or alternates, at any depth: ((a+))+,
+ * ((a)+)+, ((\w+)\s?)+. The two rules below scan [^)]*, which cannot cross a ')', so the same hazard one
+ * group deeper slipped through and backtracked exactly as hard.
+ */
+function nestedRepetition(pattern: string): boolean {
+  const body: boolean[] = []; // per open group: does its body quantify or alternate?
+  let risky = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '\\') {
+      i++; // an escaped character is never syntax
+    } else if (c === '[') {
+      while (++i < pattern.length && pattern[i] !== ']') if (pattern[i] === '\\') i++;
+    } else if (c === '(') {
+      body.push(risky);
+      risky = false;
+      if (pattern[i + 1] === '?') i++; // (?: (?= (?! (?<name>: group syntax, not a quantifier
+    } else if (c === ')') {
+      const inner = risky;
+      risky = body.pop() ?? false;
+      if (inner && QUANTIFIER.test(pattern[i + 1] ?? '')) return true;
+      if (inner) risky = true; // the group repeats internally, so its parent does too
+    } else if (QUANTIFIER.test(c) || c === '|') {
+      risky = true;
+    }
+  }
+  return false;
+}
+
+/** Shared by the MCP tool and the UI route: these regexes are tested on the main thread for every event. */
+export function validateTriggerMatch(match: string | undefined | null) {
+  if (!match) return;
+  if (match.length > 200) throw new Error('match: at most 200 characters');
+  if (/\([^)]*[+*}?][^)]*\)\s*[+*{]/.test(match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
+  // Overlapping alternatives under a quantifier (e.g. (a|aa)+) backtrack just as badly.
+  if (/\([^)]*\|[^)]*\)[)]*\s*[+*{]/.test(match)) throw new Error('match: alternation under repetition such as (a|aa)+ is not allowed');
+  // The two rules above stop at the first ')'; this one sees the nesting they miss.
+  if (nestedRepetition(match)) throw new Error('match: repetition inside a repeated group such as ((a+))+ is not allowed');
+  try {
+    new RegExp(match, 'i');
+  } catch (e: any) {
+    throw new Error(`match: ${e.message}`);
+  }
 }
 
 function ownTask(ctx: Ctx, id: number): Task {
@@ -123,7 +170,6 @@ export const TOOLS: ToolDef[] = [
       // the task text is what the work is verified against: only the manager (or the user) rewrites it
       if (c.role === 'developer' && (rest.title !== undefined || rest.description !== undefined))
         throw new Error('The developer cannot change a task\'s title or description; add a comment (kanban_comment) instead.');
-      if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest, c.role);
       let next = status as TaskStatus | undefined;
       if (c.role === 'developer' && next === 'done') next = 'review';
       if (next === 'done' && t.status !== 'done') {
@@ -133,6 +179,7 @@ export const TOOLS: ToolDef[] = [
             `#${task_id} cannot be marked done: ${blocker}. ${c.rt.settings.auditor ? 'The auditor verifies done reports; wait for its verdict.' : 'Verify it yourself and call verify_task.'}`,
           );
       }
+      if (Object.values(rest).some((v) => v !== undefined)) db.tasks.update(task_id, rest, c.role);
       if (next && next !== t.status) c.rt.setTaskStatus(db.tasks.get(task_id)!, next, c.role);
       else c.rt.broadcastTask(task_id);
       return `Updated ${taskLine(db.tasks.get(task_id)!)}`;
@@ -166,6 +213,7 @@ export const TOOLS: ToolDef[] = [
       const target = (to as Role | undefined) ?? other(c.role);
       if (target === c.role) throw new Error('you cannot message yourself');
       if (target === 'auditor' && !c.rt.settings.auditor) throw new Error('this project has no auditor');
+      if (task_id !== undefined && task_id !== null) ownTask(c, task_id);
       return c.rt.sendMessage(c.role, target, kind, text, task_id ?? null);
     },
   },
@@ -230,7 +278,7 @@ export const TOOLS: ToolDef[] = [
       }
       const list = mail.threads(c.projectId, { closed: !!closed });
       if (!list.length) return closed ? 'No closed threads.' : 'No open threads.';
-      return list.map((t) => `${t.id} "${t.subject}"${t.branch ? ` [sd/${t.branch}]` : ''} · ${t.count} items · last: ${t.last ? `${t.last.fromName}/${t.last.fromRole}: ${t.last.text.slice(0, 120)}` : '-'}`).join('\n');
+      return list.map((t) => `${t.id} "${t.subject}"${t.branch ? ` [${sdBranchLabel(t.branch)}]` : ''} · ${t.count} items · last: ${t.last ? `${t.last.fromName}/${t.last.fromRole}: ${t.last.text.slice(0, 120)}` : '-'}`).join('\n');
     },
   },
   {
@@ -350,7 +398,8 @@ export const TOOLS: ToolDef[] = [
       // The planning procedure is readable while planning even if the project has not switched it on.
       if (!c.rt.settings.skills.includes(id) && !(id === 'project-planning' && c.rt.planningActive))
         throw new Error(`skill "${id}" is not enabled for this project`);
-      const entry = catalog().find((s) => s.id === id)!;
+      const entry = catalog().find((s) => s.id === id);
+      if (!entry) throw new Error(`skill "${id}" is no longer available; remove it from the project's skills`);
       const rel = path ?? `${entry.dirs[0]}/SKILL.md`;
       return readSkillFile(id, rel);
     },
@@ -496,16 +545,7 @@ export const TOOLS: ToolDef[] = [
       match: z.string().optional().describe('case-insensitive regex tested against the event text'),
     },
     run: (a, c) => {
-      if (a.match) {
-        // tested on the main thread against every event: short, and no nested repetition like (a+)+ that can hang it
-        if (a.match.length > 200) throw new Error('match: at most 200 characters');
-        if (/\([^)]*[+*}][^)]*\)\s*[+*{]/.test(a.match)) throw new Error('match: nested repetition such as (a+)+ is not allowed');
-        try {
-          new RegExp(a.match, 'i');
-        } catch (e: any) {
-          throw new Error(`match: ${e.message}`);
-        }
-      }
+      validateTriggerMatch(a.match);
       const t = db.triggers.create(c.projectId, { ...a, event: a.event, target: a.target }, 'manager');
       c.rt.event('trigger', `manager added trigger #${t.id} on ${t.event}`);
       c.rt.broadcastTriggers();

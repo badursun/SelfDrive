@@ -1,0 +1,603 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mock, test } from 'node:test';
+
+const home = mkdtempSync(join(tmpdir(), 'sd-orchestrator-'));
+process.env.SELFDRIVE_HOME = join(home, 'data');
+process.env.SELFDRIVE_PORT = '4391';
+
+const db = await import('../../server/db.ts');
+const { runtime, disposeRuntime } = await import('../../server/orchestrator.ts');
+
+const settings = () => ({
+  heartbeatMin: 0,
+  autopilot: false,
+  fullAuto: false,
+  maxAutoWakes: 0,
+  agents: {
+    manager: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+    developer: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+    auditor: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+  },
+  instructions: { manager: '', developer: '', auditor: '' },
+  auditor: false,
+  doneChecks: [],
+  skills: [],
+  wipLimit: 1,
+  phaseAdvance: 'ask' as const,
+});
+
+test('deleting a held project cancels its auto-resume timer', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const target = db.projects.create('target', '/tmp/target', settings());
+    const control = db.projects.create('control', '/tmp/control', settings());
+
+    await runtime(target.id).hold(false, { reason: 'limit', resumeAt: Date.now() + 1000, alsoResume: ['manager'] });
+    await runtime(control.id).hold(false, { reason: 'limit', resumeAt: Date.now() + 1000, alsoResume: ['manager'] });
+    const targetBefore = db.events.list(target.id).length;
+    const controlBefore = db.events.list(control.id).length;
+
+    await disposeRuntime(target.id);
+    db.projects.remove(target.id);
+    assert.equal(db.projects.get(target.id), null, 'setup: target project must be deleted');
+
+    mock.timers.tick(1100);
+    await Promise.resolve();
+
+    assert.equal(db.events.list(target.id).length, 0, 'deleted project must have no events after cascade');
+    assert.equal(db.projects.get(control.id)?.hold, null, 'control: live project should auto-resume');
+    assert.ok(db.events.list(control.id).length > controlBefore, 'control: live project should write resume events');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a user message steered into a working manager suppresses the stall alert', async () => {
+  const ids: string[] = [];
+  const fakeAgent = (state: string) => ({ state, canSteer: true, send: async () => {}, stop: async () => {} });
+  const make = async (name: string, state: string) => {
+    const p = db.projects.create(name, join(home, name), { ...settings(), autopilot: true });
+    ids.push(p.id);
+    db.tasks.create(p.id, { title: 'P01 — open work', status: 'todo' }, 'user');
+    const rt = runtime(p.id) as any;
+    rt.agents.manager = fakeAgent(state);
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.scheduleDrive = () => {};
+    return rt;
+  };
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  try {
+    const control = await make('steer-idle-control', 'idle');
+    await control.userMessage('manager', 'please continue');
+    await settle();
+    assert.equal(db.messages.pending(control.project.id, 'manager').length, 0, 'control: user message delivered');
+    await control.onTurnEnd('manager', { lastMessage: 'ok', reason: 'test' });
+    assert.equal(db.attention.open(control.project.id).length, 0, 'control: idle user turn must not raise a stall alert');
+
+    const target = await make('steer-working-target', 'working');
+    await target.userMessage('manager', 'please continue while working');
+    await settle();
+    assert.equal(db.messages.pending(target.project.id, 'manager').length, 0, 'target: steered message delivered');
+    await target.onTurnEnd('manager', { lastMessage: 'ok', reason: 'test' });
+    assert.equal(db.attention.open(target.project.id).length, 0, 'a user-steered turn must not raise a stall alert');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('a usage limit during a memory pause takes over the hold until its reset', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  try {
+    const make = (name: string) => {
+      const p = db.projects.create(name, join(home, name), settings());
+      ids.push(p.id);
+      return runtime(p.id);
+    };
+    const limit = { provider: 'claude' as const, text: 'usage limit hit', resetsAt: Date.now() + 60_000 };
+    const expectedResume = limit.resetsAt + 90_000;
+
+    const control = make('limit-control');
+    control.onLimit('manager', limit);
+    assert.equal(control.project.hold?.reason, 'limit', 'control: first limit pause is recorded');
+    assert.equal(control.project.hold?.resumeAt, expectedResume, 'control: reset time includes grace');
+
+    const user = make('user-pause-control');
+    await user.hold(false, { reason: 'user' });
+    user.onLimit('manager', limit);
+    assert.equal(user.project.hold?.reason, 'user', 'control: a user pause still wins');
+
+    const target = make('memory-pause-target');
+    await target.hold(false, { reason: 'memory' });
+    target.onLimit('manager', limit);
+    assert.equal(target.project.hold?.reason, 'limit', 'a usage limit must replace an automatic memory pause');
+    assert.ok(target.project.hold?.resumeAt && target.project.hold.resumeAt >= expectedResume, 'usage-limit resume time must be kept');
+  } finally {
+    mock.timers.reset();
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('a backup return with pending settings restarts the role exactly once', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  try {
+    const link = settings().agents.manager;
+    const withFallback = () => ({
+      ...settings(),
+      agents: { ...settings().agents, manager: { ...link, fallbacks: [{ ...link, permission: 'read-only' }] } },
+    });
+    const cases = [
+      { name: 'return only', opts: withFallback(), linkIdx: 1, pending: false },
+      { name: 'restart only', opts: settings(), linkIdx: 0, pending: true },
+      { name: 'both', opts: withFallback(), linkIdx: 1, pending: true },
+    ];
+    const calls: string[][] = [];
+    for (const c of cases) {
+      const path = join(home, c.name.replace(/\s+/g, '-'));
+      mkdirSync(path, { recursive: true });
+      const p = db.projects.create(c.name, path, c.opts);
+      ids.push(p.id);
+      const rt = runtime(p.id) as any;
+      const seen: string[] = [];
+      rt.restartAgent = async (role: string) => {
+        seen.push(role);
+        rt.pendingRestart[role] = false;
+      };
+      rt.pump = async () => {};
+      rt.scheduleDrive = () => {};
+      rt.checkHold = () => {};
+      rt.linkIdx.manager = c.linkIdx;
+      rt.pendingRestart.manager = c.pending;
+      calls.push(seen);
+      await rt.onTurnEnd('manager', { lastMessage: null, reason: 'test' });
+    }
+
+    mock.timers.tick(1600);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+
+    assert.deepEqual(calls[0], ['manager'], 'control: backup return restarts once');
+    assert.deepEqual(calls[1], ['manager'], 'control: pending settings restart once');
+    assert.deepEqual(calls[2], ['manager'], `combined case restarted ${calls[2].length} times`);
+  } finally {
+    mock.timers.reset();
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('a new action alert replaces a plain alert, but an older action alert stays', async () => {
+  const ids: string[] = [];
+  const action = { type: 'fuse' as const, wakes: 3, max: 3 };
+  const make = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    ids.push(p.id);
+    return runtime(p.id);
+  };
+  try {
+    const control = make('alert-control');
+    control.requestUser('manager', 'plain first', 'need', []);
+    control.requestUser('manager', 'plain second', 'need', []);
+    let open = db.attention.open(control.project.id);
+    assert.equal(open.length, 1, 'control: a newer plain alert replaces the older plain alert');
+    assert.equal(open[0].reason, 'plain second', 'control: the newest plain alert is kept');
+
+    control.requestUser('manager', 'older action alert', 'need', [], false, action);
+    control.requestUser('manager', 'newer plain alert', 'need', []);
+    open = db.attention.open(control.project.id);
+    assert.equal(open.length, 2, 'control: an older action alert stays until the user decides');
+    assert.ok(open.some((a) => a.reason === 'older action alert'), 'control: the old action alert is still open');
+
+    const target = make('alert-target');
+    target.requestUser('manager', 'stale plain alert', 'need', []);
+    target.requestUser('manager', 'new action alert', 'need', [], false, action);
+    open = db.attention.open(target.project.id);
+    assert.equal(open.length, 1, `a new action alert must leave one open alert, got ${open.length}`);
+    assert.equal(open[0].reason, 'new action alert', 'the new action alert must replace the stale plain alert');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('a foreign task id in a report cannot enter this project verification', async () => {
+  const ids: string[] = [];
+  const make = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    ids.push(p.id);
+    return p;
+  };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (fn: () => boolean) => {
+    for (let i = 0; i < 25; i++) {
+      if (fn()) return true;
+      await wait(20);
+    }
+    return false;
+  };
+  try {
+    const own = make('report-foreign-own');
+    const other = make('report-foreign-other');
+    const ownTask = db.tasks.create(own.id, { title: 'P01 — own work', status: 'review' }, 'user');
+    const foreignTask = db.tasks.create(other.id, { title: 'P01 — other work', status: 'review' }, 'user');
+    const rt = runtime(own.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+
+    rt.report(ownTask.id, 'done', 'own report');
+    assert.equal(await waitFor(() => db.evidence.forTask(own.id, ownTask.id).length > 0), true, 'control: own report still verifies');
+    assert.ok(db.messages.list(own.id, 100).some((m) => m.taskId === ownTask.id), 'control: own task id still reaches the manager');
+
+    rt.report(foreignTask.id, 'done', 'foreign report');
+    await waitFor(() => db.evidence.forTask(own.id, foreignTask.id).length > 0);
+    assert.deepEqual(db.evidence.forTask(own.id, foreignTask.id), [], 'a foreign task must not create verification evidence here');
+    assert.equal(
+      db.messages.list(own.id, 100).some((m) => m.taskId === foreignTask.id),
+      false,
+      'a foreign task id must not be delivered to this project manager',
+    );
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('a subagent id cannot escape the Claude transcript directory', async () => {
+  const claudeHome = mkdtempSync(join(tmpdir(), 'sd-transcript-home-'));
+  const realHome = process.env.HOME;
+  process.env.HOME = claudeHome;
+  const ids: string[] = [];
+  try {
+    const sessionDir = join(claudeHome, '.claude', 'projects', 'proj', 'sess', 'subagents');
+    mkdirSync(sessionDir, { recursive: true });
+    const line = (text: string) => JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: text } }) + '\n';
+    writeFileSync(join(sessionDir, 'agent-safe.jsonl'), line('SAFE LOCAL TRANSCRIPT'));
+    writeFileSync(join(claudeHome, 'outside.jsonl'), line('OUTSIDE SECRET'));
+
+    const p = db.projects.create('transcript traversal', join(home, 'transcript-traversal'), settings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.onSubagent('developer', { kind: 'start', agentId: 'safe', agentType: 'test', prompt: 'control' });
+    const safe = await rt.subagentTranscript('developer-safe');
+    assert.ok(safe.some((i) => i.text === 'SAFE LOCAL TRANSCRIPT'), 'control: a normal id reads its own transcript');
+
+    const escapeId = 'x/../../../../../../outside';
+    rt.onSubagent('developer', { kind: 'start', agentId: escapeId, agentType: 'test', prompt: 'target' });
+    const target = await rt.subagentTranscript(`developer-${escapeId}`);
+    assert.equal(target.some((i) => i.text === 'OUTSIDE SECRET'), false, 'a subagent id must not read a JSONL file outside Claude projects');
+  } finally {
+    if (realHome === undefined) delete process.env.HOME;
+    else process.env.HOME = realHome;
+    for (const id of ids) await disposeRuntime(id);
+    rmSync(claudeHome, { recursive: true, force: true });
+  }
+});
+
+test('planning mode refuses a dispatch without a task id', async () => {
+  const ids: string[] = [];
+  const make = (name: string, planning: boolean) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    if (planning)
+      db.projects.setPlanning(p.id, {
+        stage: 'planning',
+        brief: { goal: 'demo', users: '', features: '', constraints: '', existingCode: false },
+        stackOptions: [],
+        stack: null,
+        round: 1,
+        plan: null,
+        feedback: [],
+        startedAt: Date.now(),
+      } as any);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    ids.push(p.id);
+    return { p, rt };
+  };
+  try {
+    const control = make('dispatch-control', false);
+    String(control.rt.dispatch('normal work', null, 'manager'));
+    assert.ok(db.messages.list(control.p.id, 50).some((m) => m.text.includes('normal work')), 'control: dispatch works outside planning');
+
+    const target = make('dispatch-planning', true);
+    assert.throws(
+      () => target.rt.dispatch('work dispatched during planning', null, 'manager'),
+      /Planning mode|plan_ready/i,
+      'planning mode must refuse a task-less dispatch',
+    );
+    assert.equal(
+      db.messages.list(target.p.id, 50).some((m) => m.text.includes('work dispatched during planning')),
+      false,
+      'planning dispatch must not reach the developer',
+    );
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('settings changes restart the running fallback but not unused backups', async () => {
+  const ids: string[] = [];
+  const clone = (x: any) => JSON.parse(JSON.stringify(x));
+  const withFallback = () => {
+    const s: any = settings();
+    s.agents.manager.fallbacks = [{ adapter: 'codex', model: 'backup-1', effort: null, permission: 'auto' }];
+    return s;
+  };
+  try {
+    const p = db.projects.create('fallback restart', join(home, 'fallback-restart'), withFallback());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    const restarts: string[] = [];
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    rt.agents.manager = { state: 'idle', stop: async () => {} };
+    rt.restartAgent = async (role: string) => { restarts.push(role); };
+
+    const unusedBackup = clone(rt.settings);
+    unusedBackup.agents.manager.fallbacks[0].model = 'backup-2';
+    await rt.updateSettings(unusedBackup);
+    assert.deepEqual(restarts, [], 'control: editing an unused backup must not restart the agent');
+
+    restarts.length = 0;
+    const primary = clone(rt.settings);
+    primary.agents.manager.model = 'primary-2';
+    await rt.updateSettings(primary);
+    assert.deepEqual(restarts, ['manager'], 'control: changing the running primary restarts the agent');
+
+    restarts.length = 0;
+    rt.linkIdx.manager = 1;
+    const activeBackup = clone(rt.settings);
+    activeBackup.agents.manager.fallbacks[0].model = 'backup-3';
+    await rt.updateSettings(activeBackup);
+    assert.deepEqual(restarts, ['manager'], 'changing the running fallback must restart the agent');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('shared branch notifications show the sd/ prefix once', async () => {
+  const p = db.projects.create('branch label', join(home, 'branch-label'), settings());
+  try {
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    const event = (branch: string, subject: string) => [
+      { type: 'commits' as const, branch, s: { sha: 'aaaaaaaabbbbcccc', at: Date.now(), subject, merged: false }, count: 1 },
+    ];
+
+    rt.onBranchEvents(event('laptop/control', 'control subject'));
+    const control = db.messages.list(p.id, 100).find((m) => m.text.includes('control subject'));
+    assert.ok(control, 'control: branch notification must exist');
+    assert.match(control.text, /sd\/laptop\/control/, 'a bare branch gets the sd/ prefix');
+    assert.ok(!control.text.includes('sd/sd/'), 'control: no doubled prefix');
+
+    rt.onBranchEvents(event('sd/laptop/topic', 'target subject'));
+    const target = db.messages.list(p.id, 100).find((m) => m.text.includes('target subject'));
+    assert.ok(target, 'target: branch notification must exist');
+    assert.match(target.text, /sd\/laptop\/topic: 1 new commit/, 'scanned branch is still shown with sd/');
+    assert.ok(!target.text.includes('sd/sd/'), 'a scanned sd/ branch must not be prefixed twice');
+  } finally {
+    await disposeRuntime(p.id);
+  }
+});
+
+test('a restart-pending turn still delivers queued wake-ups after restarting', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
+  };
+  const scenario = async (pendingRestart: boolean) => {
+    const p = db.projects.create(pendingRestart ? 'restart target' : 'restart control', join(home, pendingRestart ? 'restart-target' : 'restart-control'), { ...settings(), autopilot: true, maxAutoWakes: 0 });
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    const delivered: string[] = [];
+    const restarts: string[] = [];
+    rt.agents.manager = {
+      state: 'working',
+      canSteer: false,
+      approvals: new Map(),
+      send: async (text: string) => delivered.push(text),
+      stop: async () => {},
+    };
+    rt.restartAgent = async (role: string) => {
+      restarts.push(role);
+      rt.pendingRestart[role] = false;
+      rt.agents.manager.state = 'idle';
+    };
+    rt.post({ sender: 'system', recipient: 'manager', kind: 'system', text: 'queued wake-up', wake: true, steer: false });
+    await settle();
+    assert.equal(delivered.length, 0, 'setup: message stays queued while the manager works');
+    assert.equal(db.messages.pending(p.id, 'manager').length, 1, 'setup: one message is pending');
+    rt.agents.manager.state = 'idle';
+    rt.pendingRestart.manager = pendingRestart;
+    rt.onTurnEnd('manager', { lastMessage: 'done', reason: 'test' });
+    await settle();
+    if (pendingRestart) {
+      assert.deepEqual(restarts, [], 'setup: restart is deferred');
+      mock.timers.tick(1600);
+      await settle();
+      assert.deepEqual(restarts, ['manager'], 'setup: deferred restart ran');
+    }
+    return { delivered, pending: db.messages.pending(p.id, 'manager') };
+  };
+
+  try {
+    const control = await scenario(false);
+    assert.equal(control.delivered.length, 1, 'control: a normal turn end delivers the queued wake-up');
+    assert.equal(control.pending.length, 0, 'control: no message remains pending');
+
+    const target = await scenario(true);
+    assert.equal(target.delivered.length, 1, 'a restart-pending turn must deliver the queued wake-up after restarting');
+    assert.equal(target.pending.length, 0, 'no message may remain pending after the restart');
+  } finally {
+    mock.timers.reset();
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('closed-thread branch events do not wake the manager', async () => {
+  const mail = await import('../../server/mail.ts');
+  const p = db.projects.create('mail-wake-rule', join(home, 'mail-wake-rule'), settings());
+  const rt = runtime(p.id) as any;
+  rt.broadcastStatus = () => {};
+  rt.broadcastRuntime = () => {};
+  rt.pump = async () => {};
+  mail.onDeliver((projectId, t, it) => runtime(projectId).deliverMail(t, it));
+
+  const thread = (id: string, status: 'open' | 'closed') => ({
+    id,
+    projectId: p.id,
+    peerId: 'peer',
+    subject: 'Branch',
+    status,
+    waitingOn: null,
+    openedNode: 'peer',
+    openedName: 'Peer',
+    openedRole: 'user' as const,
+    branch: `sd/laptop/${id}`,
+    createdAt: 100,
+    updatedAt: 100,
+    closedAt: status === 'closed' ? 150 : null,
+    closedBy: status === 'closed' ? 'Peer · user' : null,
+  });
+  const item = (id: string, threadId: string, kind: string, ts: number, toRole: 'manager' | null = 'manager') => ({
+    id,
+    threadId,
+    fromNode: 'peer',
+    fromName: 'Peer',
+    fromRole: 'system' as const,
+    toRole,
+    kind,
+    text: `${kind}-text`,
+    ts,
+  });
+  const wakeFor = (id: string) =>
+    db.messages.pending(p.id, 'manager').filter((m) => m.text.includes(`thread ${id.slice(0, 8)}`)).map((m) => m.wake);
+
+  try {
+    mail.receive(p.id, 'peer', thread('open-thread', 'open'), [item('open-event', 'open-thread', 'event', 200)]);
+    assert.deepEqual(wakeFor('open-thread'), [false], 'control: an event in an open thread must not wake');
+
+    mail.receive(p.id, 'peer', thread('closed-message', 'closed'), [
+      item('closed-message-reopen', 'closed-message', 'reopen', 249, null),
+      item('closed-message-item', 'closed-message', 'message', 250),
+    ]);
+    assert.deepEqual(wakeFor('closed-message'), [true], 'control: a real message in a closed thread still reopens and wakes');
+
+    mail.receive(p.id, 'peer', thread('closed-thread', 'closed'), [item('closed-event', 'closed-thread', 'event', 300)]);
+    assert.deepEqual(wakeFor('closed-thread'), [false], 'a closed-thread branch event must stay in the archive without waking');
+  } finally {
+    mail.onDeliver(null);
+    await disposeRuntime(p.id);
+  }
+});
+
+test('disabling the auditor clears an in-flight audit', async () => {
+  const scenario = async (name: string, nextAuditor: boolean) => {
+    const p = db.projects.create(name, join(home, name), { ...settings(), auditor: true });
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    const task = db.tasks.create(p.id, { title: 'P01 — audit in flight', status: 'review' }, 'user');
+    try {
+      rt.setVerifying(task.id, 'denetçi inceliyor', true);
+      await rt.updateSettings({ ...settings(), auditor: nextAuditor });
+      return rt.verifyingList();
+    } finally {
+      await disposeRuntime(p.id);
+    }
+  };
+
+  const control = await scenario('auditor-unchanged', true);
+  assert.equal(control.length, 1, 'control: an unchanged auditor keeps the in-flight audit state');
+
+  const target = await scenario('auditor-disabled', false);
+  assert.equal(target.length, 0, 'disabling the auditor must clear the in-flight audit state');
+});
+
+test('failed checks reopen a task that was overridden to done', () => {
+  const scenario = async (name: string, ok: boolean) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    const task = db.tasks.create(p.id, { title: 'P01 — override', status: 'review' }, 'user');
+    try {
+      rt.userOverrideDone(task.id);
+      rt.setTaskStatus(db.tasks.get(task.id), 'done', 'user');
+      db.evidence.add(p.id, { taskId: task.id, kind: 'observation', by: 'system', data: { files: [], flags: [] } });
+      db.evidence.add(p.id, { taskId: task.id, kind: 'checks', by: 'system', data: [{ cmd: 'test', ok }] });
+      rt.verifyTask('manager', task.id, 'pass', 'report', []);
+      return db.tasks.get(task.id)?.status;
+    } finally {
+      await disposeRuntime(p.id);
+    }
+  };
+
+  return (async () => {
+    const control = await scenario('override-passing-checks', true);
+    assert.equal(control, 'done', 'control: passing checks leave an overridden task done');
+    const target = await scenario('override-failing-checks', false);
+    assert.equal(target, 'in_progress', 'failed checks must reopen an overridden task even after a passing verdict');
+  })();
+});
+
+test('a pause treats an agent waiting for an approval as mid-turn', async () => {
+  const rt = runtime(db.projects.create('pause-waiting', '/tmp/pause-waiting', settings()).id);
+  rt.broadcastStatus = () => {};
+  rt.broadcastRuntime = () => {};
+  rt.agents.developer = {
+    state: 'waiting',
+    canSteer: false,
+    approvals: new Map(),
+    send: async () => {},
+    stop: async () => {},
+    interrupt: async () => {},
+  } as any;
+
+  await rt.hold(false);
+  assert.equal(rt.project.hold?.state, 'pausing', 'an agent waiting for an approval is mid-turn, not at a safe point');
+
+  // Control: with no agent mid-turn the pause takes effect at once.
+  const idle = runtime(db.projects.create('pause-idle', '/tmp/pause-idle', settings()).id);
+  idle.broadcastStatus = () => {};
+  idle.broadcastRuntime = () => {};
+  await idle.hold(false);
+  assert.equal(idle.project.hold?.state, 'paused', 'control: a project with no running agent pauses at once');
+});
+
+test('a forced pause cuts the turn of an agent waiting for an approval', async () => {
+  const rt = runtime(db.projects.create('stop-waiting', '/tmp/stop-waiting', settings()).id);
+  rt.broadcastStatus = () => {};
+  rt.broadcastRuntime = () => {};
+  let cut = 0;
+  rt.agents.developer = {
+    state: 'waiting',
+    canSteer: false,
+    approvals: new Map(),
+    send: async () => {},
+    stop: async () => {},
+    interrupt: async () => void cut++,
+  } as any;
+
+  await rt.hold(true);
+  assert.equal(cut, 1, '"Stop now" must cut a turn blocked on an approval');
+});

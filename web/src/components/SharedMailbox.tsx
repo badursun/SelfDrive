@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Archive, CheckCircle2, CircleHelp, CornerDownRight, GitBranch, Inbox, Mail, Monitor, Plus, RotateCcw, Search, Send } from 'lucide-react';
-import type { Project, Role } from '../../../server/types.ts';
+import { sdBranchLabel, type Project, type Role } from '../../../server/types.ts';
 import { api, onMessage } from '../api.ts';
 import { fmtDate, fmtDateTime, t } from '../i18n.tsx';
 
@@ -172,7 +172,7 @@ function ThreadView({ project, t: th, me, peerName }: { project: Project; t: Thr
             {th.branch && (
               <>
                 {' · '}
-                <code>sd/{th.branch}</code>
+                <code>{sdBranchLabel(th.branch)}</code>
               </>
             )}
           </div>

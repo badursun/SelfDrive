@@ -66,6 +66,7 @@ function writeIn(root: string, rel: string, data: string | Buffer) {
   }
 }
 const present = (f: string) => !!lstatSync(f, { throwIfNoEntry: false });
+const hidden = (rel: string) => rel.split('/').some((p) => p.startsWith('.'));
 
 export function readManifest(root: string): ProjectDoc[] {
   try {
@@ -144,9 +145,11 @@ export function uploadDocs(root: string, files: { name: string; data: string }[]
 }
 
 export function createDoc(root: string, name: string, content: string, opts: { when?: string; mandatory?: boolean } = {}) {
-  if (!String(name).trim()) throw new Error(t('Ad gerekli'));
+  const trimmed = String(name).trim();
+  if (!trimmed) throw new Error(t('Ad gerekli'));
   if (content.length > 2_000_000) throw new Error(t('Belge çok büyük'));
-  const rel = uniquePath(root, String(name).trim());
+  if (!TEXT_EXT.test(extname(trimmed) || '.md')) throw new Error(t('{name}: yalnızca metin belgeleri (md, txt, json, yaml, csv…)', { name: trimmed }));
+  const rel = uniquePath(root, trimmed);
   writeIn(root, rel, content.endsWith('\n') ? content : content + '\n');
   add(root, { path: rel, title: titleOf(content, String(name).trim()), when: opts.when ?? '', mandatory: !!opts.mandatory });
   return rel;
@@ -155,6 +158,7 @@ export function createDoc(root: string, name: string, content: string, opts: { w
 /** A file already in the repo (e.g. docs/architecture.md): referenced where it is, not copied. */
 export function linkDoc(root: string, rel: string, opts: { when?: string; mandatory?: boolean } = {}) {
   rel = posix(String(rel).trim()).replace(/^\.\//, '');
+  if (hidden(rel)) throw new Error(t('gizli klasöre/dosyaya yazılmaz: {path}', { path: rel }));
   const full = inside(root, rel);
   if (!existsSync(full) || !statSync(full).isFile()) throw new Error(t('dosya yok: {path}', { path: rel }));
   if (['CLAUDE.md', 'AGENTS.md'].includes(rel)) throw new Error(t('{path} zaten ajanlara yükleniyor', { path: rel }));
@@ -186,6 +190,7 @@ export function removeDoc(root: string, path: string) {
 }
 
 export function readDoc(root: string, path: string): string {
+  if (hidden(path)) throw new Error(t('gizli klasöre/dosyaya yazılmaz: {path}', { path }));
   if (!readManifest(root).some((x) => x.path === path)) throw new Error(t('listede yok: {path}', { path }));
   return readFileSync(inside(root, path), 'utf8');
 }
@@ -225,7 +230,6 @@ function putBlock(root: string, name: string, b: string | null) {
   if (re.test(old)) next = b ? old.replace(re, `\n\n${b}\n`) : old.replace(re, '\n');
   else if (b) next = `${old.replace(/\s*$/, '')}${old.trim() ? '\n\n' : ''}${b}\n`;
   else return;
-  next = next.replace(/^\n+/, '');
   if (next !== old) writeIn(root, name, next);
 }
 
@@ -256,6 +260,7 @@ export function syncInstructionFiles(root: string) {
     return;
   }
   if (hasAgents) putBlock(root, 'AGENTS.md', b);
+  else if (imports) writeIn(root, 'AGENTS.md', `${b}\n`); // CLAUDE.md points at it, but the file is missing
   if (hasClaude && !imports) putBlock(root, 'CLAUDE.md', b);
   if (hasClaude && imports) putBlock(root, 'CLAUDE.md', null);
   if (!hasClaude) writeIn(root, 'CLAUDE.md', '@AGENTS.md\n');

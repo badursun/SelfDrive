@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, normalize, relative } from 'node:path';
+import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './config.ts';
 import { SKILLS_DIR, USER_SKILLS_DIR, catalog, saveUserCatalog, userCatalog, type SkillEntry } from './skills.ts';
@@ -37,12 +37,19 @@ function frontmatter(md: string) {
   const body = md.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
   const name = body.match(/^name:\s*"?([^"\n]+)"?/m)?.[1]?.trim() ?? '';
   let description = body.match(/^description:\s*"?(.*?)"?\s*$/m)?.[1] ?? '';
-  if (/^[>|]-?$/.test(description.trim()))
-    description = (body.split(/^description:.*$/m)[1] ?? '')
-      .split('\n')
-      .filter((l) => /^\s+\S/.test(l))
-      .map((l) => l.trim())
-      .join(' ');
+  if (/^[>|]-?$/.test(description.trim())) {
+    const block = (body.split(/^description:.*$/m)[1] ?? '').split('\n');
+    const parts: string[] = [];
+    let started = false;
+    for (const line of block) {
+      if (/^\s+\S/.test(line)) {
+        parts.push(line.trim());
+        started = true;
+      } else if (!line.trim() && started) continue;
+      else if (started) break;
+    }
+    description = parts.join(' ');
+  }
   return { name, description: description.trim() };
 }
 
@@ -50,7 +57,10 @@ function listFiles(dir: string, base = dir, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     if (n === '.git' || n === 'node_modules' || n === '__pycache__') continue;
     const f = join(dir, n);
-    if (statSync(f).isDirectory()) listFiles(f, base, out);
+    const st = lstatSync(f);
+    // A link in an imported repo must never make the preview read files outside the skill.
+    if (st.isSymbolicLink()) continue;
+    if (st.isDirectory()) listFiles(f, base, out);
     else out.push(relative(base, f));
   }
   return out;
@@ -71,7 +81,7 @@ const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING)(\.(md|txt))?$/i;
 
 function findLicense(skillDir: string, repoRoot: string): { text: string; file: string } | null {
   for (const d of [skillDir, repoRoot]) {
-    const f = readdirSync(d).find((n) => LICENSE_FILE.test(n));
+    const f = readdirSync(d).find((n) => LICENSE_FILE.test(n) && !lstatSync(join(d, n)).isSymbolicLink());
     if (f) return { text: readFileSync(join(d, f), 'utf8'), file: join(d, f) };
   }
   return null;
@@ -122,13 +132,19 @@ export function scanSkill(dir: string): { warnings: string[]; scripts: string[];
 
 // ---------- importing from GitHub ----------
 
+/** A repo path is joined onto the clone's staging folder: never let it climb out. */
+function checkedRepoPath(p: string): string {
+  if (p.split('/').includes('..') || p.includes('\\') || p.startsWith('/')) throw new Error(t('geçersiz dosya yolu: {path}', { path: p }));
+  return p;
+}
+
 /** github.com/owner/repo[/tree/<ref>/<path>] or owner/repo[/path] */
 export function parseGitHub(input: string): { owner: string; repo: string; ref: string | null; path: string } {
   const s = input.trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
   let m = s.match(/^(?:https?:\/\/)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.*))?)?$/i);
-  if (m) return { owner: m[1], repo: m[2], ref: m[3] ?? null, path: (m[4] ?? '').replace(/\/SKILL\.md$/i, '') };
+  if (m) return { owner: m[1], repo: m[2], ref: m[3] ?? null, path: checkedRepoPath((m[4] ?? '').replace(/\/SKILL\.md$/i, '')) };
   m = s.match(/^([\w.-]+)\/([\w.-]+)(?:\/(.*))?$/);
-  if (m) return { owner: m[1], repo: m[2], ref: null, path: m[3] ?? '' };
+  if (m) return { owner: m[1], repo: m[2], ref: null, path: checkedRepoPath(m[3] ?? '') };
   throw new Error(t('GitHub bağlantısı anlaşılamadı (ör. https://github.com/sahip/depo/tree/main/skills/ad)'));
 }
 
@@ -174,7 +190,8 @@ function buildPreview(token: string, dest: string, base: string, repo: string, c
       if (n.startsWith('.') && n !== '.curated') continue;
       if (n === 'node_modules') continue;
       const f = join(d, n);
-      if (statSync(f).isDirectory()) walk(f, depth + 1);
+      const st = lstatSync(f);
+      if (!st.isSymbolicLink() && st.isDirectory()) walk(f, depth + 1);
     }
   };
   walk(base, 0);
@@ -264,9 +281,10 @@ export function commitImport(token: string, dirs: string[]): SkillEntry[] {
   const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as { repo: string; commit: string; dest: string };
   const added: SkillEntry[] = [];
   mkdirSync(USER_SKILLS_DIR, { recursive: true });
+  const root = resolve(meta.dest);
   for (const rel of dirs) {
-    const src = join(meta.dest, rel);
-    if (!src.startsWith(meta.dest) || !existsSync(join(src, 'SKILL.md'))) throw new Error(t('geçersiz klasör: {path}', { path: rel }));
+    const src = resolve(root, rel);
+    if (!src.startsWith(root + sep) || !existsSync(join(src, 'SKILL.md'))) throw new Error(t('geçersiz klasör: {path}', { path: rel }));
     const fm = frontmatter(readFileSync(join(src, 'SKILL.md'), 'utf8'));
     const id = uniqueId(fm.name || basename(src));
     // no symlinks: a link in a repo could expose any file through skill_read

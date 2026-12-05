@@ -41,9 +41,10 @@ const MODEL_TEXT = /model.{0,40}(not found|does not exist|not available|unknown|
 /** Claude Code: StopFailure `error` + the text around it (last message, error details, screen). */
 export function classifyClaude(error: string, text: string): Failure {
   const e = String(error || '').toLowerCase();
+  // The CLI's explicit auth/billing code wins over generic limit wording: it needs a credential fix, not a fallback link.
+  if (e === 'authentication_failed' || e === 'billing_error') return { kind: 'auth', code: e, text: firstLine(text) || e, resetsAt: null };
   const limitLine = text.split('\n').find((l) => LIMIT_TEXT.test(l)) ?? '';
   if (limitLine) return { kind: 'limit', code: e || 'limit', text: limitLine.trim(), resetsAt: parseResetText(limitLine) ?? parseResetText(text) };
-  if (e === 'authentication_failed' || e === 'billing_error') return { kind: 'auth', code: e, text: firstLine(text) || e, resetsAt: null };
   if (e === 'rate_limit' || e === 'overloaded' || e === 'overloaded_error' || e === 'server_error' || e === 'unknown' || !e)
     return { kind: 'transient', code: e || 'unknown', text: firstLine(text) || e || 'API error', resetsAt: null };
   if (e === 'invalid_request' && MODEL_TEXT.test(text)) return { kind: 'task', code: e, text: firstLine(text), resetsAt: null, badModel: true };

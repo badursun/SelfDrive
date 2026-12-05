@@ -31,31 +31,77 @@ export interface ProjectReport {
   board: { open: number; doing: number; review: number; blocked: number; done: number; backlog: number };
 }
 
-const INCIDENT = /^(limit|watchdog|fuse|error|attention|project|notice)$/;
+const INCIDENT_TYPES = ['limit', 'watchdog', 'fuse', 'error', 'attention', 'project', 'notice'];
 import { phaseOf } from './phases.ts';
 
-async function gitSince(path: string, since: number) {
-  const after = `@${Math.floor(since / 1000)}`;
-  try {
-    const { stdout } = await run('git', ['-C', path, 'log', `--since=${after}`, '--no-merges', '-n', '60', '--pretty=format:%h\t%s'], { timeout: 10_000 });
-    const commits = stdout
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => {
-        const [hash, ...rest] = l.split('\t');
-        return { hash, subject: rest.join('\t') };
-      });
-    const { stdout: stat } = await run('git', ['-C', path, 'log', `--since=${after}`, '--no-merges', '--shortstat', '--pretty=format:'], { timeout: 10_000 });
-    let files = 0,
-      insertions = 0,
-      deletions = 0;
-    for (const m of stat.matchAll(/(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/g)) {
-      files += Number(m[1]);
-      insertions += Number(m[2] ?? 0);
-      deletions += Number(m[3] ?? 0);
+/** Does this Git have `--since-as-filter` (Git 2.37+)? Decided once per process; null until a probe was conclusive. */
+let sinceAsFilter: boolean | null = null;
+
+async function walkOption(path: string): Promise<'--since-as-filter' | '--since' | null> {
+  if (sinceAsFilter === null) {
+    const probe = (opt: string) => run('git', ['-C', path, 'log', '-n', '0', `${opt}=@1`], { timeout: 10_000 });
+    try {
+      await probe('--since-as-filter');
+      sinceAsFilter = true;
+    } catch (err) {
+      // Unsupported only when the option alone makes a normal exit fail; anything else is the repo's or Git's own error.
+      if (typeof (err as { code?: unknown }).code !== 'number') return '--since';
+      try {
+        await probe('--since');
+      } catch {
+        return null;
+      }
+      sinceAsFilter = false;
     }
-    return { commits, diff: commits.length ? { files, insertions, deletions } : null };
-  } catch {
+  }
+  return sinceAsFilter ? '--since-as-filter' : '--since';
+}
+
+/** execFile's own timeout: newer Node sets timedOut; Node 24 marks the child it killed with killSignal (SIGTERM). */
+const timedOut = (err: unknown) => {
+  const e = err as { timedOut?: boolean; killed?: boolean; signal?: string | null };
+  return e.timedOut === true || (e.killed === true && e.signal === 'SIGTERM');
+};
+
+async function gitLog(path: string, walk: string, after: string, before: string) {
+  const { stdout } = await run('git', ['-C', path, 'log', `${walk}=${after}`, `--until=${before}`, '--no-merges', '-n', '60', '--pretty=format:%h\t%s'], { timeout: 10_000 });
+  const commits = stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      const [hash, ...rest] = l.split('\t');
+      return { hash, subject: rest.join('\t') };
+    });
+  const { stdout: stat } = await run('git', ['-C', path, 'log', `${walk}=${after}`, `--until=${before}`, '--no-merges', '--shortstat', '--pretty=format:'], { timeout: 10_000 });
+  let files = 0,
+    insertions = 0,
+    deletions = 0;
+  for (const m of stat.matchAll(/(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/g)) {
+    files += Number(m[1]);
+    insertions += Number(m[2] ?? 0);
+    deletions += Number(m[3] ?? 0);
+  }
+  return { commits, diff: commits.length ? { files, insertions, deletions } : null };
+}
+
+async function gitSince(path: string, since: number, until: number) {
+  // Git dates are whole seconds and --since/--until are both inclusive. The report window is (since, until] like task
+  // history, so a commit at second s belongs here when since < s*1000 <= until; adjacent reports never share one.
+  const after = `@${Math.floor(since / 1000) + 1}`;
+  const before = `@${Math.floor(until / 1000)}`;
+  // --since stops at the first commit older than the window, so in-window commits behind a skewed clock went missing;
+  // --since-as-filter walks the whole history instead (git-log(1)). List and stats always come from one walk.
+  const walk = await walkOption(path);
+  if (!walk) return { commits: [], diff: null };
+  try {
+    return await gitLog(path, walk, after, before);
+  } catch (err) {
+    // A full walk too long for the timeout falls back to the previous, stopping walk (which may miss skewed commits).
+    if (walk === '--since-as-filter' && timedOut(err)) {
+      try {
+        return await gitLog(path, '--since', after, before);
+      } catch {}
+    }
     return { commits: [], diff: null };
   }
 }
@@ -89,7 +135,7 @@ function incidentTr(line: string): string | null {
 export async function buildReport(projectId: string, since: number, until = Date.now()): Promise<ProjectReport> {
   const p = db.projects.get(projectId);
   if (!p) throw new Error('project not found');
-  const hist = db.history.since(projectId, since, 5000).filter((h) => h.ts <= until);
+  const hist = db.history.since(projectId, since, 5000, undefined, until);
   const tasks = db.tasks.list(projectId);
   const lastVerdict = (id: number) => hist.find((h) => h.kind === 'verdict' && h.taskId === id);
 
@@ -99,9 +145,15 @@ export async function buildReport(projectId: string, since: number, until = Date
     doneIds.add(h.taskId);
     done.push({ id: h.taskId, title: h.title, verdict: lastVerdict(h.taskId)?.to ?? null, ts: h.ts });
   }
-  const rejected = hist
-    .filter((h) => h.kind === 'verdict' && (h.to === 'fail' || h.to === 'needs_evidence'))
-    .map((h) => ({ id: h.taskId, title: h.title, verdict: h.to!, summary: (h.text ?? '').slice(0, 300), ts: h.ts }));
+  // One row per task, like `done`: `hist` is newest first, so the first match carries the newest rejection.
+  // (A task reworked and sent back twice is still one task that came back — the UI counts these.)
+  const rejectedIds = new Set<number>();
+  const rejected: ProjectReport['rejected'] = [];
+  for (const h of hist)
+    if (h.kind === 'verdict' && (h.to === 'fail' || h.to === 'needs_evidence') && !rejectedIds.has(h.taskId)) {
+      rejectedIds.add(h.taskId);
+      rejected.push({ id: h.taskId, title: h.title, verdict: h.to!, summary: (h.text ?? '').slice(0, 300), ts: h.ts });
+    }
   const blocked = tasks
     .filter((t) => t.status === 'blocked')
     .map((t) => {
@@ -109,12 +161,13 @@ export async function buildReport(projectId: string, since: number, until = Date
       return { id: t.id, title: t.title, why: (last?.text ?? '').replace(/\s+/g, ' ').slice(0, 240) };
     })
     .slice(0, 30);
-  const events = db.events.list(projectId, 2000).filter((e) => e.ts > since && e.ts <= until && INCIDENT.test(e.type));
+  // Window and types are applied in the query, before the candidate cap: newer events must not crowd out this period.
+  const events = db.events.window(projectId, since, until, INCIDENT_TYPES, 2000);
   const incidents = events
     .map((e) => ({ ts: e.ts, type: e.type, text: incidentTr(e.text) }))
     .filter((e): e is { ts: number; type: string; text: string } => !!e.text)
     .slice(-40);
-  const git = await gitSince(p.path, since);
+  const git = await gitSince(p.path, since, until);
   const phaseMap = new Map<string, { done: number; total: number }>();
   for (const t of tasks) {
     const ph = phaseOf(t.title);
@@ -176,7 +229,7 @@ async function daily() {
   const due = new Date(now);
   due.setHours(h, m, 0, 0);
   if (now < due) return;
-  const stamp = due.toISOString().slice(0, 10);
+  const stamp = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
   for (const p of db.projects.list()) {
     const list = storedReports(p.id);
     if (list.some((r) => r.id === stamp)) continue;
@@ -184,7 +237,10 @@ async function daily() {
     const r = await buildReport(p.id, since, Date.now());
     // Nothing happened: no report (an idle project should not nag every morning).
     if (!r.done.length && !r.rejected.length && !r.moved && !r.incidents.length && !r.commits.length) continue;
-    db.kv.set(key(p.id), [{ id: stamp, at: Date.now(), seen: false, report: r }, ...list].slice(0, 14));
+    // Re-read after the await: markSeen may have written the list meanwhile, and the snapshot would undo it.
+    const fresh = storedReports(p.id);
+    if (fresh.some((x) => x.id === stamp)) continue;
+    db.kv.set(key(p.id), [{ id: stamp, at: Date.now(), seen: false, report: r }, ...fresh].slice(0, 14));
     bus.send({ type: 'report', projectId: p.id, id: stamp, title: t('{project}: sabah raporu hazır', { project: p.name }), summary: t('{done} görev bitti · {blocked} engelli · {asks} karar bekliyor', { done: r.done.length, blocked: r.blocked.length, asks: r.asks.length }) });
   }
 }

@@ -36,10 +36,9 @@ function readSlice(path: string, from: 'head' | 'tail', bytes: number): string {
   }
 }
 
-const lines = (s: string, dropFirst: boolean) => {
-  const all = s.split('\n');
-  return (dropFirst ? all.slice(1) : all.slice(0, -1)).filter(Boolean);
-};
+// A head/tail slice may end mid-line, but parse() rejects incomplete JSON. Keeping boundary
+// lines avoids dropping a complete final line when the file has no trailing newline.
+const lines = (s: string) => s.split('\n').filter(Boolean);
 const parse = (l: string) => {
   try {
     return JSON.parse(l);
@@ -78,7 +77,7 @@ export function claudeSessions(cwd: string): SessionInfo[] {
     if (st.size < 200) continue;
     // Files can be hundreds of MB: read only the head (first prompt) and the tail (latest title / prompt).
     let firstPrompt: string | null = null;
-    for (const l of lines(readSlice(path, 'head', 512 * 1024), false)) {
+    for (const l of lines(readSlice(path, 'head', 512 * 1024))) {
       const t = userText(parse(l));
       if (t) {
         firstPrompt = oneLine(t);
@@ -87,7 +86,7 @@ export function claudeSessions(cwd: string): SessionInfo[] {
     }
     let title: string | null = null;
     let lastPrompt: string | null = null;
-    const tail = lines(readSlice(path, 'tail', 512 * 1024), true).reverse();
+    const tail = lines(readSlice(path, 'tail', 512 * 1024)).reverse();
     for (const l of tail) {
       const e = parse(l);
       if (!e) continue;
@@ -177,9 +176,14 @@ export function ranIn(rollout: string, cwd: string): boolean {
 /** Codex's own thread index (~/.codex/state_N.sqlite): titles as the app shows them, all dates, archive state. */
 function codexSessionsFromState(cwd: string): SessionInfo[] | null {
   const dir = join(homedir(), '.codex');
-  const db = readdirSync(dir)
-    .filter((f) => /^state_\d+\.sqlite$/.test(f))
-    .sort((a, b) => Number(b.match(/\d+/)![0]) - Number(a.match(/\d+/)![0]))[0];
+  let db: string | undefined;
+  try {
+    db = readdirSync(dir)
+      .filter((f) => /^state_\d+\.sqlite$/.test(f))
+      .sort((a, b) => Number(b.match(/\d+/)![0]) - Number(a.match(/\d+/)![0]))[0];
+  } catch {
+    return null; // no Codex folder yet: the rollout scan below is the fallback
+  }
   if (!db) return null;
   let conn: DatabaseSync | null = null;
   try {
@@ -256,7 +260,7 @@ function codexSessionsFromRollouts(cwd: string, days: number): SessionInfo[] {
       const meta = parse(head.split('\n')[0])?.payload;
       if (!meta || meta.cwd !== cwd || meta.source?.subagent) continue;
       let firstPrompt: string | null = null;
-      for (const l of lines(head, false).slice(1)) {
+      for (const l of lines(head).slice(1)) {
         const e = parse(l);
         const p = e?.payload;
         if (e?.type === 'response_item' && p?.type === 'message' && p.role === 'user') {
@@ -268,7 +272,7 @@ function codexSessionsFromRollouts(cwd: string, days: number): SessionInfo[] {
         }
       }
       let lastPrompt: string | null = null;
-      for (const l of lines(readSlice(path, 'tail', 256 * 1024), true).reverse()) {
+      for (const l of lines(readSlice(path, 'tail', 256 * 1024)).reverse()) {
         const e = parse(l);
         const p = e?.payload;
         if (e?.type === 'response_item' && p?.type === 'message' && p.role === 'user') {

@@ -73,7 +73,12 @@ export function githubRepo(url: string): { owner: string; repo: string } | null 
   return m ? { owner: m[1], repo: m[2] } : null;
 }
 const keyName = (o: string, r: string) => `sd_github_${o}_${r}`.replace(/[^\w.-]/g, '_').toLowerCase();
-const hostAlias = (o: string, r: string) => `sd-github-${o}-${r}`.replace(/[^\w.-]/g, '-').toLowerCase();
+// Owner/repo names may themselves contain '-', so joining them with '-' alone is ambiguous.
+// Plain names keep their familiar alias; names that can collide get a length prefix that makes the split unique.
+const hostAlias = (o: string, r: string) => {
+  if (!/[-_]/.test(o) && !/[-_]/.test(r)) return `sd-github-${o}-${r}`.toLowerCase();
+  return `sd-github-${o.length}-${o}-${r}`.replace(/[^\w.-]/g, '-').toLowerCase();
+};
 
 /**
  * This machine (the one that will clone): its own key for this one repository (GitHub allows a deploy key on one
@@ -137,22 +142,37 @@ export async function grant(repo: string, publicKey: string, title: string) {
 
 export interface Grant {
   peerId: string | null;
+  /** Every holder of this one repo/key grant; older records only have `peerId`. */
+  peerIds?: (string | null)[];
   repo: string;
   publicKey: string;
   title: string;
   at: number;
 }
 const GRANTS = 'gitGrants';
-export const grants = (peerId?: string) => (db.kv.get<Grant[]>(GRANTS) ?? []).filter((g) => !peerId || g.peerId === peerId);
+const holders = (g: Grant): (string | null)[] => g.peerIds ?? [g.peerId];
+const sameGrant = (a: Grant, b: Grant) => a.repo === b.repo && a.publicKey === b.publicKey;
+export const grants = (peerId?: string) => (db.kv.get<Grant[]>(GRANTS) ?? []).filter((g) => !peerId || holders(g).includes(peerId));
 export function rememberGrant(g: Grant) {
-  const all = (db.kv.get<Grant[]>(GRANTS) ?? []).filter((x) => !(x.repo === g.repo && x.publicKey === g.publicKey));
-  db.kv.set(GRANTS, [...all, g]);
+  const all = db.kv.get<Grant[]>(GRANTS) ?? [];
+  const existing = all.find((x) => sameGrant(x, g));
+  const peerIds = [...new Set([...(existing ? holders(existing) : []), ...holders(g)])];
+  const next: Grant = { ...g, peerId: peerIds[0] ?? null, peerIds };
+  db.kv.set(GRANTS, [...all.filter((x) => !sameGrant(x, g)), next]);
 }
 
 /** Remove the deploy keys this machine added for a paired machine (when it is removed). Returns what happened per repo. */
 export async function revokeGrants(peerId: string) {
   const out: { repo: string; ok: boolean; error?: string }[] = [];
   for (const g of grants(peerId)) {
+    const remaining = holders(g).filter((id) => id !== peerId);
+    if (remaining.length) {
+      // One GitHub deploy key can serve several peers: keep it until the last holder goes away.
+      const all = db.kv.get<Grant[]>(GRANTS) ?? [];
+      db.kv.set(GRANTS, all.map((x) => (sameGrant(x, g) ? { ...x, peerId: remaining[0] ?? null, peerIds: remaining } : x)));
+      out.push({ repo: g.repo, ok: true });
+      continue;
+    }
     try {
       const { stdout } = await run('gh', ['repo', 'deploy-key', 'list', '-R', g.repo, '--json', 'id,key'], { timeout: 20_000 });
       const body = g.publicKey.split(' ').slice(0, 2).join(' ');
@@ -163,7 +183,7 @@ export async function revokeGrants(peerId: string) {
       out.push({ repo: g.repo, ok: false, error: String(e.stderr || e.message).trim().split('\n').slice(-1)[0] });
       continue;
     }
-    db.kv.set(GRANTS, (db.kv.get<Grant[]>(GRANTS) ?? []).filter((x) => !(x.repo === g.repo && x.publicKey === g.publicKey)));
+    db.kv.set(GRANTS, (db.kv.get<Grant[]>(GRANTS) ?? []).filter((x) => !sameGrant(x, g)));
   }
   return out;
 }

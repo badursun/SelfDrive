@@ -300,7 +300,6 @@ function acceptPair(body: any, ip = '?', fromHere = false): { id: string; name: 
     c.byIp.set(ip, mine + 1);
     throw Object.assign(new Error(t('Kod hatalı ({n} deneme kaldı)', { n: Math.max(0, PER_IP - mine - 1) })), { status: 403 });
   }
-  code = null; // one use
   const from = body?.from ?? {};
   if (typeof from.id !== 'string' || typeof from.name !== 'string') throw Object.assign(new Error(t('Eksik bilgi')), { status: 400 });
   if (from.id === node().id) throw Object.assign(new Error(t('Bir makine kendisiyle eşlenemez')), { status: 400 });
@@ -326,6 +325,7 @@ function acceptPair(body: any, ip = '?', fromHere = false): { id: string; name: 
     version: typeof from.version === 'string' ? from.version : undefined,
   });
   savePeers(list);
+  code = null; // one use, only after a valid peer was stored
   void checkPeers();
   const n = node();
   return { id: n.id, name: n.name, version: VERSION, token };

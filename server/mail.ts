@@ -5,7 +5,7 @@ import { bus } from './bus.ts';
 import { DATA_DIR } from './config.ts';
 import * as mesh from './mesh.ts';
 import * as shared from './shared.ts';
-import type { Role } from './types.ts';
+import { sdBranchLabel, type Role } from './types.ts';
 import { t } from './i18n.ts';
 
 /**
@@ -165,7 +165,9 @@ function apply(t: Thread, it: Item, fromPeer: boolean, peerNode: string): Thread
   if (it.kind === 'close') Object.assign(n, { status: 'closed', closedAt: it.ts, closedBy: `${it.fromName} · ${it.fromRole}`, waitingOn: null });
   else if (it.kind === 'reopen') Object.assign(n, { status: 'open', closedAt: null, closedBy: null });
   else if (it.kind === 'request') n.waitingOn = other;
-  else if (it.kind === 'reply' || it.kind === 'message') n.waitingOn = n.waitingOn === it.fromNode ? null : n.waitingOn;
+  // Only a reply answers a request: an FYI note ("message") leaves the debt alone, so the thread still shows
+  // that an answer is owed until one actually arrives.
+  else if (it.kind === 'reply') n.waitingOn = n.waitingOn === it.fromNode ? null : n.waitingOn;
   return n;
 }
 
@@ -206,6 +208,8 @@ export interface Write {
   subject?: string;
   branch?: string | null;
   peerId?: string;
+  /** System events may be added to a closed thread without reopening it. */
+  keepClosed?: boolean;
 }
 
 /** Write here (an agent, the user or SelfDrive) and send it over. */
@@ -239,16 +243,22 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
   }
   const item: Item = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: w.toRole, kind: w.kind, text: w.text.slice(0, 8000), ts: Date.now() };
   const peerNode = linkFor(projectId, th.peerId).peerId;
-  // writing into a closed thread (other than reopen/close) reopens it
-  if (th.status === 'closed' && item.kind !== 'close' && item.kind !== 'reopen') th = apply(th, { ...item, kind: 'reopen' }, false, peerNode);
+  // Writing into a closed thread (other than reopen/close) reopens it. This is a real item: both machines must see it.
+  let reopen: Item | null = null;
+  if (th.status === 'closed' && !w.keepClosed && item.kind !== 'close' && item.kind !== 'reopen') {
+    reopen = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: null, kind: 'reopen', text: t('Konu yeniden açıldı'), ts: item.ts - 1 };
+    th = apply(th, reopen, false, peerNode);
+  }
   th = apply(th, item, false, peerNode);
   saveThread(th);
+  if (reopen) saveItem(reopen, projectId);
   saveItem(item, projectId);
   bus.send({ type: 'mail', projectId });
   // anything older still waiting for this thread goes along, in order
   const backlog = (db.prepare('SELECT * FROM mail_items WHERE thread_id = ? AND unsent = 1 AND id != ? ORDER BY ts').all(th.id, item.id) as Row[]).map(toItem);
-  const delivered = await replicate(projectId, th, [...backlog, item]);
-  const ids = [...backlog.map((i) => i.id), item.id];
+  const items = [...(reopen ? [reopen] : []), ...backlog, item];
+  const delivered = await replicate(projectId, th, items);
+  const ids = items.map((i) => i.id);
   db.prepare(`UPDATE mail_items SET unsent = ? WHERE id IN (${ids.map(() => '?').join(',')})`).run(delivered ? 0 : 1, ...ids);
   return { thread: th, item, delivered };
 }
@@ -273,8 +283,10 @@ export function receive(projectId: string, peerId: string, t: Thread, items: Ite
   }));
   const local: Thread = { ...t, projectId, peerId };
   let merged: Thread = cur ? { ...cur } : local;
+  const seen = new Set((cur?.items ?? []).map((x) => x.id));
   for (const it of items) {
-    if (cur?.items.some((x) => x.id === it.id)) continue;
+    if (seen.has(it.id)) continue;
+    seen.add(it.id);
     merged = apply(merged, it, true, peerId);
     saveItem(it, projectId);
     if (it.toRole) deliver?.(projectId, merged, it);
@@ -286,15 +298,18 @@ export function receive(projectId: string, peerId: string, t: Thread, items: Ite
 
 /** Git events of a branch gather in one thread (main machine only); merged closes it. */
 export async function branchEvent(projectId: string, branch: string, text: string, merged: boolean, notify: Role | null) {
-  const open = threads(projectId).find((t) => t.branch === branch);
+  // A later prune may follow the merge; append it to the same thread instead of opening a duplicate.
+  const existing =
+    threads(projectId).find((t) => t.branch === branch) ?? threads(projectId, { closed: true }).find((t) => t.branch === branch);
   const r = await write(projectId, {
     from: 'system',
     toRole: notify,
     kind: 'event',
     text,
-    threadId: open?.id,
-    subject: open ? undefined : t('Dal {branch}', { branch: `sd/${branch}` }),
+    threadId: existing?.id,
+    subject: existing ? undefined : t('Dal {branch}', { branch: sdBranchLabel(branch) }),
     branch,
+    keepClosed: true,
   });
   if (merged) await write(projectId, { from: 'system', toRole: null, kind: 'close', text: t('main\'e birleştirildi; konu kapandı.'), threadId: r.thread.id });
 }

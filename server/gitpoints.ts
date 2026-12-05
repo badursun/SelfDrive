@@ -60,7 +60,15 @@ export async function recordClosure(projectId: string, path: string, task: Task,
       insertions = Number(stat.match(/(\d+) insertions?/)?.[1] ?? 0);
       deletions = Number(stat.match(/(\d+) deletions?/)?.[1] ?? 0);
     }
-    const dirty = (await git(path, ['status', '--porcelain'])).split('\n').filter(Boolean).map((l) => l.slice(3));
+    // -z keeps raw paths (spaces, quotes, non-ASCII) out of Git's C-style quoting. Renames carry two records:
+    // the destination first, then the source; the path that exists now is the one to keep.
+    const entries = (await git(path, ['status', '--porcelain', '-z'])).split('\0').filter(Boolean);
+    const dirty: string[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      dirty.push(e.slice(3));
+      if (e[0] === 'R' || e[0] === 'C') i++; // skip the old path of a rename/copy
+    }
     const ref = `refs/selfdrive/task-${task.id}`;
     await git(path, ['update-ref', ref, head]).catch(() => {});
     const verdict = db.evidence.latest(projectId, task.id, 'verdict');

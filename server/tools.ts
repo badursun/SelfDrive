@@ -54,7 +54,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     pkg: '@openai/codex',
     // device code: a link and a code, no redirect to localhost (works for a machine you are not sitting at)
     login: ['login', '--device-auth'],
-    status: { args: ['login', 'status'], ok: (o) => (/logged in/i.test(o) ? true : /not logged in/i.test(o) ? false : null) },
+    status: { args: ['login', 'status'], ok: (o) => (/not logged in/i.test(o) ? false : /\blogged in\b/i.test(o) ? true : null) },
     home: 'https://github.com/openai/codex',
   },
   {
@@ -62,8 +62,16 @@ export const TOOL_SPECS: ToolSpec[] = [
     pkg: '@opencode/cli',
     legacy: ['opencode-ai'],
     login: ['auth', 'login'],
-    // `auth list` prints one line per stored credential
-    status: { args: ['auth', 'list'], ok: (o) => /\b(stored|oauth|api)\b/i.test(o.replace(/\x1b\[[0-9;]*m/g, '')) },
+    // `auth list` prints one line per stored credential; an empty-state message must not count
+    // as one just because it contains words like "stored" or "API".
+    status: {
+      args: ['auth', 'list'],
+      ok: (o) => {
+        const clean = o.replace(/\x1b\[[0-9;]*m/g, '');
+        if (/\bno\b.{0,40}\b(credentials?|api keys?|providers?)\b/i.test(clean)) return false;
+        return /\b(stored|oauth|api)\b/i.test(clean);
+      },
+    },
     home: 'https://opencode.ai',
   },
 ];
@@ -128,11 +136,15 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
     if (job.log.length > 200) job.log.splice(0, job.log.length - 200);
   };
   steps.push(args);
-  // A private npm cache for this job, removed afterwards: the user's own ~/.npm is left alone, and a server
-  // does not keep hundreds of MB of tarballs around.
-  const cache = join(TOOLS_DIR, '.npm-cache');
+  // A private npm cache per tool: one job finishing must not delete the cache another job is still using.
+  // It is removed afterwards so a server does not keep hundreds of MB of tarballs around.
+  const cache = join(TOOLS_DIR, `.npm-cache-${id}`);
   for (const a of steps) a.push('--cache', cache);
+  let finished = false;
   const finish = (ok: boolean, error?: string) => {
+    // A spawn error is followed by `close`; settle the job once and keep the original cause.
+    if (finished) return;
+    finished = true;
     rmSync(cache, { recursive: true, force: true });
     job.state = ok ? 'ok' : 'error';
     job.endedAt = Date.now();
@@ -150,10 +162,16 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
     });
     child.stdout.on('data', push);
     child.stderr.on('data', push);
-    const timer = setTimeout(() => child.kill('SIGTERM'), 10 * 60_000);
-    child.on('error', (e) => (clearTimeout(timer), finish(false, e.message)));
+    let killTimer: NodeJS.Timeout | undefined;
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      // A process that ignores SIGTERM must not leave the tool job running forever.
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    }, 10 * 60_000);
+    child.on('error', (e) => (clearTimeout(timer), clearTimeout(killTimer), finish(false, e.message)));
     child.on('close', (code) => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       if (!last) return next(i + 1);
       finish(code === 0, code === 0 ? undefined : t('npm {code} koduyla bitti', { code: String(code) }));
     });

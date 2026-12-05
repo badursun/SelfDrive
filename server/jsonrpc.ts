@@ -29,6 +29,7 @@ export class JsonRpcProcess extends EventEmitter {
     this.child.stdout.on('data', (d: string) => this.onData(d));
     this.child.stderr.setEncoding('utf8');
     this.child.stderr.on('data', (d: string) => this.emit('stderr', d));
+    this.child.stdin.on('error', (err) => this.failAll(err));
     this.child.on('error', (err) => {
       this.failAll(err);
       this.emit('exit', -1, err.message);
@@ -70,19 +71,44 @@ export class JsonRpcProcess extends EventEmitter {
     }
   }
 
-  private write(obj: Record<string, unknown>) {
-    if (this.child.stdin.destroyed) return;
+  private write(obj: Record<string, unknown>): boolean {
+    if (this.child.stdin.destroyed) return false;
     this.child.stdin.write(JSON.stringify(this.strict ? { jsonrpc: '2.0', ...obj } : obj) + '\n');
+    return true;
   }
 
   request<T = any>(method: string, params?: unknown, timeoutMs = 0): Promise<T> {
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
-      this.write(params === undefined ? { id, method } : { id, method, params });
+      let timer: NodeJS.Timeout | undefined;
+      const clear = () => {
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+      };
+      this.pending.set(id, {
+        resolve: (v) => {
+          clear();
+          resolve(v);
+        },
+        reject: (e) => {
+          clear();
+          reject(e);
+        },
+        method,
+      });
+      const sent = this.write(params === undefined ? { id, method } : { id, method, params });
+      if (!sent) {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.reject(new Error(`${method}: stdin closed`));
+        return;
+      }
       if (timeoutMs > 0)
-        setTimeout(() => {
-          if (this.pending.delete(id)) reject(new Error(`${method}: timed out`));
+        timer = setTimeout(() => {
+          if (this.pending.delete(id)) {
+            clear();
+            reject(new Error(`${method}: timed out`));
+          }
         }, timeoutMs);
     });
   }

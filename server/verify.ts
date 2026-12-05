@@ -1,10 +1,14 @@
 import { execFile, spawn } from 'node:child_process';
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { CheckResult, Observation } from './types.ts';
 import { agentEnv } from './env.ts';
 import { t } from './i18n.ts';
 
 const run = promisify(execFile);
+// macOS ships zsh at this path; Linux systems do not, but every supported platform has a POSIX shell.
+const CHECK_SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh';
 
 /** One tool call the developer made, as SelfDrive saw it (hooks, Codex items, rollout). */
 export interface ToolEntry {
@@ -25,9 +29,66 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
   }
 }
 
+/** Content+mode signature of a working-tree path; a deleted path gets a stable marker. */
+async function pathState(cwd: string, p: string): Promise<string> {
+  const hash = await git(cwd, ['hash-object', '--no-filters', '--', p]);
+  let mode = '';
+  try {
+    mode = lstatSync(join(cwd, p)).mode.toString(8);
+  } catch {}
+  return `${mode}:${hash?.trim() ?? 'missing'}`;
+}
+
+/** Everything dirty relative to HEAD at one point in time, so later comparisons can tell old work from new. */
+async function uncommittedState(cwd: string): Promise<Record<string, string>> {
+  const state: Record<string, string> = {};
+  const tracked = (await git(cwd, ['diff', '--name-only', '--no-renames', '-z', 'HEAD'])) ?? '';
+  const untracked = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) ?? '';
+  for (const p of new Set([...tracked.split('\0'), ...untracked.split('\0')].filter(Boolean))) state[p] = await pathState(cwd, p);
+  return state;
+}
+
+/** `git diff --name-status -z` records as [path, status]; a rename/copy carries old and new path, the new one is kept. */
+function nameStatusZ(out: string): [string, string][] {
+  const f = out.split('\0');
+  const entries: [string, string][] = [];
+  for (let i = 0; i < f.length && f[i]; ) {
+    const status = f[i];
+    const twoPaths = status[0] === 'R' || status[0] === 'C';
+    entries.push([f[i + (twoPaths ? 2 : 1)], status]);
+    i += twoPaths ? 3 : 2;
+  }
+  return entries;
+}
+
+/** Undo Git's C-style path quoting (core.quotePath), as stored in `dirty` by `git status --porcelain`. */
+function unquoteGitPath(p: string): string {
+  if (p.length < 2 || !p.startsWith('"') || !p.endsWith('"')) return p;
+  // Code points, not UTF-16 units: with core.quotePath=false an astral character stays literal inside the quotes.
+  const s = Array.from(p.slice(1, -1));
+  const esc: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+  const bytes: number[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const octal = s.slice(i + 1, i + 4).join('');
+    if (s[i] !== '\\' || i + 1 >= s.length) {
+      bytes.push(...Buffer.from(s[i], 'utf8'));
+    } else if (/^[0-7]{3}$/.test(octal)) {
+      bytes.push(parseInt(octal, 8));
+      i += 3;
+    } else {
+      const e = esc[s[i + 1]];
+      bytes.push(...(e === undefined ? Buffer.from(s[i + 1], 'utf8') : [e]));
+      i++;
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 export interface Checkpoint {
   head: string | null;
   dirty: string[];
+  /** Signatures of pre-existing uncommitted work; absent in checkpoints saved by older versions. */
+  state?: Record<string, string>;
   ts: number;
 }
 
@@ -35,7 +96,7 @@ export interface Checkpoint {
 export async function checkpoint(cwd: string): Promise<Checkpoint> {
   const head = (await git(cwd, ['rev-parse', 'HEAD']))?.trim() ?? null;
   const status = (await git(cwd, ['status', '--porcelain'])) ?? '';
-  return { head, dirty: status.split('\n').filter(Boolean).map((l) => l.slice(3)), ts: Date.now() };
+  return { head, dirty: status.split('\n').filter(Boolean).map((l) => l.slice(3)), state: await uncommittedState(cwd), ts: Date.now() };
 }
 
 const TEST_CMD = /\b(test|tests|jest|vitest|pytest|go test|cargo test|rspec|phpunit|mocha|playwright|cypress|make (ci|test|check)|npm (run )?test|pnpm (run )?test|yarn test|bun test|ctest|tox|unittest)\b/i;
@@ -53,17 +114,52 @@ export async function observe(cwd: string, cp: Checkpoint | null, tools: ToolEnt
   let files: { path: string; status: string }[] = [];
 
   if (isGit && cp?.head) {
-    if (cp.head !== headAfter) commits = ((await git(cwd, ['log', '--oneline', `${cp.head}..HEAD`])) ?? '').split('\n').filter(Boolean);
-    const diff = (await git(cwd, ['diff', '--name-status', cp.head])) ?? '';
-    files = diff
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => {
-        const [status, ...rest] = l.split('\t');
-        return { path: rest[rest.length - 1], status };
-      });
-    const untracked = ((await git(cwd, ['ls-files', '--others', '--exclude-standard'])) ?? '').split('\n').filter(Boolean);
-    for (const u of untracked) if (!cp.dirty.includes(u) && !files.some((f) => f.path === u)) files.push({ path: u, status: '?' });
+    const baseline = cp.state;
+    const current = baseline ? await uncommittedState(cwd) : null;
+    const committed = new Map<string, string>();
+    if (cp.head !== headAfter) {
+      commits = ((await git(cwd, ['log', '--oneline', `${cp.head}..HEAD`])) ?? '').split('\n').filter(Boolean);
+      // -z: paths verbatim, matching the -z keys of the checkpoint signatures (git-diff(1), core.quotePath).
+      const committedDiff = (await git(cwd, ['diff', '--name-status', '-z', cp.head, headAfter])) ?? '';
+      for (const [path, status] of nameStatusZ(committedDiff)) committed.set(path, status);
+    }
+    const diff = (await git(cwd, ['diff', '--name-status', '-z', cp.head])) ?? '';
+    const seen = new Set<string>();
+    const add = (path: string, status: string) => {
+      if (!seen.has(path)) {
+        seen.add(path);
+        files.push({ path, status });
+      }
+    };
+    for (const [path, status] of committed) add(path, status);
+    for (const [path, status] of nameStatusZ(diff)) {
+      if (committed.has(path)) continue;
+      if (baseline && current && baseline[path] === current[path]) continue;
+      add(path, status);
+    }
+    const untracked = ((await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) ?? '').split('\0').filter(Boolean);
+    const legacyDirty = new Set(cp.dirty.map(unquoteGitPath));
+    for (const u of untracked) {
+      if (files.some((f) => f.path === u)) continue;
+      if (baseline && current) {
+        if (baseline[u] === current[u]) continue;
+      } else if (legacyDirty.has(u)) continue;
+      add(u, '?');
+    }
+    if (baseline && current) {
+      for (const [path, sig] of Object.entries(baseline)) {
+        if (current[path] === sig || committed.has(path)) continue;
+        // No longer dirty is not the same as gone: an edit reverted to HEAD leaves the file in place.
+        let exists = true;
+        try {
+          lstatSync(join(cwd, path));
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          exists = code !== 'ENOENT' && code !== 'ENOTDIR';
+        }
+        add(path, exists ? 'M' : 'D');
+      }
+    }
   }
 
   const shell = tools.filter((t) => /^(bash|shell|exec_command|local_shell)$/i.test(t.name) || t.name === 'shell');
@@ -104,7 +200,14 @@ export async function runChecks(cwd: string, cmds: string[], onStep: (i: number)
     const cmd = cmds[i];
     const started = Date.now();
     const result = await new Promise<CheckResult>((resolve) => {
-      const child = spawn('/bin/zsh', ['-lc', cmd], { cwd, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(CHECK_SHELL, ['-lc', cmd], { cwd, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      // The shell can spawn a command that keeps the pipes open; the timeout must reach the whole group.
+      const signalGroup = (signal: NodeJS.Signals) => {
+        try {
+          if (child.pid) process.kill(-child.pid, signal);
+        } catch {}
+        child.kill(signal);
+      };
       let out = '';
       const keep = (d: Buffer) => {
         out += d.toString('utf8');
@@ -112,13 +215,20 @@ export async function runChecks(cwd: string, cmds: string[], onStep: (i: number)
       };
       child.stdout.on('data', keep);
       child.stderr.on('data', keep);
-      const timer = setTimeout(() => child.kill('SIGTERM'), 20 * 60_000);
+      let killTimer: NodeJS.Timeout | undefined;
+      const timer = setTimeout(() => {
+        signalGroup('SIGTERM');
+        // A check that ignores SIGTERM must not pin a task in verification forever.
+        killTimer = setTimeout(() => signalGroup('SIGKILL'), 5000);
+      }, 20 * 60_000);
       child.on('close', (code) => {
         clearTimeout(timer);
+        clearTimeout(killTimer);
         resolve({ cmd, code, ok: code === 0, output: out.slice(-6000), ms: Date.now() - started });
       });
       child.on('error', (err) => {
         clearTimeout(timer);
+        clearTimeout(killTimer);
         resolve({ cmd, code: null, ok: false, output: err.message, ms: Date.now() - started });
       });
     });

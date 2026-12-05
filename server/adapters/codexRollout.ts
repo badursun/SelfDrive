@@ -124,6 +124,12 @@ export class CodexRolloutWatcher {
     let fd: number | null = null;
     try {
       const size = statSync(t.path).size;
+      // A truncated/rotated file can be reused at the same path. Its old offset no longer describes the bytes now
+      // on disk; start again instead of silently skipping the new content forever.
+      if (size < t.offset) {
+        t.offset = 0;
+        t.partial = '';
+      }
       if (size <= t.offset) return;
       fd = openSync(t.path, 'r');
       const buf = Buffer.alloc(Math.min(size - t.offset, 4 * 1024 * 1024));
@@ -244,7 +250,7 @@ export function parseCodexRollout(path: string, role: Role): ChatItem[] {
     } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
       const item = calls.get(p.call_id);
       const o = typeof p.output === 'string' ? p.output : JSON.stringify(p.output ?? '');
-      if (item) Object.assign(item, { text: clip(o, 3000), status: 'ok' });
+      if (item) Object.assign(item, { text: clip(o, 3000), status: exitFromOutput(o) === false ? 'error' : 'ok' });
     }
   }
   return out;

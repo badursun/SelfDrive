@@ -35,6 +35,9 @@ export interface PtyLaunch {
 }
 
 const MAX_BUFFER = 600_000;
+/** Same terminal bounds server/shells.ts and server/tools.ts use: xterm-headless allocates cols x rows cells. */
+const MAX_COLS = 300;
+const MAX_ROWS = 100;
 const OPTION_LINE = /^\s*(❯|›|>)?\s*(\d+\.\s*)?(Yes|No)\b/i;
 
 /** Startup questions CLIs ask in the terminal, which we turn into UI cards (title: English, for the event log). */
@@ -81,8 +84,11 @@ export class PtyAgent extends AgentRuntime {
     super(host, config);
     this.canSteer = launch.completion !== 'quiet';
     if (host.termSize) {
-      this.cols = host.termSize.cols;
-      this.rows = host.termSize.rows;
+      // A terminal size comes from a browser (or a paired machine through the relay) and is remembered per
+      // project; xterm-headless sizes its buffer cols x rows, so bound it here and in resize() like
+      // server/shells.ts and server/tools.ts do. An unbounded value is an unbounded allocation.
+      this.cols = Math.min(Math.max(host.termSize.cols, 20), MAX_COLS);
+      this.rows = Math.min(Math.max(host.termSize.rows, 5), MAX_ROWS);
     }
   }
 
@@ -252,6 +258,7 @@ export class PtyAgent extends AgentRuntime {
       try {
         t.kill('SIGTERM');
       } catch {
+        clearTimeout(done);
         resolve();
       }
     });
@@ -295,11 +302,15 @@ export class PtyAgent extends AgentRuntime {
 
   resize(cols: number, rows: number) {
     if (cols < 20 || rows < 5) return;
-    this.cols = cols;
-    this.rows = rows;
+    // Bounded like every other terminal surface in the codebase: the value comes from a browser (possibly a
+    // paired machine's) and xterm-headless allocates cols x rows.
+    const c = Math.min(cols, MAX_COLS);
+    const r = Math.min(rows, MAX_ROWS);
+    this.cols = c;
+    this.rows = r;
     try {
-      this.term?.resize(cols, rows);
-      this.screen?.resize(cols, rows);
+      this.term?.resize(c, r);
+      this.screen?.resize(c, r);
     } catch {}
   }
 
@@ -401,19 +412,27 @@ export class PtyAgent extends AgentRuntime {
 /** Last assistant text from a Claude Code transcript (JSONL). */
 export function lastAssistantFromTranscript(path: unknown): string | null {
   if (typeof path !== 'string') return null;
+  let lines: string[];
   try {
-    const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
-    for (let i = lines.length - 1; i >= 0 && i > lines.length - 400; i--) {
-      const e = JSON.parse(lines[i]);
-      if (e.type !== 'assistant') continue;
-      const content = e.message?.content;
-      const text = Array.isArray(content)
-        ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
-        : typeof content === 'string'
-          ? content
-          : '';
-      if (text.trim()) return text.trim();
+    lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+  } catch {
+    return null;
+  }
+  for (let i = lines.length - 1; i >= 0 && i > lines.length - 400; i--) {
+    let e: any;
+    try {
+      e = JSON.parse(lines[i]);
+    } catch {
+      continue;
     }
-  } catch {}
+    if (e.type !== 'assistant') continue;
+    const content = e.message?.content;
+    const text = Array.isArray(content)
+      ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
+      : typeof content === 'string'
+        ? content
+        : '';
+    if (text.trim()) return text.trim();
+  }
   return null;
 }

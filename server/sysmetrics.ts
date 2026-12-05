@@ -39,6 +39,7 @@ const KEEP_MS = 30 * 60_000;
 const samples: MetricSample[] = [];
 let top: TopProc[] = [];
 let disk: MetricsView['disk'] = null;
+let lastDiskAt = 0;
 let prev = cpuTimes();
 
 function cpuTimes() {
@@ -92,8 +93,9 @@ async function sample() {
   prev = now;
   const mem = await memory();
   const a = agentUsage();
+  const at = Date.now();
   samples.push({
-    t: Date.now(),
+    t: at,
     cpu,
     memUsedMb: Math.round(mem.used),
     memTotalMb: Math.round(totalmem() / 1048576),
@@ -104,9 +106,12 @@ async function sample() {
     agentsMemMb: a.memMb,
     agentsProcs: a.procs,
   });
-  while (samples.length && samples[0].t < Date.now() - KEEP_MS) samples.shift();
+  while (samples.length && samples[0].t < at - KEEP_MS) samples.shift();
   top = await topProcs().catch(() => top);
-  if (samples.length % 12 === 1) disk = await diskFree().catch(() => disk);
+  if (!disk || at - lastDiskAt >= 60_000) {
+    disk = await diskFree().catch(() => disk);
+    lastDiskAt = at;
+  }
 }
 
 let timer: NodeJS.Timeout | null = null;

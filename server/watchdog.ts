@@ -69,9 +69,12 @@ async function tick() {
     for (const role of ROLES as readonly Role[]) {
       const a = rt.agents[role];
       const tool = a?.tool;
-      if (!a || a.state !== 'working' || !tool) continue;
+      if (!a || !tool) continue;
       const key = `${rt.project.id}:${role}:${tool.since}`;
+      // Keep the entry while the call is the agent's current one, whatever its state: a call behind an
+      // approval prompt is mid-turn, and dropping it here makes the next tick ask about it all over again.
       seen.add(key);
+      if (a.state !== 'working') continue;
       const age = Date.now() - tool.since;
       const who = `${rt.project.name} · ${roleLabel(role)}`;
       if (age < cfg.toolWarnMin * 60_000) continue;
@@ -79,7 +82,8 @@ async function tick() {
       const done = handled.get(key);
       if (!done) {
         handled.set(key, 'warn');
-        toolLevel = 'watch';
+        // The aggregate level is computed once per long call further down, so it keeps the worst
+        // level seen; setting it here would let a newly started call downgrade an existing alert.
         rt.post({
           sender: 'system',
           recipient: role,
