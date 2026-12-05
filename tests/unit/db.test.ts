@@ -29,3 +29,21 @@ test('task update refuses an unknown priority', () => {
 
   assert.throws(() => tasks.update(task.id, { priority: 'bogus' }, 'probe'), /bad priority/);
 });
+
+test('legacy project settings receive a config for every agent role', () => {
+  const full = projects.create('Full settings', join(tmpdir(), 'sd-db-full'), {
+    agents: {
+      manager: { adapter: 'claude', model: 'm', effort: 'high', permission: 'plan' },
+      developer: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+      auditor: { adapter: 'codex', model: null, effort: null, permission: 'read-only' },
+    },
+  } as any);
+  assert.equal(projects.get(full.id)!.settings.agents.manager.adapter, 'claude', 'complete settings must survive');
+
+  const legacy = projects.create('Legacy settings', join(tmpdir(), 'sd-db-legacy'), {} as any);
+  const loaded = projects.get(legacy.id)!;
+  for (const role of ['manager', 'developer', 'auditor'] as const) {
+    assert.ok(loaded.settings.agents[role], `${role} config must be filled`);
+    assert.ok(loaded.settings.agents[role].adapter, `${role} config must have an adapter`);
+  }
+});

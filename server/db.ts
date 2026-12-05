@@ -178,7 +178,11 @@ function normalizeSettings(s: any): ProjectSettings {
     autopilot: s.autopilot ?? true,
     fullAuto: s.fullAuto ?? false,
     maxAutoWakes: s.maxAutoWakes ?? 30,
-    agents: { auditor: { adapter: 'codex', model: null, effort: null, permission: 'read-only' }, ...s.agents },
+    agents: {
+      manager: { adapter: 'codex', model: null, effort: null, permission: 'read-only', ...s.agents?.manager },
+      developer: { adapter: 'claude', model: null, effort: null, permission: 'acceptEdits', ...s.agents?.developer },
+      auditor: { adapter: 'codex', model: null, effort: null, permission: 'read-only', ...s.agents?.auditor },
+    },
     instructions: { manager: '', developer: '', auditor: '', ...(s.instructions ?? {}) },
     auditor: s.auditor ?? false,
     doneChecks: Array.isArray(s.doneChecks) ? s.doneChecks : [],
