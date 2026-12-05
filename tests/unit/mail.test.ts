@@ -47,7 +47,7 @@ writeFileSync(
   ]),
 );
 
-const { write, receive, thread, onDeliver } = await import('../../server/mail.ts');
+const { write, receive, thread, threads, branchEvent, onDeliver } = await import('../../server/mail.ts');
 const { saveLinks } = await import('../../server/shared.ts');
 saveLinks(projectId, [
   {
@@ -132,4 +132,24 @@ test('a duplicated item id in one mirror is delivered only once', () => {
   } finally {
     onDeliver(null);
   }
+});
+
+test('a branch prune after merge stays in the closed branch thread', async () => {
+  const branch = 'sd/laptop/pruned';
+  const settle = async () => {
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
+  };
+
+  await branchEvent(projectId, branch, 'merged into main', true, null);
+  await settle();
+  await branchEvent(projectId, branch, 'branch deleted', false, null);
+  await settle();
+
+  const open = threads(projectId).filter((t) => t.branch === branch);
+  const closed = threads(projectId, { closed: true }).filter((t) => t.branch === branch);
+  assert.equal(open.length, 0, 'a merged then pruned branch must not open a second thread');
+  assert.equal(closed.length, 1, 'the original closed thread must remain');
+  const items = thread(closed[0].id)?.items ?? [];
+  assert.match(items.map((i) => i.text).join('\n'), /branch deleted/i, 'the closed thread must record the prune');
 });

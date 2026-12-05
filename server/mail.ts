@@ -206,6 +206,8 @@ export interface Write {
   subject?: string;
   branch?: string | null;
   peerId?: string;
+  /** System events may be added to a closed thread without reopening it. */
+  keepClosed?: boolean;
 }
 
 /** Write here (an agent, the user or SelfDrive) and send it over. */
@@ -241,7 +243,7 @@ export async function write(projectId: string, w: Write): Promise<{ thread: Thre
   const peerNode = linkFor(projectId, th.peerId).peerId;
   // Writing into a closed thread (other than reopen/close) reopens it. This is a real item: both machines must see it.
   let reopen: Item | null = null;
-  if (th.status === 'closed' && item.kind !== 'close' && item.kind !== 'reopen') {
+  if (th.status === 'closed' && !w.keepClosed && item.kind !== 'close' && item.kind !== 'reopen') {
     reopen = { id: randomUUID(), threadId: th.id, fromNode: me.id, fromName: me.name, fromRole: w.from, toRole: null, kind: 'reopen', text: t('Konu yeniden açıldı'), ts: item.ts - 1 };
     th = apply(th, reopen, false, peerNode);
   }
@@ -294,15 +296,18 @@ export function receive(projectId: string, peerId: string, t: Thread, items: Ite
 
 /** Git events of a branch gather in one thread (main machine only); merged closes it. */
 export async function branchEvent(projectId: string, branch: string, text: string, merged: boolean, notify: Role | null) {
-  const open = threads(projectId).find((t) => t.branch === branch);
+  // A later prune may follow the merge; append it to the same thread instead of opening a duplicate.
+  const existing =
+    threads(projectId).find((t) => t.branch === branch) ?? threads(projectId, { closed: true }).find((t) => t.branch === branch);
   const r = await write(projectId, {
     from: 'system',
     toRole: notify,
     kind: 'event',
     text,
-    threadId: open?.id,
-    subject: open ? undefined : t('Dal {branch}', { branch: sdBranchLabel(branch) }),
+    threadId: existing?.id,
+    subject: existing ? undefined : t('Dal {branch}', { branch: sdBranchLabel(branch) }),
     branch,
+    keepClosed: true,
   });
   if (merged) await write(projectId, { from: 'system', toRole: null, kind: 'close', text: t('main\'e birleştirildi; konu kapandı.'), threadId: r.thread.id });
 }
