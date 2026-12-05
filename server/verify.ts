@@ -106,7 +106,14 @@ export async function runChecks(cwd: string, cmds: string[], onStep: (i: number)
     const cmd = cmds[i];
     const started = Date.now();
     const result = await new Promise<CheckResult>((resolve) => {
-      const child = spawn(CHECK_SHELL, ['-lc', cmd], { cwd, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(CHECK_SHELL, ['-lc', cmd], { cwd, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      // The shell can spawn a command that keeps the pipes open; the timeout must reach the whole group.
+      const signalGroup = (signal: NodeJS.Signals) => {
+        try {
+          if (child.pid) process.kill(-child.pid, signal);
+        } catch {}
+        child.kill(signal);
+      };
       let out = '';
       const keep = (d: Buffer) => {
         out += d.toString('utf8');
@@ -114,13 +121,20 @@ export async function runChecks(cwd: string, cmds: string[], onStep: (i: number)
       };
       child.stdout.on('data', keep);
       child.stderr.on('data', keep);
-      const timer = setTimeout(() => child.kill('SIGTERM'), 20 * 60_000);
+      let killTimer: NodeJS.Timeout | undefined;
+      const timer = setTimeout(() => {
+        signalGroup('SIGTERM');
+        // A check that ignores SIGTERM must not pin a task in verification forever.
+        killTimer = setTimeout(() => signalGroup('SIGKILL'), 5000);
+      }, 20 * 60_000);
       child.on('close', (code) => {
         clearTimeout(timer);
+        clearTimeout(killTimer);
         resolve({ cmd, code, ok: code === 0, output: out.slice(-6000), ms: Date.now() - started });
       });
       child.on('error', (err) => {
         clearTimeout(timer);
+        clearTimeout(killTimer);
         resolve({ cmd, code: null, ok: false, output: err.message, ms: Date.now() - started });
       });
     });
