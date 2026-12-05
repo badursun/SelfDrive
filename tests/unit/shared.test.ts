@@ -108,3 +108,22 @@ test('unlinking and relinking a project re-arms the pre-push guard', () => {
   assert.equal(syncHook({ id: 'proj-foreign', path: foreign } as any), 'foreign');
   assert.match(readFileSync(join(foreign, '.git', 'hooks', 'pre-push'), 'utf8'), /echo mine/);
 });
+
+test('a linked worktree installs the shared guard in the common hooks dir', () => {
+  // In a worktree `.git` is a file; the hooks are the repository's common `<main>/.git/hooks`. The guard must
+  // still exist there, or a non-main machine's worktree can push to main unguarded.
+  const base = mkdtempSync(join(tmpdir(), 'sd-worktree-'));
+  const main = join(base, 'main');
+  const wt = join(base, 'wt');
+  git(base, 'init', '-q', main);
+  writeFileSync(join(main, 'f.txt'), 'x\n');
+  git(main, 'add', '.');
+  git(main, 'commit', '-qm', 'init');
+  git(main, 'branch', 'side');
+  git(main, 'worktree', 'add', '-q', wt, 'side');
+  saveLinks('proj-worktree', [
+    { id: 'link', peerId: 'p', peerName: 'P', peerProjectId: 'pp', peerProjectName: 'PP', main: 'peer', remote: 'https://example.invalid', createdAt: 0 } as any,
+  ]);
+  assert.equal(syncHook({ id: 'proj-worktree', path: wt } as any), 'installed');
+  assert.match(readFileSync(join(main, '.git', 'hooks', 'pre-push'), 'utf8'), /selfdrive:pre-push/);
+});

@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import * as db from './db.ts';
 import * as mesh from './mesh.ts';
@@ -100,7 +100,17 @@ exit 0
 
 /** Install or remove the guard; never touches a hook that is not ours. */
 export function syncHook(project: Project): 'installed' | 'removed' | 'foreign' | 'none' {
-  const dir = join(project.path, '.git', 'hooks');
+  // A linked worktree has `.git` as a file; its hooks live in the repository's common git dir. Ask Git for the
+  // path so worktrees share the guard instead of silently returning 'none'.
+  let dir: string;
+  try {
+    const out = execFileSync('git', ['-C', project.path, 'rev-parse', '--git-path', 'hooks'], { encoding: 'utf8', timeout: 5000 }).trim();
+    dir = isAbsolute(out) ? out : resolve(project.path, out);
+  } catch {
+    // Not a repository Git can resolve (a bare folder, or a fixture with a hand-made .git/hooks): keep the old
+    // layout rather than dropping the guard.
+    dir = join(project.path, '.git', 'hooks');
+  }
   if (!existsSync(dir)) return 'none';
   const f = join(dir, 'pre-push');
   const content = existsSync(f) ? readFileSync(f, 'utf8') : null;
