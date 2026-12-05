@@ -82,7 +82,9 @@ test('daily reports use the local date in the stamp', () => {
       db.history.add(p.id, t.id, t.title, 'status', 'system', 'todo', 'done', null);
       report.startReports();
       mock.timers.tick(15_000);
-      for (let i = 0; i < 100; i++) await new Promise((r) => setImmediate(r));
+      // the report runs real child processes (git): wait on real time, not a fixed number of loop turns
+      const t0 = performance.now();
+      while (!report.storedReports(p.id).length && performance.now() - t0 < 10_000) await new Promise((r) => setImmediate(r));
       const stored = report.storedReports(p.id);
       if (stored.length !== 1) throw new Error('harness: expected one daily report, got ' + stored.length);
       if (stored[0].id !== '2026-12-05') throw new Error('FAIL: daily report stamp ' + stored[0].id + ', expected local date 2026-12-05');
