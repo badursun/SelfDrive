@@ -681,17 +681,30 @@ export class ProjectRuntime {
     }
     if (!batch.length) return;
 
+    const idleAtDelivery = agent.state === 'idle';
     const onlyUser = batch.every((m) => m.sender === 'user');
     let text = onlyUser && batch.length === 1 ? batch[0].text : batch.map(render).join('\n\n');
-    if (role === 'manager' && !onlyUser && agent.state === 'idle') text += `\n\n${this.snapshot('manager')}`;
+    if (role === 'manager' && !onlyUser && idleAtDelivery) text += `\n\n${this.snapshot('manager')}`;
 
+    // Marked delivered only once the transport took the batch. A rejected send (the CLI is gone, Codex
+    // refuses turn/start on a usage limit) must leave the messages pending, or nobody learns they were
+    // never handed over and no later pump retries them.
+    try {
+      await agent.send(text);
+    } catch (err: any) {
+      this.event('error', `${role}: delivery failed (${err.message}); the messages stay pending`);
+      this.lastActivity[role] = Date.now();
+      this.broadcastStatus(role);
+      this.broadcastRuntime();
+      return;
+    }
     const delivered = db.messages.markDelivered(batch.map((m) => m.id));
     for (const m of delivered) bus.send({ type: 'message', projectId: this.project.id, message: m });
     if (role === 'manager') {
       const userTurn = delivered.some((m) => m.sender === 'user');
       // A user message steered into a running turn makes that turn user-driven too; only a fresh
       // idle delivery without user words clears the marker.
-      if (userTurn || agent.state === 'idle') this.managerTurnByUser = userTurn;
+      if (userTurn || idleAtDelivery) this.managerTurnByUser = userTurn;
       for (const m of delivered.filter((m) => m.sender === 'user' && m.kind === 'user'))
         this.recordChat(chatItem('manager', 'user', m.text, { id: `msg-${m.id}`, from: 'user', status: 'delivered', ts: m.createdAt }));
       const auto = delivered.filter((m) => !(m.sender === 'user' && m.kind === 'user'));
@@ -709,11 +722,6 @@ export class ProjectRuntime {
     this.lastActivity[role] = Date.now();
     this.broadcastStatus(role);
     this.broadcastRuntime();
-    try {
-      await agent.send(text);
-    } catch (err: any) {
-      this.event('error', `${role}: delivery failed (${err.message}); messages stay readable via the messages tool`);
-    }
   }
 
   // ======================= user input =======================

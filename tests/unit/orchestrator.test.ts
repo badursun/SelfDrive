@@ -628,3 +628,39 @@ test('stopping the auditor releases its in-flight audit', async () => {
   const target = await scenario('stop-auditor', 'auditor');
   assert.equal(target.length, 0, 'stopping the auditor must release the audit; verifying.size else blocks drive() forever');
 });
+
+test('a rejected delivery stays pending and is retried, not reported as delivered', async () => {
+  const ids: string[] = [];
+  const make = async (name: string, send: () => Promise<void>) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.agents.developer = { state: 'idle', canSteer: true, send, stop: async () => {} };
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    return rt;
+  };
+  const queued = (projectId: string) =>
+    db.messages.add(projectId, { sender: 'user', recipient: 'developer', kind: 'user', text: 'carry on', wake: true });
+
+  try {
+    const control = await make('delivery-control', async () => {});
+    const ok = queued(control.project.id);
+    await control.pump('developer');
+    assert.equal(db.messages.get(ok.id)!.status, 'delivered', 'control: an accepted send is delivered');
+
+    const target = await make('delivery-rejected', async () => {
+      throw new Error('turn/start failed: usageLimitExceeded');
+    });
+    const msg = queued(target.project.id);
+    await target.pump('developer');
+    assert.equal(db.messages.get(msg.id)!.status, 'pending', 'a transport that rejected the text must not report it delivered');
+
+    // The transport recovers (or the next pump finds a working agent): the retained message goes out.
+    target.agents.developer.send = async () => {};
+    await target.pump('developer');
+    assert.equal(db.messages.get(msg.id)!.status, 'delivered', 'a message kept pending by a failed send is retried');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
