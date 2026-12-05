@@ -252,6 +252,7 @@ export class PtyAgent extends AgentRuntime {
       try {
         t.kill('SIGTERM');
       } catch {
+        clearTimeout(done);
         resolve();
       }
     });
