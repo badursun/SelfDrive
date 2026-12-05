@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -245,6 +245,38 @@ test('a foreign task id in a report cannot enter this project verification', asy
     );
   } finally {
     for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test('a subagent id cannot escape the Claude transcript directory', async () => {
+  const claudeHome = mkdtempSync(join(tmpdir(), 'sd-transcript-home-'));
+  const realHome = process.env.HOME;
+  process.env.HOME = claudeHome;
+  const ids: string[] = [];
+  try {
+    const sessionDir = join(claudeHome, '.claude', 'projects', 'proj', 'sess', 'subagents');
+    mkdirSync(sessionDir, { recursive: true });
+    const line = (text: string) => JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: text } }) + '\n';
+    writeFileSync(join(sessionDir, 'agent-safe.jsonl'), line('SAFE LOCAL TRANSCRIPT'));
+    writeFileSync(join(claudeHome, 'outside.jsonl'), line('OUTSIDE SECRET'));
+
+    const p = db.projects.create('transcript traversal', join(home, 'transcript-traversal'), settings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.onSubagent('developer', { kind: 'start', agentId: 'safe', agentType: 'test', prompt: 'control' });
+    const safe = await rt.subagentTranscript('developer-safe');
+    assert.ok(safe.some((i) => i.text === 'SAFE LOCAL TRANSCRIPT'), 'control: a normal id reads its own transcript');
+
+    const escapeId = 'x/../../../../../../outside';
+    rt.onSubagent('developer', { kind: 'start', agentId: escapeId, agentType: 'test', prompt: 'target' });
+    const target = await rt.subagentTranscript(`developer-${escapeId}`);
+    assert.equal(target.some((i) => i.text === 'OUTSIDE SECRET'), false, 'a subagent id must not read a JSONL file outside Claude projects');
+  } finally {
+    if (realHome === undefined) delete process.env.HOME;
+    else process.env.HOME = realHome;
+    for (const id of ids) await disposeRuntime(id);
+    rmSync(claudeHome, { recursive: true, force: true });
   }
 });
 

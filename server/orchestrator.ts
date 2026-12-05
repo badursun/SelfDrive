@@ -1782,6 +1782,8 @@ function recordModelLimit(l: AgentLink) {
 // ======================= transcripts =======================
 
 function findClaudeSubagentTranscript(agentId: string): string | null {
+  // A hook reports this id; never let it become a path segment (or climb out of the transcript folder).
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) return null;
   const base = join(homedir(), '.claude', 'projects');
   try {
     for (const proj of readdirSync(base)) {
