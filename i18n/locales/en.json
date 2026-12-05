@@ -1201,6 +1201,7 @@
   "Parola (tekrar)": "Password (again)",
   "Parola değişti; diğer tüm oturumlar kapatıldı.": "Password changed; all other sessions were signed out.",
   "Parola en az {n} karakter olmalı": "Password must be at least {n} characters",
+  "Parola en fazla {n} karakter olabilir": "Password must be at most {n} characters",
   "Parola hatalı": "Wrong password",
   "Parola saldırısı oldu": "There was a password attack",
   "Parola saldırısı: girişler geçici olarak kapalı": "Password attack: sign-in temporarily closed",

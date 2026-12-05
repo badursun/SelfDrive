@@ -1207,6 +1207,7 @@
   "Parola (tekrar)": "Passwort (wiederholen)",
   "Parola değişti; diğer tüm oturumlar kapatıldı.": "Passwort geändert; alle anderen Sitzungen wurden abgemeldet.",
   "Parola en az {n} karakter olmalı": "Das Passwort muss mindestens {n} Zeichen haben",
+  "Parola en fazla {n} karakter olabilir": "Das Passwort muss höchstens {n} Zeichen haben",
   "Parola hatalı": "Falsches Passwort",
   "Parola saldırısı oldu": "Es gab einen Passwortangriff",
   "Parola saldırısı: girişler geçici olarak kapalı": "Passwortangriff: Anmeldungen vorübergehend gesperrt",

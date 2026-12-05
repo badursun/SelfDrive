@@ -1234,6 +1234,7 @@
   "Parola (tekrar)": "Contraseña (repetir)",
   "Parola değişti; diğer tüm oturumlar kapatıldı.": "La contraseña cambió; se cerraron todas las demás sesiones.",
   "Parola en az {n} karakter olmalı": "La contraseña debe tener al menos {n} caracteres",
+  "Parola en fazla {n} karakter olabilir": "La contraseña debe tener como máximo {n} caracteres",
   "Parola hatalı": "Contraseña incorrecta",
   "Parola saldırısı oldu": "Hubo un ataque de contraseñas",
   "Parola saldırısı: girişler geçici olarak kapalı": "Ataque de contraseñas: inicio de sesión cerrado temporalmente",

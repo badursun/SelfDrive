@@ -16,6 +16,7 @@ const AUTH_FILE = join(DATA_DIR, 'auth.json');
 const COOKIE = 'sd_session';
 const SESSION_MS = 30 * 86400_000;
 const MIN_LENGTH = 8;
+const MAX_LENGTH = 1024;
 
 const db = new DatabaseSync(join(DATA_DIR, 'selfdrive.db'));
 db.exec(`CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -75,6 +76,7 @@ export function checkSetupCode(given: unknown): boolean {
 
 export function setPassword(pw: string) {
   if (typeof pw !== 'string' || pw.length < MIN_LENGTH) throw new Error(t('Parola en az {n} karakter olmalı', { n: MIN_LENGTH }));
+  if (pw.length > MAX_LENGTH) throw new Error(t('Parola en fazla {n} karakter olabilir', { n: MAX_LENGTH }));
   const salt = randomBytes(16).toString('hex');
   const N = 2 ** 15;
   writeFileSync(AUTH_FILE, JSON.stringify({ salt, N, hash: derive(pw, salt, N) }), { mode: 0o600 });
@@ -86,7 +88,7 @@ export function setPassword(pw: string) {
 /** Off the event loop: a flood of wrong passwords must not stall the agents. */
 export async function verifyPassword(pw: string): Promise<boolean> {
   const s = stored();
-  if (!s || typeof pw !== 'string' || pw.length > 1024) return false;
+  if (!s || typeof pw !== 'string' || pw.length > MAX_LENGTH) return false;
   const a = await new Promise<Buffer>((ok, fail) =>
     scrypt(pw, Buffer.from(s.salt, 'hex'), 64, { N: s.N, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }, (e, k) => (e ? fail(e) : ok(k))),
   );

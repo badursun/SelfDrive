@@ -90,6 +90,20 @@ test('first-run setup needs the one-time code from the data folder', async () =>
   assert.equal(checkSetupCode(code.toLowerCase().replace('-', ' ')), true);
 });
 
+test('a password too long to verify is refused at setup', async () => {
+  const short = 'correct horse battery staple';
+  try {
+    auth.setPassword(short);
+    assert.equal(await auth.verifyPassword(short), true, 'control: a normal password works');
+    const long = 'x'.repeat(1025);
+    assert.throws(() => auth.setPassword(long), /parola|password/i);
+    assert.equal(await auth.verifyPassword(long), false, 'a refused password must not be stored');
+    assert.equal(await auth.verifyPassword(short), true, 'the previous password still works');
+  } finally {
+    auth.clearPassword();
+  }
+});
+
 test('full-auto does not lift a read-only role: escalations are refused, reading is allowed', async () => {
   const { AgentRuntime } = await import('../../server/agents/base.ts');
   class Probe extends (AgentRuntime as any) {
