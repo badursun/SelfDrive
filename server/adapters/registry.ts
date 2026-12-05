@@ -97,14 +97,58 @@ const claude: AdapterDef = {
   },
 };
 
+/** Parse a TOML array of strings: both basic (") and literal (') strings are valid config.toml. */
+function tomlStringArray(raw: string): string[] | null {
+  const src = raw.trim();
+  if (!src.startsWith('[') || !src.endsWith(']')) return null;
+  const body = src.slice(1, -1).trim();
+  if (!body) return [];
+  const out: string[] = [];
+  let pos = 0;
+  while (pos < body.length) {
+    while (/\s/.test(body[pos] ?? '')) pos++;
+    if (pos >= body.length) break;
+    const quote = body[pos];
+    let i = pos + 1;
+    let value: unknown;
+    if (quote === "'") {
+      const end = body.indexOf("'", i);
+      if (end < 0) return null;
+      value = body.slice(i, end);
+      i = end + 1;
+    } else if (quote === '"') {
+      const start = pos;
+      let escaped = false;
+      for (; i < body.length; i++) {
+        const ch = body[i];
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') break;
+      }
+      if (i >= body.length) return null;
+      try {
+        value = JSON.parse(body.slice(start, i + 1));
+      } catch {
+        return null;
+      }
+      i++;
+    } else return null;
+    if (typeof value !== 'string') return null;
+    out.push(value);
+    while (/\s/.test(body[i] ?? '')) i++;
+    if (i < body.length && body[i] !== ',') return null;
+    pos = i < body.length ? i + 1 : i;
+  }
+  return out;
+}
+
 /** The user's own `notify` from ~/.codex/config.toml (e.g. Codex Computer Use), so SelfDrive can chain it instead of replacing it. */
 function userCodexNotify(): string[] {
   try {
     const text = readFileSync(join(homedir(), '.codex', 'config.toml'), 'utf8');
     const m = text.match(/^notify\s*=\s*(\[[^\]]*\])/m);
     if (!m) return [];
-    const arr = JSON.parse(m[1]);
-    return Array.isArray(arr) && arr.every((x) => typeof x === 'string') ? arr : [];
+    return tomlStringArray(m[1]) ?? [];
   } catch {
     return [];
   }
