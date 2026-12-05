@@ -55,6 +55,39 @@ test('deleting a held project cancels its auto-resume timer', async () => {
   }
 });
 
+test('a usage limit during a memory pause takes over the hold until its reset', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  try {
+    const make = (name: string) => {
+      const p = db.projects.create(name, join(home, name), settings());
+      ids.push(p.id);
+      return runtime(p.id);
+    };
+    const limit = { provider: 'claude' as const, text: 'usage limit hit', resetsAt: Date.now() + 60_000 };
+    const expectedResume = limit.resetsAt + 90_000;
+
+    const control = make('limit-control');
+    control.onLimit('manager', limit);
+    assert.equal(control.project.hold?.reason, 'limit', 'control: first limit pause is recorded');
+    assert.equal(control.project.hold?.resumeAt, expectedResume, 'control: reset time includes grace');
+
+    const user = make('user-pause-control');
+    await user.hold(false, { reason: 'user' });
+    user.onLimit('manager', limit);
+    assert.equal(user.project.hold?.reason, 'user', 'control: a user pause still wins');
+
+    const target = make('memory-pause-target');
+    await target.hold(false, { reason: 'memory' });
+    target.onLimit('manager', limit);
+    assert.equal(target.project.hold?.reason, 'limit', 'a usage limit must replace an automatic memory pause');
+    assert.ok(target.project.hold?.resumeAt && target.project.hold.resumeAt >= expectedResume, 'usage-limit resume time must be kept');
+  } finally {
+    mock.timers.reset();
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
 test('a backup return with pending settings restarts the role exactly once', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const ids: string[] = [];

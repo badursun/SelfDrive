@@ -529,11 +529,12 @@ export class ProjectRuntime {
       : t('{name} kullanım limiti doldu ({role}); sıfırlanma saati bilinmiyor, {time}\'de kendiliğinden devam edecek', { name, role: roleLabel(role), time: when });
     this.event('limit', `${role}: ${clip(info.text, 200)} → resume at ${new Date(resumeAt).toISOString()}`);
     const h = this.project.hold;
-    if (h && h.reason !== 'limit') return; // the user's own pause wins; they resume by hand
+    if (h?.reason === 'user') return; // the user's own pause wins; they resume by hand
     if (h) {
-      // Already waiting on a limit: move the resume time if this one lifts later.
-      if ((h.resumeAt ?? 0) < resumeAt) {
-        this.setHold({ ...h, resumeAt, note, interrupted: [...new Set([...h.interrupted, role])] });
+      // A memory pause is automatic: a real usage limit must outlive it, or the calm watchdog would resume
+      // agents into an exhausted provider. An existing limit only moves when this reset is later.
+      if (h.reason === 'memory' || (h.resumeAt ?? 0) < resumeAt) {
+        this.setHold({ ...h, reason: 'limit', resumeAt: Math.max(h.resumeAt ?? 0, resumeAt), note, interrupted: [...new Set([...h.interrupted, role])] });
         this.scheduleHoldResume();
       }
       return;
