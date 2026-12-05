@@ -664,3 +664,31 @@ test('a rejected delivery stays pending and is retried, not reported as delivere
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('a Start after the agent process died replaces it instead of returning the dead object', async () => {
+  const dir = join(home, 'dead-start');
+  mkdirSync(dir, { recursive: true });
+  // A controlled, absent CLI: startAgent must still try to open a process (and fail loudly) rather
+  // than hand back the object whose process is already gone.
+  writeFileSync(join(process.env.SELFDRIVE_HOME!, 'adapters.json'), JSON.stringify([{ id: 'proof-missing', terminal: { command: '/nonexistent/selfdrive-proof-agent' } }]));
+  const p = db.projects.create('dead-start', dir, {
+    ...settings(),
+    agents: { ...settings().agents, developer: { adapter: 'proof-missing', model: null, effort: null, permission: 'auto' } },
+  });
+  const rt = runtime(p.id) as any;
+  let stopped = false;
+  const dead = { state: 'error', canSteer: true, pid: () => null, send: async () => {}, stop: async () => { stopped = true; } };
+  try {
+    // Control: an agent whose process is alive is still reused, not replaced.
+    const live = { state: 'idle', canSteer: true, pid: () => 123, send: async () => {}, stop: async () => {} };
+    rt.agents.manager = live;
+    assert.equal(await rt.startAgent('manager'), live, 'control: a live agent is reused');
+
+    rt.agents.developer = dead;
+    await assert.rejects(rt.startAgent('developer'), /not installed|unknown adapter/i, 'Start must attempt a fresh start, not return the dead agent');
+    assert.equal(rt.agents.developer, undefined, 'the dead agent entry is removed');
+    assert.equal(stopped, true, 'the dead object is closed');
+  } finally {
+    await disposeRuntime(p.id);
+  }
+});

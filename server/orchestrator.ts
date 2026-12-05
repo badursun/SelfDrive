@@ -215,7 +215,16 @@ export class ProjectRuntime {
   }
 
   async startAgent(role: Role) {
-    if (this.agents[role]) return this.agents[role]!;
+    const existing = this.agents[role];
+    if (existing) {
+      // The process behind an agent object that stopped or failed is gone. Start (the only button the
+      // UI offers for a non-running agent) and Resume must open a fresh process, not hand the dead
+      // object back and leave the agent unrecoverable. Removed synchronously, so a second click cannot
+      // create a second process; the old object is closed in the background.
+      if (existing.state !== 'stopped' && existing.state !== 'error') return existing;
+      delete this.agents[role];
+      void existing.stop().catch(() => {});
+    }
     const config = this.effective(role);
     const adapter = getAdapter(config.adapter);
     if (!adapter) throw new Error(`unknown adapter "${config.adapter}"`);
