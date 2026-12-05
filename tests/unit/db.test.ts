@@ -22,6 +22,13 @@ test('task creation refuses an unknown status', () => {
   assert.throws(() => tasks.create(project.id, { title: 'invalid', status: 'bogus' }, 'probe'), /bad status/);
 });
 
+test('task creation refuses an unknown priority', () => {
+  const good = tasks.create(project.id, { title: 'create priority probe', status: 'todo', priority: 'urgent' }, 'probe');
+  assert.equal(good.priority, 'urgent', 'valid priority is still accepted');
+
+  assert.throws(() => tasks.create(project.id, { title: 'invalid create priority', status: 'todo', priority: 'bogus' }, 'probe'), /bad priority/);
+});
+
 test('task update refuses an unknown priority', () => {
   const task = tasks.create(project.id, { title: 'priority probe', status: 'todo' }, 'probe');
   const good = tasks.update(task.id, { priority: 'high' }, 'probe');

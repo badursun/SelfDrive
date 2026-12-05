@@ -299,6 +299,7 @@ export const tasks = {
   ): Task {
     const status = input.status ?? 'todo';
     if (!TASK_STATUSES.includes(status)) throw new Error('bad status');
+    if (input.priority !== undefined && !TASK_PRIORITIES.includes(input.priority)) throw new Error('bad priority');
     const max = db.prepare('SELECT MAX(sort) AS m FROM tasks WHERE project_id = ?').get(projectId) as Row;
     const now = Date.now();
     const res = db
