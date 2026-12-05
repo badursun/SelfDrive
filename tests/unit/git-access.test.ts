@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 // a throw-away home: keys and ~/.ssh/config are written there, never in the real one
 process.env.HOME = mkdtempSync(join(tmpdir(), 'sd-git-home-'));
-const { githubRepo, repoKey } = await import('../../server/gitClone.ts');
+const { githubRepo, grants, rememberGrant, repoKey, revokeGrants } = await import('../../server/gitClone.ts');
 const { normalizeRemote } = await import('../../server/shared.ts');
 
 test('GitHub URLs in every common form are recognised; others are not', () => {
@@ -35,4 +35,32 @@ test('the cloning machine gets its own key and an ssh alias for that one reposit
 test('the alias still counts as github.com when matching shared projects', () => {
   assert.equal(normalizeRemote('git@sd-github-acme-app:acme/app.git'), 'github.com/acme/app');
   assert.equal(normalizeRemote('git@github.com:acme/app.git'), 'github.com/acme/app');
+});
+
+test('one deploy key can be granted to two peers without losing either grant', async () => {
+  const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISHARED test@host';
+  const repo = 'acme/shared-grants';
+  rememberGrant({ peerId: 'peer-a', repo, publicKey: key, title: 'A', at: 1 });
+  rememberGrant({ peerId: 'peer-b', repo, publicKey: key, title: 'B', at: 2 });
+
+  assert.equal(grants('peer-a').length, 1, 'the first peer must keep its grant');
+  assert.equal(grants('peer-b').length, 1, 'the second peer must have a grant');
+
+  // Revoking one peer must remove only that peer's grant: the GitHub key is still used by the other.
+  const bin = mkdtempSync(join(tmpdir(), 'sd-git-fake-bin-'));
+  const log = join(bin, 'gh.log');
+  const gh = join(bin, 'gh');
+  writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nprintf '%s\\n' '[]'\n`, { mode: 0o755 });
+  chmodSync(gh, 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${path ? `:${path}` : ''}`;
+  try {
+    assert.deepEqual(await revokeGrants('peer-a'), [{ repo, ok: true }]);
+  } finally {
+    process.env.PATH = path ?? '';
+    rmSync(bin, { recursive: true, force: true });
+  }
+  assert.equal(existsSync(log), false, 'the shared GitHub key must not be deleted while another peer has it');
+  assert.equal(grants('peer-a').length, 0);
+  assert.equal(grants('peer-b').length, 1, 'the other peer keeps its grant');
 });
