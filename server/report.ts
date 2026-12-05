@@ -34,31 +34,74 @@ export interface ProjectReport {
 const INCIDENT_TYPES = ['limit', 'watchdog', 'fuse', 'error', 'attention', 'project', 'notice'];
 import { phaseOf } from './phases.ts';
 
+/** Does this Git have `--since-as-filter` (Git 2.37+)? Decided once per process; null until a probe was conclusive. */
+let sinceAsFilter: boolean | null = null;
+
+async function walkOption(path: string): Promise<'--since-as-filter' | '--since' | null> {
+  if (sinceAsFilter === null) {
+    const probe = (opt: string) => run('git', ['-C', path, 'log', '-n', '0', `${opt}=@1`], { timeout: 10_000 });
+    try {
+      await probe('--since-as-filter');
+      sinceAsFilter = true;
+    } catch (err) {
+      // Unsupported only when the option alone makes a normal exit fail; anything else is the repo's or Git's own error.
+      if (typeof (err as { code?: unknown }).code !== 'number') return '--since';
+      try {
+        await probe('--since');
+      } catch {
+        return null;
+      }
+      sinceAsFilter = false;
+    }
+  }
+  return sinceAsFilter ? '--since-as-filter' : '--since';
+}
+
+/** execFile's own timeout: newer Node sets timedOut; Node 24 marks the child it killed with killSignal (SIGTERM). */
+const timedOut = (err: unknown) => {
+  const e = err as { timedOut?: boolean; killed?: boolean; signal?: string | null };
+  return e.timedOut === true || (e.killed === true && e.signal === 'SIGTERM');
+};
+
+async function gitLog(path: string, walk: string, after: string, before: string) {
+  const { stdout } = await run('git', ['-C', path, 'log', `${walk}=${after}`, `--until=${before}`, '--no-merges', '-n', '60', '--pretty=format:%h\t%s'], { timeout: 10_000 });
+  const commits = stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      const [hash, ...rest] = l.split('\t');
+      return { hash, subject: rest.join('\t') };
+    });
+  const { stdout: stat } = await run('git', ['-C', path, 'log', `${walk}=${after}`, `--until=${before}`, '--no-merges', '--shortstat', '--pretty=format:'], { timeout: 10_000 });
+  let files = 0,
+    insertions = 0,
+    deletions = 0;
+  for (const m of stat.matchAll(/(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/g)) {
+    files += Number(m[1]);
+    insertions += Number(m[2] ?? 0);
+    deletions += Number(m[3] ?? 0);
+  }
+  return { commits, diff: commits.length ? { files, insertions, deletions } : null };
+}
+
 async function gitSince(path: string, since: number, until: number) {
   // Git dates are whole seconds and --since/--until are both inclusive. The report window is (since, until] like task
   // history, so a commit at second s belongs here when since < s*1000 <= until; adjacent reports never share one.
   const after = `@${Math.floor(since / 1000) + 1}`;
   const before = `@${Math.floor(until / 1000)}`;
+  // --since stops at the first commit older than the window, so in-window commits behind a skewed clock went missing;
+  // --since-as-filter walks the whole history instead (git-log(1)). List and stats always come from one walk.
+  const walk = await walkOption(path);
+  if (!walk) return { commits: [], diff: null };
   try {
-    const { stdout } = await run('git', ['-C', path, 'log', `--since=${after}`, `--until=${before}`, '--no-merges', '-n', '60', '--pretty=format:%h\t%s'], { timeout: 10_000 });
-    const commits = stdout
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => {
-        const [hash, ...rest] = l.split('\t');
-        return { hash, subject: rest.join('\t') };
-      });
-    const { stdout: stat } = await run('git', ['-C', path, 'log', `--since=${after}`, `--until=${before}`, '--no-merges', '--shortstat', '--pretty=format:'], { timeout: 10_000 });
-    let files = 0,
-      insertions = 0,
-      deletions = 0;
-    for (const m of stat.matchAll(/(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/g)) {
-      files += Number(m[1]);
-      insertions += Number(m[2] ?? 0);
-      deletions += Number(m[3] ?? 0);
+    return await gitLog(path, walk, after, before);
+  } catch (err) {
+    // A full walk too long for the timeout falls back to the previous, stopping walk (which may miss skewed commits).
+    if (walk === '--since-as-filter' && timedOut(err)) {
+      try {
+        return await gitLog(path, '--since', after, before);
+      } catch {}
     }
-    return { commits, diff: commits.length ? { files, insertions, deletions } : null };
-  } catch {
     return { commits: [], diff: null };
   }
 }

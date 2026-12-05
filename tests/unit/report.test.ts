@@ -276,3 +276,110 @@ test('historical report incidents survive more than 2000 newer events', async ()
   assert.deepEqual(narrow.incidents.map((e) => e.text), ['first in window'], 'endpoints, other types, silent lines and other projects stay out');
   assert.equal(db.events.list(project.id).length, 200, 'the general event feed keeps its default size');
 });
+
+/** History with commits on both window ends and an in-window commit behind 8 older-dated (skewed) descendants. */
+function skewedRepo(name: string) {
+  const dir = mkdtempSync(join(tmpdir(), `sd-report-${name}-`));
+  const B = Date.parse('2026-04-01T00:00:00Z') / 1000;
+  const commit = (msg: string, sec: number) => {
+    const env = { ...gitEnv, GIT_AUTHOR_DATE: `@${sec} +0000`, GIT_COMMITTER_DATE: `@${sec} +0000` };
+    writeFileSync(join(dir, `${msg}.txt`), `${msg}\n`);
+    execFileSync('git', ['-C', dir, 'add', `${msg}.txt`], { env });
+    execFileSync('git', ['-C', dir, 'commit', '-q', '-m', msg], { env });
+  };
+  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main']);
+  commit('at-since', B + 4000);
+  commit('in-old', B + 5000);
+  for (let i = 1; i <= 8; i++) commit(`skew${i}`, B + 100);
+  commit('in-new', B + 6000);
+  commit('at-until', B + 7000);
+  commit('after', B + 7001);
+  return { dir, since: (B + 4000) * 1000, until: (B + 7000) * 1000 };
+}
+
+test('report keeps in-window commits behind older-dated history, with matching stats', async () => {
+  const { dir, since, until } = skewedRepo('skew');
+  const project = db.projects.create('report-skew', dir, {} as any);
+  const r = await buildReport(project.id, since, until);
+  let filter = true; // Git < 2.37 has no --since-as-filter: the report keeps the previous (stopping) walk there.
+  try {
+    execFileSync('git', ['-C', dir, 'log', '-n', '0', '--since-as-filter=@1'], { stdio: 'ignore' });
+  } catch {
+    filter = false;
+  }
+  if (filter) {
+    assert.deepEqual(r.commits.map((c) => c.subject), ['at-until', 'in-new', 'in-old']);
+    assert.deepEqual(r.diff, { files: 3, insertions: 3, deletions: 0 }, 'stats cover exactly the listed commits');
+  } else {
+    assert.deepEqual(r.commits.map((c) => c.subject), ['at-until', 'in-new']);
+    assert.deepEqual(r.diff, { files: 2, insertions: 2, deletions: 0 });
+  }
+});
+
+/** Run buildReport in a fresh process whose `git` is a shell wrapper (old Git without --since-as-filter, or a stalled walk). */
+function reportWithFakeGit(mode: 'old' | 'stall' | 'broken', dir: string, since: number, until: number) {
+  const script = `
+    import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+    import { execFileSync } from 'node:child_process';
+    import { tmpdir } from 'node:os';
+    import { join } from 'node:path';
+    const root = mkdtempSync(join(tmpdir(), 'sd-report-fakegit-'));
+    try {
+      process.env.SELFDRIVE_HOME = join(root, 'home');
+      process.env.SELFDRIVE_PORT = '4399';
+      mkdirSync(process.env.SELFDRIVE_HOME);
+      mkdirSync(join(root, 'bin'));
+      const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+      // old: reject the option exactly like Git does for any unknown revision option (exit 128, see git log --bogus).
+      // stall: the --since-as-filter stats walk never finishes, so only the 10 s execFile timeout ends it.
+      // broken: the --since-as-filter stats call dies of its own SIGTERM — a failure, not a timeout.
+      const rule = process.env.SD_MODE === 'old'
+        ? 'for a in "$@"; do case "$a" in --since-as-filter*) echo "fatal: unrecognized argument: $a" >&2; exit 128;; esac; done'
+        : 'f=0; s=0; for a in "$@"; do case "$a" in --since-as-filter*) f=1;; --shortstat) s=1;; esac; done; [ "$f$s" = 11 ] && ' +
+          (process.env.SD_MODE === 'stall' ? 'exec sleep 60' : 'kill -TERM $$');
+      writeFileSync(join(root, 'bin', 'git'), '#!/bin/sh\\n' + rule + '\\nexec "' + realGit + '" "$@"\\n');
+      chmodSync(join(root, 'bin', 'git'), 0o755);
+      process.env.PATH = join(root, 'bin') + ':' + process.env.PATH;
+      const db = await import(process.env.SD_DB_URL);
+      const { buildReport } = await import(process.env.SD_REPORT_URL);
+      const p = db.projects.create('fake-git', process.env.SD_REPO, {});
+      const r = await buildReport(p.id, Number(process.env.SD_SINCE), Number(process.env.SD_UNTIL));
+      console.log('RESULT ' + JSON.stringify({ commits: r.commits.map((c) => c.subject), diff: r.diff }));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+    process.exit(0);
+  `;
+  const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      SD_MODE: mode,
+      SD_REPO: dir,
+      SD_SINCE: String(since),
+      SD_UNTIL: String(until),
+      SD_DB_URL: new URL('../../server/db.ts', import.meta.url).href,
+      SD_REPORT_URL: new URL('../../server/report.ts', import.meta.url).href,
+    },
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  return JSON.parse(out.match(/^RESULT (.*)$/m)![1]) as { commits: string[]; diff: unknown };
+}
+
+test('report falls back to the previous walk on Git without --since-as-filter', () => {
+  const { dir, since, until } = skewedRepo('oldgit');
+  // Same result as before this feature: --since stops at the skewed commits, but the report still has its commits.
+  assert.deepEqual(reportWithFakeGit('old', dir, since, until), { commits: ['at-until', 'in-new'], diff: { files: 2, insertions: 2, deletions: 0 } });
+});
+
+test('report retries the whole Git query with the previous walk when the full walk times out', () => {
+  const { dir, since, until } = skewedRepo('stall');
+  // List and stats both come from one strategy: never the full-walk list with stopped-walk stats.
+  assert.deepEqual(reportWithFakeGit('stall', dir, since, until), { commits: ['at-until', 'in-new'], diff: { files: 2, insertions: 2, deletions: 0 } });
+});
+
+test('a Git failure that is not a timeout is not retried with the other walk', () => {
+  const { dir, since, until } = skewedRepo('broken');
+  assert.deepEqual(reportWithFakeGit('broken', dir, since, until), { commits: [], diff: null });
+});
