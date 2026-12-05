@@ -893,10 +893,10 @@ export class ProjectRuntime {
   // ======================= actions used by MCP tools and the UI =======================
 
   dispatch(instructions: string, taskId: number | null, by: Party) {
+    if (by === 'manager' && this.planningActive) throw new Error('Planning mode: the user has not accepted the plan yet. Do not dispatch; finish the plan and call plan_ready.');
     if (taskId != null) {
       const t = db.tasks.get(taskId);
       if (!t || t.projectId !== this.project.id) throw new Error(`task #${taskId} not found`);
-      if (by === 'manager' && this.planningActive) throw new Error('Planning mode: the user has not accepted the plan yet. Do not dispatch; finish the plan and call plan_ready.');
       // One thing at a time: a task left "in progress" while the developer moves on is how boards rot.
       const wip = this.settings.wipLimit;
       const others = db.tasks.list(this.project.id).filter((x) => x.status === 'in_progress' && x.id !== taskId);

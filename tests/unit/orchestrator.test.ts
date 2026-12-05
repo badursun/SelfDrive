@@ -247,3 +247,48 @@ test('a foreign task id in a report cannot enter this project verification', asy
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('planning mode refuses a dispatch without a task id', async () => {
+  const ids: string[] = [];
+  const make = (name: string, planning: boolean) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    if (planning)
+      db.projects.setPlanning(p.id, {
+        stage: 'planning',
+        brief: { goal: 'demo', users: '', features: '', constraints: '', existingCode: false },
+        stackOptions: [],
+        stack: null,
+        round: 1,
+        plan: null,
+        feedback: [],
+        startedAt: Date.now(),
+      } as any);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    ids.push(p.id);
+    return { p, rt };
+  };
+  try {
+    const control = make('dispatch-control', false);
+    String(control.rt.dispatch('normal work', null, 'manager'));
+    assert.ok(db.messages.list(control.p.id, 50).some((m) => m.text.includes('normal work')), 'control: dispatch works outside planning');
+
+    const target = make('dispatch-planning', true);
+    assert.throws(
+      () => target.rt.dispatch('work dispatched during planning', null, 'manager'),
+      /Planning mode|plan_ready/i,
+      'planning mode must refuse a task-less dispatch',
+    );
+    assert.equal(
+      db.messages.list(target.p.id, 50).some((m) => m.text.includes('work dispatched during planning')),
+      false,
+      'planning dispatch must not reach the developer',
+    );
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
