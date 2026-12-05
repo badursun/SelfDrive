@@ -12,6 +12,7 @@ const moduleUrl = new URL('../../server/agents/claudeStream.ts', import.meta.url
 // The fake CLI is an external boundary; the agent itself is the production class under test.
 const harness = `
 const failureKinds = [];
+const turnEnds = [];
 const host = {
   project: { id: 'p', path: process.env.SELFDRIVE_HOME, settings: { skills: [] } },
   role: 'manager',
@@ -19,8 +20,9 @@ const host = {
   systemPrompt: 'probe',
   session: null,
   saveSession() {},
-  onStatus() {}, onChat() {}, onChatDelta() {}, onPty() {}, onTurnStart() {}, onTurnEnd() {},
+  onStatus() {}, onChat() {}, onChatDelta() {}, onPty() {}, onTurnStart() {},
   onCompact() {}, onEvent() {}, onLimit() {}, onFailure(f) { failureKinds.push(f.kind); }, onSubagent() {},
+  onTurnEnd(info) { turnEnds.push(info); },
   termSize: null, onToolDone() {}, runningSubagents: () => 0,
   autoApprove: false, livePermission: 'auto', pendingRestart: false,
 };
@@ -33,7 +35,7 @@ try {
   for (let i = 0; i < 300 && !existsSync(process.env.SD_READY); i++) await new Promise((r) => setTimeout(r, 10));
   await agent.send('hello');
   await new Promise((r) => setTimeout(r, 500));
-  console.log(JSON.stringify({ state: agent.state, failures: failureKinds }));
+  console.log(JSON.stringify({ state: agent.state, failures: failureKinds, turns: turnEnds.length }));
 } finally {
   agent.child?.kill('SIGKILL');
 }
@@ -71,4 +73,19 @@ test('a Claude stream reports a closed stdin instead of crashing', (t) => {
   const parsed = JSON.parse(body);
   assert.ok(parsed.failures.length, 'a closed stdin must be reported as a failure');
   assert.equal(parsed.state, 'error', 'a failed stdin must put the agent in error state');
+});
+
+test('a Claude CLI exit during a turn is reported as a failed turn', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'sd-claude-exit-'));
+  const exit = join(home, 'exit.sh');
+  writeFileSync(exit, '#!/bin/sh\ntouch "$SD_READY"\nIFS= read -r line\nexit 1\n', { mode: 0o755 });
+  chmodSync(exit, 0o755);
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const res = run(exit, home);
+  assert.equal(res.status, 0, `a CLI exit must not crash the daemon: ${res.stderr}`);
+  const parsed = JSON.parse(res.stdout.trim().split('\n').at(-1) ?? '{}');
+  assert.equal(parsed.state, 'error', 'the agent is no longer running');
+  assert.ok(parsed.failures.length >= 1, 'the orchestrator must receive the failed turn');
+  assert.ok(parsed.turns >= 1, 'the turn must be closed (onTurnEnd)');
 });

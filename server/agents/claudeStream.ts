@@ -60,7 +60,20 @@ export class ClaudeStreamAgent extends AgentRuntime {
     child.on('error', (err) => this.setState('error', err.message));
     child.on('exit', (code) => {
       this.child = null;
-      this.setState(this.stopping ? 'stopped' : 'error', this.stopping ? null : `claude exited (${code})`);
+      if (this.stopping) {
+        this.setState('stopped', null);
+        return;
+      }
+      // A CLI that ends with nothing in flight has simply stopped; one that ends during a turn has failed it.
+      // The stdin-error path already reports that failure; the exit path must too, or the turn never closes.
+      if (this.state !== 'working' && this.state !== 'waiting' && this.state !== 'starting') {
+        this.setState('stopped', null);
+        return;
+      }
+      const text = `claude exited (${code})`;
+      this.setState('error', text);
+      this.host.onFailure(classifyClaude('unknown', text));
+      this.host.onTurnEnd({ lastMessage: this.lastText, reason: 'process exited' });
     });
     // Headless Claude prints nothing until the first message; treat it as ready once spawned.
     this.setState('idle', null);
