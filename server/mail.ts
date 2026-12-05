@@ -279,8 +279,10 @@ export function receive(projectId: string, peerId: string, t: Thread, items: Ite
   }));
   const local: Thread = { ...t, projectId, peerId };
   let merged: Thread = cur ? { ...cur } : local;
+  const seen = new Set((cur?.items ?? []).map((x) => x.id));
   for (const it of items) {
-    if (cur?.items.some((x) => x.id === it.id)) continue;
+    if (seen.has(it.id)) continue;
+    seen.add(it.id);
     merged = apply(merged, it, true, peerId);
     saveItem(it, projectId);
     if (it.toRole) deliver?.(projectId, merged, it);

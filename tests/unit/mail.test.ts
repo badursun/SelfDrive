@@ -47,7 +47,7 @@ writeFileSync(
   ]),
 );
 
-const { write, receive, thread } = await import('../../server/mail.ts');
+const { write, receive, thread, onDeliver } = await import('../../server/mail.ts');
 const { saveLinks } = await import('../../server/shared.ts');
 saveLinks(projectId, [
   {
@@ -120,4 +120,16 @@ test('a write into a closed thread reopens it on both machines', async (t) => {
   assert.equal(thread(targetId)?.status, 'closed');
   receive(projectId, peerId, mirror.thread, mirror.items);
   assert.equal(thread(targetId)?.status, 'open', 'the mirrored write must reopen the peer thread');
+});
+
+test('a duplicated item id in one mirror is delivered only once', () => {
+  const delivered: string[] = [];
+  onDeliver((_projectId, _thread, it) => delivered.push(it.id));
+  try {
+    const id = 'duplicate-thread';
+    receive(projectId, peerId, base(id, 'open'), [item('dup1', id, 401), item('dup1', id, 401)]);
+    assert.deepEqual(delivered, ['dup1'], 'a known id must be ignored within the same mirror batch');
+  } finally {
+    onDeliver(null);
+  }
 });
