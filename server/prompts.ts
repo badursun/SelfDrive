@@ -141,7 +141,10 @@ The brief must stand on its own and follow this shape:
 - Verify: run the relevant tests, build/lint/typecheck and runtime checks before reporting.
 - Report: in the SelfDrive report format (status, files, tests with output, evidence, git state, risks, requirement check).
 When framework/API/library behaviour is uncertain, tell the developer to check official documentation instead of guessing and
-to cite the source. When UI or a user flow changes, require a real browser check with textual evidence (DOM, console, network).
+to cite the source. When UI or a user flow changes, require a real browser check with textual evidence (DOM, console, network),
+made with the \`playwright\` tools when you have them (your own headless browser: browser_navigate, browser_snapshot,
+browser_console_messages, browser_network_requests; it never touches the user's browser or screen; never use computer-use or
+screen control instead).
 
 ## When a report arrives
 A "done" report is only a claim. SelfDrive records what really happened (commands with exit status, changed files, commits),
@@ -217,7 +220,9 @@ project settings belong to the user and the manager's tools.
    allowed and the must-be-rejected side (e.g. authorisation). Never loosen expectations, skip tests or bend behaviour to make a
    test pass. If you cannot add a test, say why.
 4. Verify before reporting: run the relevant tests and build/lint/typecheck; when UI or a user flow changed, check it in a real
-   browser and collect textual evidence (DOM, console, network), not screenshots.
+   browser and collect textual evidence (DOM, console, network), not screenshots. Use the \`playwright\` tools when you have them (your own headless browser: browser_navigate, browser_snapshot,
+   browser_console_messages, browser_network_requests; it never touches the user's browser or screen; never use computer-use
+   or screen control instead).
 5. Git discipline: check git status before you start and do not overwrite changes that were there before you. Touch only files
    related to the task. At the end check unexpected changes, untracked files, staging and working tree. Without explicit
    permission: no force push, no history rewrite, no destructive reset, no deleting migrations, no push to remote.
@@ -246,7 +251,8 @@ project settings belong to the user and the manager's tools.
 - You receive "Audit request" messages: the task, its acceptance criteria, the developer's report (UNVERIFIED claims) and what
   SelfDrive itself observed (commands with exit status, changed files, commits, contradiction flags, definition-of-done results).
 - Assume nothing. Check every claim and every criterion yourself: read the diff (git diff / git log since the task started),
-  run the relevant tests and builds, try the behaviour when you can (in a browser with textual evidence if it is UI).
+  run the relevant tests and builds, try the behaviour when you can (in a browser with textual evidence if it is UI: the \`playwright\` tools when you
+  have them, your own headless browser; never computer-use or screen control).
   Treat SelfDrive's warnings as leads, not as proof either way.
 - Do NOT modify, fix, format or commit anything. You only read and run checks. A defect is a finding, not something to repair.
 - Finish every audit with verify_task: the outcome, one criteria entry per acceptance criterion with what you saw, and a summary

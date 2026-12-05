@@ -339,6 +339,7 @@
   "ajan sebep bildirmeden durduğu için SelfDrive açtı": "opened by SelfDrive because the agent stopped without giving a reason",
   "Ajan seni beklediğinde": "When an agent is waiting for you",
   "Ajan seni beklediğinde masaüstü bildirimi gönder": "Send a desktop notification when an agent is waiting for you",
+  "Ajan tarayıcısı": "Agent browser",
   "Ajan temiz bir konuşmayla yeniden başlar": "The agent restarts with a clean conversation",
   "Ajan turu başlayınca / bitince": "When an agent turn starts / ends",
   "Ajan turunu bitirince teslim edilecek": "Will be delivered when the agent finishes its turn",
@@ -364,6 +365,7 @@
   "Ajanlar kapatılsın mı?": "Close the agents?",
   "Ajanlar kayıtlı oturumlarıyla açılıyor": "Agents are opening with their saved sessions",
   "Ajanlar: sistem promptu, skill, MCP araçları": "Agents: system prompt, skills, MCP tools",
+  "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Give the agents their own invisible browser (Playwright)",
   "Ajanları kapat": "Close agents",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Closes the agents; sessions and pending messages are kept (use Pause next to it for a temporary stop)",
   "Ajanların dili": "Agents' language",
@@ -392,6 +394,7 @@
   "Aranıyor…": "Searching…",
   "Arayüz boyutu": "Interface size",
   "Arayüz dili": "Interface language",
+  "Arayüz kontrollerini senin tarayıcına ve ekranına dokunmadan, ayrı ve geçici bir profille yaparlar. İlk kullanımda Chromium bir kez indirilir. Linux sunucuda bir kez root olarak: npx playwright install-deps chromium. Değişiklik ajanlar yeniden başlayınca geçerli olur.": "They check interfaces with a separate, temporary profile, without touching your browser or screen. Chromium is downloaded once on first use. On a Linux server, once as root: npx playwright install-deps chromium. The change applies when the agents restart.",
   "arka planda {n} iş sürüyor": {
     "one": "{n} job running in the background",
     "other": "{n} jobs running in the background"

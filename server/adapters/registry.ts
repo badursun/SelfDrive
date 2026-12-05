@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { browserMcp } from '../browserMcp.ts';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -212,6 +213,7 @@ const codex: AdapterDef = {
     args.push(
       '-c',
       `mcp_servers.selfdrive.url=${toml(host.mcpUrl)}`,
+      ...((b) => (b ? ['-c', `mcp_servers.playwright.command=${toml(b.command)}`, '-c', `mcp_servers.playwright.args=${toml(b.args)}`, '-c', `mcp_servers.playwright.env.PATH=${toml(b.env.PATH)}`] : []))(browserMcp()),
       '-c',
       `project_doc_fallback_filenames=${toml(['CLAUDE.md'])}`,
       '-c',

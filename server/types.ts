@@ -447,6 +447,8 @@ export interface GlobalSettings {
   watchdog: { enabled: boolean; toolWarnMin: number; toolAlertMin: number; autoKillMin: number; memoryPause: boolean };
   /** Daily project report (server/report.ts) at this local time ("08:00"). */
   report: { enabled: boolean; time: string };
+  /** The agents' own headless browser (Playwright MCP, server/browserMcp.ts). */
+  agentBrowser: boolean;
 }
 
 export interface ToolInfo {

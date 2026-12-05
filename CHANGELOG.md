@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3
+
+- **The agents' own browser:** Claude and Codex agents get a headless browser of their own (Playwright MCP, a
+  throw-away profile) for UI checks with textual evidence (accessibility snapshot, console, network). It never touches
+  your browser or screen and works on servers without a display. Chromium is downloaded once on first use; on a Linux
+  server install its libraries once as root: `npx playwright install-deps chromium`. Settings → Agent browser turns it
+  off.
+
 ## 0.2.2
 
 - **Move a project to another machine:** its board (task numbers kept), comments, history, evidence, chat, waiting

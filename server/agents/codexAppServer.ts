@@ -6,6 +6,7 @@ import { AgentRuntime, chatItem, type AgentHost } from './base.ts';
 import { codexPermission } from '../adapters/codexShared.ts';
 import { SKILL_PATH } from '../config.ts';
 import { t } from '../i18n.ts';
+import { browserMcp } from '../browserMcp.ts';
 
 const THINKING = () => t('model yanıt hazırlıyor');
 const COMPACTING = () => t('konuşma sıkıştırılıyor');
@@ -67,7 +68,10 @@ export class CodexAppServerAgent extends AgentRuntime {
         sandbox: perm.sandbox,
         developerInstructions: this.host.systemPrompt,
         // Codex reads only AGENTS.md by default; let projects that keep their rules in CLAUDE.md be read too.
-        config: { mcp_servers: { selfdrive: { url: this.host.mcpUrl } }, project_doc_fallback_filenames: ['CLAUDE.md'] },
+        config: {
+          mcp_servers: { selfdrive: { url: this.host.mcpUrl }, ...((b) => (b ? { playwright: b } : {}))(browserMcp()) },
+          project_doc_fallback_filenames: ['CLAUDE.md'],
+        },
       };
       const prev = this.host.session;
       const picked = prev?.resumable && this.host.takePickedSession() === prev.sessionId;

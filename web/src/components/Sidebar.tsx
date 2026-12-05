@@ -7,7 +7,7 @@ import { SectionHead } from './SideSection.tsx';
 import { chime, useEffects } from '../flash.tsx';
 import { THEMES, useTheme } from '../theme.ts';
 import { StateDot, STATE_LABEL } from './bits.tsx';
-import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
+import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Globe, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
 import { lang, LANGS, setLang, t, tx, type Lang } from '../i18n.tsx';
 
 export function ProjectsView({
@@ -430,6 +430,16 @@ export function SettingsView() {
             {t('SelfDrive açılınca çalışan projelere otomatik devam et')}
           </label>
           <small className="muted">{t('Kapalıysa SelfDrive açıldığında ajanlar kapalı gelir; projede Aç ile kaldıkları yerden başlarlar.')}</small>
+        </Section>
+
+        <Section id="browser" icon={Globe} title={t('Ajan tarayıcısı')} summary={s.agentBrowser !== false ? t('durum::Açık') : t('durum::Kapalı')}>
+          <label className="check">
+            <input type="checkbox" checked={s.agentBrowser !== false} onChange={(e) => save({ agentBrowser: e.target.checked })} />
+            {t('Ajanlara kendi görünmez tarayıcılarını ver (Playwright)')}
+          </label>
+          <small className="muted">
+            {t('Arayüz kontrollerini senin tarayıcına ve ekranına dokunmadan, ayrı ve geçici bir profille yaparlar. İlk kullanımda Chromium bir kez indirilir. Linux sunucuda bir kez root olarak: npx playwright install-deps chromium. Değişiklik ajanlar yeniden başlayınca geçerli olur.')}
+          </small>
         </Section>
 
         <Section id="system" icon={RefreshCw} title={t('Sistem')} summary={t('güvenli güncelleme')}>

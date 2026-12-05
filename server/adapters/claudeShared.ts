@@ -1,3 +1,4 @@
+import { browserMcp } from '../browserMcp.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -21,16 +22,18 @@ export const CLAUDE_PERMISSIONS: PermissionOption[] = [
 /** Flags shared by the terminal (TUI) and chat (stream-json) launches. */
 export function claudeCommonArgs(host: AgentHost, config: AgentConfig): string[] {
   const args: string[] = [];
+  const browser = browserMcp();
   if (config.model) args.push('--model', config.model);
   if (config.effort) args.push('--effort', config.effort);
   if (config.permission === 'bypassPermissions') args.push('--dangerously-skip-permissions');
   else if (config.permission) args.push('--permission-mode', config.permission);
   args.push(
     '--mcp-config',
-    JSON.stringify({ mcpServers: { selfdrive: { type: 'http', url: host.mcpUrl } } }),
-    // SelfDrive's own tools never need a permission prompt.
+    JSON.stringify({ mcpServers: { selfdrive: { type: 'http', url: host.mcpUrl }, ...(browser ? { playwright: { type: 'stdio', ...browser } } : {}) } }),
+    // SelfDrive's own tools, and the agent's own headless browser, never need a permission prompt.
     '--allowedTools',
     'mcp__selfdrive',
+    ...(browser ? ['mcp__playwright'] : []),
     // Nobody may be at the terminal to answer an interactive question; ask the other agent instead.
     '--disallowedTools',
     'AskUserQuestion',
