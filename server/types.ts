@@ -5,6 +5,9 @@ export type Role = 'manager' | 'developer' | 'auditor';
 export const ROLES: Role[] = ['manager', 'developer', 'auditor'];
 export const ROLE_LABEL_TR: Record<Role, string> = { manager: 'Yönetici', developer: 'Yazılımcı', auditor: 'Denetçi' };
 
+/** Branch watcher data may already carry `sd/`; labels must never show it twice. */
+export const sdBranchLabel = (branch: string) => (branch.startsWith('sd/') ? branch : `sd/${branch}`);
+
 /** How the UI shows an agent: a chat transcript or a live terminal. */
 export type View = 'chat' | 'terminal';
 export const ROLE_VIEW: Record<Role, View> = { manager: 'chat', developer: 'terminal', auditor: 'chat' };

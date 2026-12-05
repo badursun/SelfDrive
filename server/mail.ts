@@ -5,7 +5,7 @@ import { bus } from './bus.ts';
 import { DATA_DIR } from './config.ts';
 import * as mesh from './mesh.ts';
 import * as shared from './shared.ts';
-import type { Role } from './types.ts';
+import { sdBranchLabel, type Role } from './types.ts';
 import { t } from './i18n.ts';
 
 /**
@@ -301,7 +301,7 @@ export async function branchEvent(projectId: string, branch: string, text: strin
     kind: 'event',
     text,
     threadId: open?.id,
-    subject: open ? undefined : t('Dal {branch}', { branch: `sd/${branch}` }),
+    subject: open ? undefined : t('Dal {branch}', { branch: sdBranchLabel(branch) }),
     branch,
   });
   if (merged) await write(projectId, { from: 'system', toRole: null, kind: 'close', text: t('main\'e birleştirildi; konu kapandı.'), threadId: r.thread.id });

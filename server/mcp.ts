@@ -6,7 +6,7 @@ import { catalog, readSkillFile, skillInfo } from './skills.ts';
 import * as db from './db.ts';
 import * as mail from './mail.ts';
 import { runtime, type ProjectRuntime } from './orchestrator.ts';
-import { TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
+import { sdBranchLabel, TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
 import { t } from './i18n.ts';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
@@ -245,7 +245,7 @@ export const TOOLS: ToolDef[] = [
       }
       const list = mail.threads(c.projectId, { closed: !!closed });
       if (!list.length) return closed ? 'No closed threads.' : 'No open threads.';
-      return list.map((t) => `${t.id} "${t.subject}"${t.branch ? ` [sd/${t.branch}]` : ''} · ${t.count} items · last: ${t.last ? `${t.last.fromName}/${t.last.fromRole}: ${t.last.text.slice(0, 120)}` : '-'}`).join('\n');
+      return list.map((t) => `${t.id} "${t.subject}"${t.branch ? ` [${sdBranchLabel(t.branch)}]` : ''} · ${t.count} items · last: ${t.last ? `${t.last.fromName}/${t.last.fromRole}: ${t.last.text.slice(0, 120)}` : '-'}`).join('\n');
     },
   },
   {

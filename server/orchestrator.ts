@@ -23,6 +23,7 @@ import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolE
 import {
   ROLE_VIEW,
   ROLES,
+  sdBranchLabel,
   type AgentLink,
   type AgentMessage,
   type Attention,
@@ -1536,14 +1537,15 @@ export class ProjectRuntime {
     let wake = false;
     for (const e of ev) {
       const who = e.branch.split('/')[1] ?? '?';
+      const label = sdBranchLabel(e.branch);
       const line =
         e.type === 'new'
-          ? `new branch sd/${e.branch} from ${who}: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+          ? `new branch ${label} from ${who}: "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
           : e.type === 'commits'
-            ? `sd/${e.branch}: ${e.count} new commit(s), last "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
+            ? `${label}: ${e.count} new commit(s), last "${e.s.subject}" (${e.s.sha.slice(0, 8)})`
             : e.type === 'merged'
-              ? `sd/${e.branch} was merged into main (${e.s.sha.slice(0, 8)})`
-              : `sd/${e.branch} was deleted`;
+              ? `${label} was merged into main (${e.s.sha.slice(0, 8)})`
+              : `${label} was deleted`;
       this.event('shared', line);
       lines.push(`- ${line}`);
       if (main ? e.type === 'new' || e.type === 'commits' : e.type === 'merged') wake = true;

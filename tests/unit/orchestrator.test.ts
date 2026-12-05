@@ -367,3 +367,30 @@ test('settings changes restart the running fallback but not unused backups', asy
     for (const id of ids) await disposeRuntime(id);
   }
 });
+
+test('shared branch notifications show the sd/ prefix once', async () => {
+  const p = db.projects.create('branch label', join(home, 'branch-label'), settings());
+  try {
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    const event = (branch: string, subject: string) => [
+      { type: 'commits' as const, branch, s: { sha: 'aaaaaaaabbbbcccc', at: Date.now(), subject, merged: false }, count: 1 },
+    ];
+
+    rt.onBranchEvents(event('laptop/control', 'control subject'));
+    const control = db.messages.list(p.id, 100).find((m) => m.text.includes('control subject'));
+    assert.ok(control, 'control: branch notification must exist');
+    assert.match(control.text, /sd\/laptop\/control/, 'a bare branch gets the sd/ prefix');
+    assert.ok(!control.text.includes('sd/sd/'), 'control: no doubled prefix');
+
+    rt.onBranchEvents(event('sd/laptop/topic', 'target subject'));
+    const target = db.messages.list(p.id, 100).find((m) => m.text.includes('target subject'));
+    assert.ok(target, 'target: branch notification must exist');
+    assert.match(target.text, /sd\/laptop\/topic: 1 new commit/, 'scanned branch is still shown with sd/');
+    assert.ok(!target.text.includes('sd/sd/'), 'a scanned sd/ branch must not be prefixed twice');
+  } finally {
+    await disposeRuntime(p.id);
+  }
+});
