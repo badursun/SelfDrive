@@ -56,6 +56,17 @@ function safeEntries(dir: string): Dirent[] {
   return readdirSync(dir, { withFileTypes: true });
 }
 
+/** Dirent knows real folders; a link is a folder only when its target is one. */
+function isFolder(base: string, d: Dirent): boolean {
+  if (d.isDirectory()) return true;
+  if (!d.isSymbolicLink()) return false;
+  try {
+    return statSync(join(base, d.name)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 export function listDir(asked: string, opts: { hidden: boolean; projects: Map<string, string> }) {
   // a path that is not on this machine (e.g. typed for another one): show the nearest folder that exists
   let base = asked;
@@ -65,6 +76,11 @@ export function listDir(asked: string, opts: { hidden: boolean; projects: Map<st
   let truncated = false;
   try {
     const all = safeEntries(base).filter((d) => opts.hidden || !d.name.startsWith('.'));
+    all.sort((a, b) => {
+      const ad = isFolder(base, a),
+        bd = isFolder(base, b);
+      return ad !== bd ? (ad ? -1 : 1) : a.name.localeCompare(b.name, 'tr', { numeric: true });
+    });
     truncated = all.length > MAX;
     entries = all.slice(0, MAX).map((d) => {
       const full = join(base, d.name);

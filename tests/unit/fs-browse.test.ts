@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -42,4 +42,18 @@ test('new folder: plain names only, never over an existing one', () => {
   assert.equal(makeDir(root, 'yeni').path, join(root, 'yeni'));
   for (const bad of ['', '..', 'a/b', '.']) assert.throws(() => makeDir(root, bad));
   assert.throws(() => makeDir(root, 'yeni'));
+});
+
+test('folder-first sorting happens before the entry limit', (t) => {
+  const big = mkdtempSync(join(tmpdir(), 'sd-fx-big-'));
+  t.after(() => rmSync(big, { recursive: true, force: true }));
+  for (let i = 0; i < 700; i++) writeFileSync(join(big, `file-${String(i).padStart(4, '0')}.txt`), 'x');
+  mkdirSync(join(big, 'z-folder'));
+
+  // The fixture is only meaningful when the folder is past the raw 600-entry cutoff.
+  assert.ok(readdirSync(big).indexOf('z-folder') >= 600, 'fixture folder must be created after 600 files');
+
+  const r = listDir(big, { hidden: false, projects: new Map() });
+  assert.equal(r.truncated, true);
+  assert.ok(r.entries.some((e) => e.name === 'z-folder'), 'folder must survive truncation');
 });
