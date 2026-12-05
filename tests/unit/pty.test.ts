@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -7,7 +7,7 @@ import { mock, test } from 'node:test';
 process.env.SELFDRIVE_HOME = mkdtempSync(join(tmpdir(), 'sd-pty-agent-'));
 process.env.SELFDRIVE_PORT = '4391';
 
-const { PtyAgent } = await import('../../server/agents/pty.ts');
+const { PtyAgent, lastAssistantFromTranscript } = await import('../../server/agents/pty.ts');
 
 function fakeAgent(failTerm: boolean) {
   const calls: string[] = [];
@@ -51,4 +51,16 @@ test('stop cancels its kill timer when SIGTERM cannot be sent', async () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+test('a malformed transcript line does not hide the last assistant message', () => {
+  const assistant = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'the real last answer' }] } });
+  const other = JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'a later user line' }] } });
+  const control = join(process.env.SELFDRIVE_HOME!, 'clean.jsonl');
+  writeFileSync(control, `${assistant}\n${other}\n`);
+  assert.equal(lastAssistantFromTranscript(control), 'the real last answer', 'control: clean transcript returns the assistant text');
+
+  const target = join(process.env.SELFDRIVE_HOME!, 'malformed.jsonl');
+  writeFileSync(target, `${assistant}\nnot-json\n${other}\n`);
+  assert.equal(lastAssistantFromTranscript(target), 'the real last answer', 'one malformed line must not hide an earlier assistant message');
 });

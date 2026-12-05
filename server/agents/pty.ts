@@ -402,19 +402,27 @@ export class PtyAgent extends AgentRuntime {
 /** Last assistant text from a Claude Code transcript (JSONL). */
 export function lastAssistantFromTranscript(path: unknown): string | null {
   if (typeof path !== 'string') return null;
+  let lines: string[];
   try {
-    const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
-    for (let i = lines.length - 1; i >= 0 && i > lines.length - 400; i--) {
-      const e = JSON.parse(lines[i]);
-      if (e.type !== 'assistant') continue;
-      const content = e.message?.content;
-      const text = Array.isArray(content)
-        ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
-        : typeof content === 'string'
-          ? content
-          : '';
-      if (text.trim()) return text.trim();
+    lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+  } catch {
+    return null;
+  }
+  for (let i = lines.length - 1; i >= 0 && i > lines.length - 400; i--) {
+    let e: any;
+    try {
+      e = JSON.parse(lines[i]);
+    } catch {
+      continue;
     }
-  } catch {}
+    if (e.type !== 'assistant') continue;
+    const content = e.message?.content;
+    const text = Array.isArray(content)
+      ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
+      : typeof content === 'string'
+        ? content
+        : '';
+    if (text.trim()) return text.trim();
+  }
   return null;
 }
