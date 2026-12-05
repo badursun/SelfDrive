@@ -97,7 +97,6 @@ export class AcpAgent extends AgentRuntime {
     if (!this.rpc || !this.sessionId) throw new Error('agent not running');
     // ACP has no system prompt field; the role brief goes in front of the first message.
     const body = this.sysPromptSent ? text : `${this.host.systemPrompt}\n\n---\n\n# SelfDrive skill\n\n${readSkill()}\n\n---\n\n${text}`;
-    this.sysPromptSent = true;
     this.lastText = null;
     this.msgItem = null;
     this.thoughtItem = null;
@@ -106,6 +105,7 @@ export class AcpAgent extends AgentRuntime {
     this.rpc
       .request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: body }] })
       .then((r) => {
+        this.sysPromptSent = true;
         this.setState('idle', null);
         this.host.onTurnEnd({ lastMessage: this.lastText, reason: `stop ${r?.stopReason ?? 'end_turn'}` });
       })
