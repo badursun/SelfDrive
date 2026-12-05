@@ -34,10 +34,11 @@ export interface ProjectReport {
 const INCIDENT = /^(limit|watchdog|fuse|error|attention|project|notice)$/;
 import { phaseOf } from './phases.ts';
 
-async function gitSince(path: string, since: number) {
+async function gitSince(path: string, since: number, until: number) {
   const after = `@${Math.floor(since / 1000)}`;
+  const before = `@${Math.floor(until / 1000)}`;
   try {
-    const { stdout } = await run('git', ['-C', path, 'log', `--since=${after}`, '--no-merges', '-n', '60', '--pretty=format:%h\t%s'], { timeout: 10_000 });
+    const { stdout } = await run('git', ['-C', path, 'log', `--since=${after}`, `--until=${before}`, '--no-merges', '-n', '60', '--pretty=format:%h\t%s'], { timeout: 10_000 });
     const commits = stdout
       .split('\n')
       .filter(Boolean)
@@ -45,7 +46,7 @@ async function gitSince(path: string, since: number) {
         const [hash, ...rest] = l.split('\t');
         return { hash, subject: rest.join('\t') };
       });
-    const { stdout: stat } = await run('git', ['-C', path, 'log', `--since=${after}`, '--no-merges', '--shortstat', '--pretty=format:'], { timeout: 10_000 });
+    const { stdout: stat } = await run('git', ['-C', path, 'log', `--since=${after}`, `--until=${before}`, '--no-merges', '--shortstat', '--pretty=format:'], { timeout: 10_000 });
     let files = 0,
       insertions = 0,
       deletions = 0;
@@ -114,7 +115,7 @@ export async function buildReport(projectId: string, since: number, until = Date
     .map((e) => ({ ts: e.ts, type: e.type, text: incidentTr(e.text) }))
     .filter((e): e is { ts: number; type: string; text: string } => !!e.text)
     .slice(-40);
-  const git = await gitSince(p.path, since);
+  const git = await gitSince(p.path, since, until);
   const phaseMap = new Map<string, { done: number; total: number }>();
   for (const t of tasks) {
     const ph = phaseOf(t.title);
