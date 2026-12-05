@@ -60,7 +60,15 @@ export async function recordClosure(projectId: string, path: string, task: Task,
       insertions = Number(stat.match(/(\d+) insertions?/)?.[1] ?? 0);
       deletions = Number(stat.match(/(\d+) deletions?/)?.[1] ?? 0);
     }
-    const dirty = (await git(path, ['status', '--porcelain'])).split('\n').filter(Boolean).map((l) => l.slice(3));
+    // Porcelain renames look like "R  old -> new"; the uncommitted path that exists now is the destination.
+    const dirty = (await git(path, ['status', '--porcelain']))
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => {
+        const p = l.slice(3);
+        const arrow = p.indexOf(' -> ');
+        return arrow < 0 ? p : p.slice(arrow + 4);
+      });
     const ref = `refs/selfdrive/task-${task.id}`;
     await git(path, ['update-ref', ref, head]).catch(() => {});
     const verdict = db.evidence.latest(projectId, task.id, 'verdict');
