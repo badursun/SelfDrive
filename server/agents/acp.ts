@@ -100,6 +100,7 @@ export class AcpAgent extends AgentRuntime {
     this.sysPromptSent = true;
     this.lastText = null;
     this.msgItem = null;
+    this.thoughtItem = null;
     this.setState('working', null);
     this.host.onTurnStart('selfdrive');
     this.rpc
