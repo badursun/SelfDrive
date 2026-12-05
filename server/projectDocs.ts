@@ -227,7 +227,9 @@ function putBlock(root: string, name: string, b: string | null) {
   const old = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const re = new RegExp(`\\n*${START}[\\s\\S]*?${END}\\n?`);
   let next: string;
-  if (re.test(old)) next = b ? old.replace(re, `\n\n${b}\n`) : old.replace(re, '\n');
+  // A replacer function, not a string: a document title may contain "$&", "$`" or "$'", which a
+  // replacement string would expand into the matched block or the surrounding file.
+  if (re.test(old)) next = b ? old.replace(re, () => `\n\n${b}\n`) : old.replace(re, '\n');
   else if (b) next = `${old.replace(/\s*$/, '')}${old.trim() ? '\n\n' : ''}${b}\n`;
   else return;
   if (next !== old) writeIn(root, name, next);

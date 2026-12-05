@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDoc, linkDoc, listDocs, removeDoc, writeDoc } from '../../server/projectDocs.ts';
+import { createDoc, linkDoc, listDocs, removeDoc, updateDoc, writeDoc } from '../../server/projectDocs.ts';
 
 const repo = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), 'sd-docs-'));
@@ -68,4 +68,20 @@ test('created documents use an extension the write path accepts', () => {
 
   const target = repo({ 'CLAUDE.md': '' });
   assert.throws(() => createDoc(target, 'notes.bak', '# Notes\n'), /yalnızca metin|text/i);
+});
+
+test('replacement patterns in document titles and hints are written literally', () => {
+  // "$&" and "$'" are String.replace replacement patterns. They reach the managed block as the
+  // replacement text, so they must be inserted literally instead of expanding the block or the file.
+  for (const patch of [{ title: 'Pricing $& rules' }, { title: "Pricing $' rules" }, { when: 'before $& migration work' }]) {
+    const dir = repo({ 'CLAUDE.md': '# My rules\nKeep it simple.\n' });
+    const doc = createDoc(dir, 'guide', '# Setup guide\n');
+    updateDoc(dir, doc, patch);
+    const claude = read(dir, 'CLAUDE.md')!;
+    const text = patch.title ?? patch.when!;
+    assert.ok(claude.includes(text), `${text} should appear literally`);
+    assert.equal(claude.match(/<!-- selfdrive:docs:start -->/g)?.length, 1, 'exactly one managed block');
+    assert.equal(claude.match(/<!-- selfdrive:docs:end -->/g)?.length, 1, 'exactly one block end');
+    assert.match(claude, /^# My rules\nKeep it simple\.\n/, 'the user-owned prefix is untouched');
+  }
 });
