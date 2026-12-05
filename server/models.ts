@@ -65,8 +65,13 @@ function find(cat: Catalog, adapter: string, id: string): { provider: string; m:
     const ms = cat[prov]?.models;
     if (!ms) return null;
     if (ms[mid]) return { provider: prov, m: ms[mid] };
-    // dated ids (claude-opus-4-5-20251101) and the like
-    const hit = Object.entries(ms).find(([k]) => k.startsWith(mid) || mid.startsWith(k));
+    // Dated ids (claude-opus-4-5-20251101) and the like: several keys may be a prefix of the
+    // requested id. The longest one is the most specific match; do not let a shorter family key
+    // win just because it appears first in the catalog.
+    let hit: [string, any] | null = null;
+    for (const [k, v] of Object.entries(ms)) {
+      if ((k.startsWith(mid) || mid.startsWith(k)) && (!hit || k.length > hit[0].length)) hit = [k, v];
+    }
     return hit ? { provider: prov, m: hit[1] } : null;
   };
   if (adapter === 'claude') {
