@@ -60,9 +60,9 @@ function userText(e: any): string | null {
   return text;
 }
 
-/** Claude keeps one JSONL per session in ~/.claude/projects/<folder with / and . turned into ->/. */
+/** Claude keeps one JSONL per session in ~/.claude/projects/<slug>; the CLI turns every non-alphanumeric path character into '-'. */
 export function claudeSessions(cwd: string): SessionInfo[] {
-  const dir = join(homedir(), '.claude', 'projects', cwd.replace(/[/.]/g, '-'));
+  const dir = join(homedir(), '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
   if (!existsSync(dir)) return [];
   const out: SessionInfo[] = [];
   for (const name of readdirSync(dir)) {

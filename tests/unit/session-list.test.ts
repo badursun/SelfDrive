@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -29,4 +29,34 @@ test('Codex sessions fall back to rollout scanning when ~/.codex is absent', asy
   // The missing folder is common on machines that only use Claude; it must behave the same.
   rmSync(codex, { recursive: true, force: true });
   assert.deepEqual(codexSessions(project), [], 'absent Codex folder must produce an empty fallback list');
+});
+
+test('Claude session lookup uses the CLI project slug for paths with spaces', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-claude-slug-'));
+  const home = join(root, 'home');
+  mkdirSync(home);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+
+  // Installed Claude Code replaces every non-alphanumeric path character with '-'.
+  const cliSlug = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
+  const transcript =
+    [JSON.stringify({ type: 'user', message: { content: 'x'.repeat(300) } }), JSON.stringify({ type: 'assistant', message: { content: 'ok' } })].join('\n') + '\n';
+  const addSession = (cwd: string, id: string) => {
+    const dir = join(home, '.claude', 'projects', cliSlug(cwd));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.jsonl`), transcript);
+  };
+  const plain = '/plainapp';
+  const spaced = '/my project';
+  addSession(plain, 'plain-session');
+  addSession(spaced, 'spaced-session');
+
+  const { claudeSessions } = await import('../../server/sessionList.ts');
+  assert.deepEqual(claudeSessions(plain).map((s) => s.id), ['plain-session'], 'plain path control');
+  assert.deepEqual(claudeSessions(spaced).map((s) => s.id), ['spaced-session'], 'path with a space');
 });
