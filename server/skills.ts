@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs';
 import { join, normalize, relative, sep } from 'node:path';
 import { DATA_DIR, ROOT } from './config.ts';
 import type { Role } from './types.ts';
@@ -130,7 +130,11 @@ function walk(dir: string, base: string, out: string[]) {
   for (const name of readdirSync(dir)) {
     if (name.startsWith('.') || name === '__pycache__') continue;
     const full = join(dir, name);
-    const st = statSync(full);
+    const st = lstatSync(full);
+    // A skill folder is user data: a link must never be followed — out of the folder it would list files the
+    // skill does not own, and around a cycle (link -> .) it makes statSync fail with ELOOP, which throws out of
+    // skillInfo() and so out of the Skills panel and every agent start. Same rule as skillImport.listFiles().
+    if (st.isSymbolicLink()) continue;
     if (st.isDirectory()) walk(full, base, out);
     else out.push(relative(base, full));
   }
