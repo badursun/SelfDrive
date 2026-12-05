@@ -145,9 +145,15 @@ export async function buildReport(projectId: string, since: number, until = Date
     doneIds.add(h.taskId);
     done.push({ id: h.taskId, title: h.title, verdict: lastVerdict(h.taskId)?.to ?? null, ts: h.ts });
   }
-  const rejected = hist
-    .filter((h) => h.kind === 'verdict' && (h.to === 'fail' || h.to === 'needs_evidence'))
-    .map((h) => ({ id: h.taskId, title: h.title, verdict: h.to!, summary: (h.text ?? '').slice(0, 300), ts: h.ts }));
+  // One row per task, like `done`: `hist` is newest first, so the first match carries the newest rejection.
+  // (A task reworked and sent back twice is still one task that came back — the UI counts these.)
+  const rejectedIds = new Set<number>();
+  const rejected: ProjectReport['rejected'] = [];
+  for (const h of hist)
+    if (h.kind === 'verdict' && (h.to === 'fail' || h.to === 'needs_evidence') && !rejectedIds.has(h.taskId)) {
+      rejectedIds.add(h.taskId);
+      rejected.push({ id: h.taskId, title: h.title, verdict: h.to!, summary: (h.text ?? '').slice(0, 300), ts: h.ts });
+    }
   const blocked = tasks
     .filter((t) => t.status === 'blocked')
     .map((t) => {

@@ -383,3 +383,30 @@ test('a Git failure that is not a timeout is not retried with the other walk', (
   const { dir, since, until } = skewedRepo('broken');
   assert.deepEqual(reportWithFakeGit('broken', dir, since, until), { commits: [], diff: null });
 });
+
+test('a task rejected twice in the window appears once, with its newest rejection', async (t) => {
+  // A deterministic clock: the report reads evidence timestamps, and the two rejections must be distinct.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T10:00:00Z') });
+  const dir = mkdtempSync(join(tmpdir(), 'sd-report-rejected-'));
+  execFileSync('git', ['init', '-q', dir]);
+  const project = db.projects.create('report-rejected', dir, {} as any);
+  const reworked = db.tasks.create(project.id, { title: 'reworked twice' }, 'user');
+  const other = db.tasks.create(project.id, { title: 'rejected once' }, 'user');
+  const accepted = db.tasks.create(project.id, { title: 'accepted' }, 'user');
+  const verdict = (taskId: number, v: string, summary: string) =>
+    db.evidence.add(project.id, { taskId, kind: 'verdict', by: 'manager', data: { verdict: v, summary } });
+
+  verdict(reworked.id, 'fail', 'first rejection');
+  t.mock.timers.setTime(Date.parse('2026-02-01T11:00:00Z'));
+  verdict(reworked.id, 'fail', 'second rejection');
+  verdict(other.id, 'needs_evidence', 'one rejection');
+  verdict(accepted.id, 'pass', 'accepted');
+
+  const report = await buildReport(project.id, Date.parse('2026-02-01T00:00:00Z'), Date.parse('2026-02-01T12:00:00Z'));
+  t.mock.timers.reset();
+
+  assert.equal(report.rejected.filter((r) => r.id === reworked.id).length, 1, 'one row per task, like the done list');
+  assert.equal(report.rejected.find((r) => r.id === reworked.id)!.summary, 'second rejection', 'the newest rejection is shown');
+  assert.ok(report.rejected.some((r) => r.id === other.id), 'control: a once-rejected task still appears');
+  assert.ok(!report.rejected.some((r) => r.id === accepted.id), 'control: a pass is not a rejection');
+});
