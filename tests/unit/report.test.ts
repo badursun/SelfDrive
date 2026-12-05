@@ -45,3 +45,66 @@ test('report commits respect the requested end time', async () => {
   const target = await buildReport(project.id, since, until);
   assert.deepEqual(target.commits.map((c) => c.subject), ['before-until']);
 });
+
+test('daily reports use the local date in the stamp', () => {
+  // Bounded child process: startReports keeps a recurring timer, so the probe must not
+  // leave mocked timers inside the test runner. It still calls the real production path.
+  const script = `
+    import { mkdtempSync } from 'node:fs';
+    import { tmpdir } from 'node:os';
+    import { join } from 'node:path';
+    import { mock } from 'node:test';
+    process.env.SELFDRIVE_HOME = mkdtempSync(join(tmpdir(), 'sd-report-stamp-'));
+    process.env.SELFDRIVE_PORT = '4399';
+    mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date('2026-12-04T18:01:00Z') });
+    try {
+      if (new Date().getDate() !== 5) throw new Error('harness: UTC+14 control failed');
+      const db = await import(process.env.SD_DB_URL);
+      const report = await import(process.env.SD_REPORT_URL);
+      db.globalSettings.set({
+        caffeinate: 'running', caffeinateDisplay: false, autoResume: false,
+        language: 'English', uiLanguage: 'en',
+        watchdog: { enabled: false, toolWarnMin: 20, toolAlertMin: 45, autoKillMin: 90, memoryPause: false },
+        report: { enabled: true, time: '08:00' },
+      });
+      const settings = {
+        heartbeatMin: 0, autopilot: false, fullAuto: false, maxAutoWakes: 0,
+        agents: {
+          manager: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+          developer: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+          auditor: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+        },
+        instructions: { manager: '', developer: '', auditor: '' },
+        auditor: false, doneChecks: [], skills: [], wipLimit: 1, phaseAdvance: 'ask',
+      };
+      const p = db.projects.create('local-stamp', process.env.SELFDRIVE_HOME, settings);
+      const t = db.tasks.create(p.id, { title: 'P01 — finished', status: 'done' }, 'system');
+      db.history.add(p.id, t.id, t.title, 'status', 'system', 'todo', 'done', null);
+      report.startReports();
+      mock.timers.tick(15_000);
+      for (let i = 0; i < 100; i++) await new Promise((r) => setImmediate(r));
+      const stored = report.storedReports(p.id);
+      if (stored.length !== 1) throw new Error('harness: expected one daily report, got ' + stored.length);
+      if (stored[0].id !== '2026-12-05') throw new Error('FAIL: daily report stamp ' + stored[0].id + ', expected local date 2026-12-05');
+      console.log('PASS: daily report stamp is the local date 2026-12-05');
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    } finally {
+      mock.timers.reset();
+    }
+    process.exit(0);
+  `;
+  const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      TZ: 'Pacific/Kiritimati',
+      SD_DB_URL: new URL('../../server/db.ts', import.meta.url).href,
+      SD_REPORT_URL: new URL('../../server/report.ts', import.meta.url).href,
+    },
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  assert.match(out, /PASS: daily report stamp is the local date 2026-12-05/);
+});

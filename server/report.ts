@@ -177,7 +177,7 @@ async function daily() {
   const due = new Date(now);
   due.setHours(h, m, 0, 0);
   if (now < due) return;
-  const stamp = due.toISOString().slice(0, 10);
+  const stamp = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
   for (const p of db.projects.list()) {
     const list = storedReports(p.id);
     if (list.some((r) => r.id === stamp)) continue;
