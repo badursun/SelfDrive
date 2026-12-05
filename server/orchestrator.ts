@@ -822,7 +822,7 @@ export class ProjectRuntime {
         kind: 'system',
         text:
           `Full-auto: no task is in todo, in progress or review${ph.current ? ` (${ph.current.phase}: ${ph.current.done}/${ph.current.total} done, ${ph.current.blocked} blocked)` : ''}, but ${where} is waiting. ` +
-          (this.settings.phaseAdvance === 'auto'
+          (this.phaseAuto()
             ? 'Review what the current phase left blocked, then promote the next tasks from backlog to todo in dependency order (a few at a time) and dispatch the first.'
             : 'Do not start the next phase on your own: call request_user with a short summary (what is done, what stays blocked and why) and ask whether to start it. Meanwhile do any unblocked work of the current phase.'),
       });
@@ -843,6 +843,11 @@ export class ProjectRuntime {
         'Full-auto: both agents are idle and the board still has open work. Review anything in review, then dispatch the next task. ' +
         'If everything left is blocked or needs the user, mark it blocked with a comment and say so in one line.',
     });
+  }
+
+  /** Full-auto means nobody is there to ask: the next phase starts by itself. "Ask first" applies only without it. */
+  private phaseAuto() {
+    return this.settings.fullAuto || this.settings.phaseAdvance === 'auto';
   }
 
   /** Short state summary for wake-ups and the project_status tool. */
@@ -869,7 +874,7 @@ export class ProjectRuntime {
       parts.push(
         `Phases: current ${ph.current.phase} ${ph.current.done}/${ph.current.total} done (${ph.current.active} active, ${ph.current.blocked} blocked, ${ph.current.backlog} in backlog)` +
           (ph.next ? `; next ${ph.next.phase}: ${ph.next.backlog} tasks waiting in backlog` : '') +
-          `; phase advance: ${this.settings.phaseAdvance === 'auto' ? 'automatic' : 'ask the user first'}`,
+          `; phase advance: ${this.phaseAuto() ? 'automatic' : 'ask the user first'}`,
       );
     if (this.settings.wipLimit > 0) parts.push(`WIP limit: ${this.settings.wipLimit} task(s) in progress at a time`);
     if (by('in_progress').length) parts.push(`In progress: ${by('in_progress').map(line).join('; ')}`);

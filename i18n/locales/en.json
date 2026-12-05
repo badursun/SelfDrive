@@ -1409,6 +1409,7 @@
   "Tam otomatik": "Full-auto",
   "TAM OTOMATİK": "FULL-AUTO",
   "Tam otomatik açık": "Full-auto on",
+  "Tam otomatik açıkken sıradaki faza kendiliğinden geçilir": "With full-auto on, the next phase starts by itself",
   "Tam otomatik kapalı": "Full-auto off",
   "Tam otomatik mod açılsın mı?": "Turn on full-auto mode?",
   "tamam": "ok",
