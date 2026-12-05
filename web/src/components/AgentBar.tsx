@@ -39,6 +39,17 @@ function LinkChips({ status }: { status: AgentStatus }) {
   );
 }
 
+/** "· 45 sn" since the running step began, ticking every second (the server sends the start, not a fixed text). */
+function Clock({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const s = Math.max(0, Math.round((now - since) / 1000));
+  return <span className="ab-clock">{' · '}{s < 90 ? t('{n} sn', { n: s }) : t('{n} dk', { n: Math.round(s / 60) })}</span>;
+}
+
 export function AgentBar({ project, role, status }: { project: Project; role: Role; status: AgentStatus }) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -161,6 +172,7 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
         // What the agent is doing, one line; a tap shows all of it.
         <button className={`ab-line s-${status.state} ${lineOpen ? 'open' : ''}`} onClick={() => setLineOpen(!lineOpen)}>
           {status.activity}
+          {status.state === 'working' && status.tool && <Clock since={status.tool.since} />}
         </button>
       )}
       </>
@@ -187,6 +199,7 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
       {status.activity ? (
         <span className={`ab-activity s-${status.state}`} title={status.activity}>
           {status.activity}
+          {status.state === 'working' && status.tool && <Clock since={status.tool.since} />}
         </span>
       ) : (
         <span className="ab-activity" />
@@ -291,6 +304,9 @@ function SessionPicker({ project, role, onClose }: { project: Project; role: Rol
   const [data, setData] = useState<{ adapter: string; current: string | null; sessions: SessionInfo[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [manual, setManual] = useState('');
+  // a pasted id, link or log line: the UUID in it
+  const manualId = manual.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0] ?? '';
   const confirm = useConfirm();
   useEffect(() => {
     api('GET', `/projects/${project.id}/agents/${role}/sessions`).then(setData).catch((e) => setError(e.message));
@@ -357,6 +373,18 @@ function SessionPicker({ project, role, onClose }: { project: Project; role: Rol
           </li>
         ))}
       </ul>
+      <form
+        className="row session-manual"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (manualId) void pick(manualId);
+        }}
+      >
+        <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t('Listede yoksa oturum kimliğini yapıştır (ör. {example})', { example: '01a2316d-5c43-…' })} />
+        <button type="submit" disabled={!manualId || !!busy}>
+          {busy === manualId && manualId ? t('Açılıyor…') : t('Bu kimlikle devam et')}
+        </button>
+      </form>
     </Modal>
   );
 }

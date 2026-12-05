@@ -59,9 +59,15 @@ function userText(e: any): string | null {
   return text;
 }
 
-/** Claude keeps one JSONL per session in ~/.claude/projects/<slug>; the CLI turns every non-alphanumeric path character into '-'. */
+/**
+ * Claude's folder for a project: the path with every character other than a letter or digit (/, ., spaces, ü…)
+ * turned into "-". "/Users/me/My Game Studio" → "-Users-me-My-Game-Studio".
+ */
+export const claudeProjectDir = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
+
+/** Claude keeps one JSONL per session in ~/.claude/projects/<claudeProjectDir(cwd)>/. */
 export function claudeSessions(cwd: string): SessionInfo[] {
-  const dir = join(homedir(), '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  const dir = join(homedir(), '.claude', 'projects', claudeProjectDir(cwd));
   if (!existsSync(dir)) return [];
   const out: SessionInfo[] = [];
   for (const name of readdirSync(dir)) {
@@ -122,6 +128,51 @@ function codexLockHolders(ids: string[]): Set<string> {
   return held;
 }
 
+/**
+ * Did this Codex conversation run commands in the folder? The Codex app starts conversations in its own folder
+ * (~/Documents/Codex/<date>/…) and then works in a project through per-command working directories, written as a
+ * path or a file:// URL. Read in chunks, stop at the first hit, remember the answer per file version.
+ */
+const ranInCache = new Map<string, { version: string; hit: boolean }>();
+export function ranIn(rollout: string, cwd: string): boolean {
+  let st;
+  try {
+    st = statSync(rollout);
+  } catch {
+    return false;
+  }
+  const version = `${st.size}:${st.mtimeMs}:${cwd}`;
+  const cached = ranInCache.get(rollout);
+  if (cached?.version === version) return cached.hit;
+  const values = [JSON.stringify(cwd).slice(0, -1), JSON.stringify(`file://${encodeURI(cwd)}`).slice(0, -1)];
+  // "cwd":"<folder>" or "cwd":"<folder>/sub…" (and the same for "workdir")
+  const needles = ['"cwd":', '"workdir":'].flatMap((k) => values.flatMap((v) => [`${k}${v}"`, `${k}${v}/`])).map((n) => Buffer.from(n));
+  const overlap = Math.max(...needles.map((n) => n.length));
+  let hit = false;
+  let fd: number | null = null;
+  try {
+    fd = openSync(rollout, 'r');
+    const buf = Buffer.alloc(8 * 1024 * 1024);
+    let pos = 0;
+    let carry = 0;
+    while (!hit) {
+      const n = readSync(fd, buf, carry, buf.length - carry, pos);
+      if (n <= 0) break;
+      const view = buf.subarray(0, carry + n);
+      hit = needles.some((x) => view.indexOf(x) >= 0);
+      pos += n;
+      carry = Math.min(overlap, view.length);
+      view.copy(buf, 0, view.length - carry);
+    }
+  } catch {
+    hit = false;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+  ranInCache.set(rollout, { version, hit });
+  return hit;
+}
+
 /** Codex's own thread index (~/.codex/state_N.sqlite): titles as the app shows them, all dates, archive state. */
 function codexSessionsFromState(cwd: string): SessionInfo[] | null {
   const dir = join(homedir(), '.codex');
@@ -145,6 +196,21 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
           ORDER BY COALESCE(updated_at_ms, updated_at * 1000) DESC LIMIT 300`,
       )
       .all(cwd) as any[];
+    // conversations started elsewhere (the Codex app's own folder) that worked in this one; resuming runs them here
+    const elsewhere = (
+      conn
+        .prepare(
+          `SELECT id, name, title, first_user_message, preview, updated_at_ms, updated_at, archived, originator, rollout_path
+             FROM threads
+            WHERE cwd != ? AND agent_role IS NULL AND source NOT LIKE '{"subagent"%'
+              AND COALESCE(updated_at_ms, updated_at * 1000) > ?
+            ORDER BY COALESCE(updated_at_ms, updated_at * 1000) DESC LIMIT 200`,
+        )
+        .all(cwd, Date.now() - 90 * 86400_000) as any[]
+    ).filter((r) => r.rollout_path && ranIn(r.rollout_path, cwd));
+    const startedElsewhere = new Set(elsewhere.map((r) => r.id));
+    rows.push(...elsewhere);
+    rows.sort((a, b) => (b.updated_at_ms ?? b.updated_at * 1000) - (a.updated_at_ms ?? a.updated_at * 1000));
     const held = codexLockHolders(rows.map((r) => r.id));
     return rows.map((r) => {
       let size = 0;
@@ -158,7 +224,9 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
         lastPrompt: r.preview ? oneLine(r.preview) : null,
         updatedAt: r.updated_at_ms ?? r.updated_at * 1000,
         size,
-        origin: /^codex_(work_)?desktop$/.test(r.originator ?? '') ? t('Codex uygulaması') : (ORIGIN[r.originator] ?? r.originator ?? null),
+        origin:
+          (/^codex_(work_)?desktop$/.test(r.originator ?? '') ? t('Codex uygulaması') : (ORIGIN[r.originator] ?? r.originator ?? null)) +
+          (startedElsewhere.has(r.id) ? ` · ${t('başka klasörde başlatılmış')}` : ''),
         archived: !!r.archived,
         openElsewhere: held.has(r.id),
       };

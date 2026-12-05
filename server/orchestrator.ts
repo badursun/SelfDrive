@@ -164,6 +164,12 @@ export class ProjectRuntime {
         return rt.pendingRestart[role];
       },
       saveSession: (id, resumable) => db.sessions.set(rt.project.id, role, cfg().adapter, id, resumable),
+      takePickedSession: () => {
+        const key = `picked:${rt.project.id}:${role}`;
+        const id = db.kv.get<string>(key);
+        if (id) db.kv.set(key, null);
+        return id || null;
+      },
       onStatus: () => {
         this.broadcastStatus(role);
         const a = this.agents[role];
@@ -263,6 +269,9 @@ export class ProjectRuntime {
     this.setRunning(true);
     this.autoWakes = 0;
     this.driveStreak = 0;
+    // An agent whose saved session last saw a pause should not go on believing it is still paused.
+    const wasPaused = this.project.hold ? [] : this.activeRoles().filter((r) => db.sessions.get(this.project.id, r, this.effective(r).adapter)?.resumable);
+    for (const r of wasPaused) this.post({ sender: 'system', recipient: r, kind: 'system', text: RESUME_TEXT, wake: false });
     for (const role of this.activeRoles()) {
       try {
         await this.startAgent(role);
@@ -852,7 +861,7 @@ export class ProjectRuntime {
         kind: 'system',
         text:
           `Full-auto: no task is in todo, in progress or review${ph.current ? ` (${ph.current.phase}: ${ph.current.done}/${ph.current.total} done, ${ph.current.blocked} blocked)` : ''}, but ${where} is waiting. ` +
-          (this.settings.phaseAdvance === 'auto'
+          (this.phaseAuto()
             ? 'Review what the current phase left blocked, then promote the next tasks from backlog to todo in dependency order (a few at a time) and dispatch the first.'
             : 'Do not start the next phase on your own: call request_user with a short summary (what is done, what stays blocked and why) and ask whether to start it. Meanwhile do any unblocked work of the current phase.'),
       });
@@ -875,6 +884,11 @@ export class ProjectRuntime {
     });
   }
 
+  /** Full-auto means nobody is there to ask: the next phase starts by itself. "Ask first" applies only without it. */
+  private phaseAuto() {
+    return this.settings.fullAuto || this.settings.phaseAdvance === 'auto';
+  }
+
   /** Short state summary for wake-ups and the project_status tool. */
   snapshot(forRole: Role = 'manager'): string {
     const tasks = db.tasks.list(this.project.id);
@@ -887,7 +901,9 @@ export class ProjectRuntime {
     const mine = db.messages.pending(this.project.id, forRole);
     const theirs = db.messages.pending(this.project.id, other(forRole));
     const running = db.subagents.list(this.project.id, 50).filter((s) => s.status === 'running');
+    const h = this.project.hold;
     const parts = [
+      `Project: ${h ? `paused (${h.state === 'pausing' ? 'agents finishing their step' : 'stopped'}); the user resumes it` : this.project.running ? 'RUNNING (not paused)' : 'stopped'}`,
       agentLine('manager'),
       agentLine('developer'),
       `Board: ${tasks.length ? (['backlog', 'todo', 'in_progress', 'review', 'blocked', 'done'] as TaskStatus[]).map((s) => `${s} ${by(s).length}`).join(', ') : 'empty'}`,
@@ -897,7 +913,7 @@ export class ProjectRuntime {
       parts.push(
         `Phases: current ${ph.current.phase} ${ph.current.done}/${ph.current.total} done (${ph.current.active} active, ${ph.current.blocked} blocked, ${ph.current.backlog} in backlog)` +
           (ph.next ? `; next ${ph.next.phase}: ${ph.next.backlog} tasks waiting in backlog` : '') +
-          `; phase advance: ${this.settings.phaseAdvance === 'auto' ? 'automatic' : 'ask the user first'}`,
+          `; phase advance: ${this.phaseAuto() ? 'automatic' : 'ask the user first'}`,
       );
     if (this.settings.wipLimit > 0) parts.push(`WIP limit: ${this.settings.wipLimit} task(s) in progress at a time`);
     if (by('in_progress').length) parts.push(`In progress: ${by('in_progress').map(line).join('; ')}`);
@@ -1467,8 +1483,9 @@ export class ProjectRuntime {
           : audits.length
             ? t('{tasks} denetleniyor', { tasks: audits.join(', ') })
             : t('çalışıyor');
-      const tool = a.tool ? ` · ${a.tool.name}${a.tool.detail ? `: ${clip(a.tool.detail, 70)}` : ''} (${ago(a.tool.since)})` : '';
-      return `${what}${tool}${runningSubs ? ` · ${runningSubs} subagent` : ''}${a.detail ? ` · ${a.detail}` : ''}${since}`;
+      // no times here: this text is sent once and would freeze ("0s"); the UI shows a running clock from tool.since
+      const tool = a.tool ? ` · ${a.tool.name}${a.tool.detail ? `: ${clip(a.tool.detail, 70)}` : ''}` : '';
+      return `${what}${tool}${runningSubs ? ` · ${runningSubs} subagent` : ''}${a.detail ? ` · ${a.detail}` : ''}`;
     }
     // idle
     if (audits.length) return `${pending.length ? t('{tasks} doğrulaması sırada — mesaj teslim edilecek', { tasks: audits.join(', ') }) : t('{tasks} doğrulaması sırada — tur başlaması bekleniyor', { tasks: audits.join(', ') })}${since}`;

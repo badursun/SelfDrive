@@ -6,12 +6,15 @@ import * as auth from './auth.ts';
 import { caffeinated } from './caffeinate.ts';
 import { DATA_DIR, ROOT } from './config.ts';
 import * as db from './db.ts';
+import { bus } from './bus.ts';
+import { hostname } from 'node:os';
+import { existsSync, statSync } from 'node:fs';
 import * as mesh from './mesh.ts';
 import { metrics } from './sysmetrics.ts';
 import { usageView } from './usage.ts';
 import { safeRestart, updateState } from './safeRestart.ts';
 import { ROLES, type Role } from './types.ts';
-import type { ProjectRuntime } from './orchestrator.ts';
+import { disposeRuntime, type ProjectRuntime } from './orchestrator.ts';
 import { t } from './i18n.ts';
 
 /**
@@ -130,6 +133,58 @@ export function localApi(runtime: (id: string) => ProjectRuntime, shutdown: () =
   r.post('/projects/:id/unhold', act((rt) => rt.unhold()));
   r.post('/projects/:id/run', act((rt) => rt.run()));
   r.post('/projects/:id/pause', act((rt) => rt.pause()));
+  // Typing to an agent from this machine's shell (as the user would in the panel).
+  r.post('/projects/:id/agents/:role/message', async (req, res) => {
+    try {
+      const role = String(req.params.role) as Role;
+      if (!db.projects.get(String(req.params.id))) return res.status(404).json({ error: 'no such project' });
+      if (!ROLES.includes(role)) throw new Error('unknown role');
+      const text = String(req.body?.text ?? '').trim();
+      if (!text) throw new Error('empty message');
+      res.json({ ok: true, result: await runtime(String(req.params.id)).userMessage(role, text) });
+    } catch (e: any) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  // Removing a project from SelfDrive (after it moved elsewhere). Its folder is left alone.
+  r.delete('/projects/:id', async (req, res) => {
+    const id = String(req.params.id);
+    if (!db.projects.get(id)) return res.status(404).json({ error: 'no such project' });
+    await disposeRuntime(id);
+    db.projects.remove(id);
+    bus.send({ type: 'projects', projects: db.projects.list() });
+    res.json({ ok: true });
+  });
+  // Moving a project between machines (the folder itself is copied separately, e.g. with rsync).
+  r.get('/projects/:id/export', (req, res) => {
+    try {
+      res.json(db.exportProject(String(req.params.id)));
+    } catch (e: any) {
+      res.status(404).json({ error: e.message });
+    }
+  });
+  r.post('/projects/import', (req, res) => {
+    try {
+      const { bundle, path } = req.body as { bundle: db.ProjectBundle; path: string };
+      if (typeof path !== 'string' || !path.startsWith('/') || !existsSync(path) || !statSync(path).isDirectory()) throw new Error(`folder not found here: ${path}`);
+      const id = db.importProject(bundle, path);
+      const hold = bundle.project.hold ? JSON.parse(String(bundle.project.hold)) : null;
+      const moved =
+        `[SelfDrive move] This project now runs on another machine (${hostname()}), folder ${path}. ` +
+        'Your earlier conversation stayed on the previous machine and is not available here. The board, task history, comments, ' +
+        'evidence and checkpoints came along unchanged; the git repository was copied with all its branches.\n' +
+        (hold?.note ? `Last note before the move: ${hold.note}\n` : '') +
+        'Before you continue: read project_status and your messages, re-read the project instructions (CLAUDE.md / AGENTS.md) and ' +
+        'the in-progress and review tasks with their comments, and check that the tools and local services the project needs work ' +
+        'on this machine. Then carry on where the work stopped.';
+      db.messages.add(id, { sender: 'system', recipient: 'manager', kind: 'system', text: moved });
+      db.messages.add(id, { sender: 'system', recipient: 'developer', kind: 'system', text: moved, wake: false });
+      bus.send({ type: 'projects', projects: db.projects.list() });
+      res.json({ ok: true, id });
+    } catch (e: any) {
+      res.status(400).json({ error: e.message });
+    }
+  });
   r.post('/safe-restart', (_req, res) => {
     void safeRestart().catch((e) => console.error('[safe-restart]', e.message));
     res.json({ ok: true });

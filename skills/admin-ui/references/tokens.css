@@ -1,0 +1,140 @@
+/*
+ * Admin UI tokens. Paste into the global stylesheet (with Tailwind: inside `@layer base`).
+ * Colours are bare HSL channels: use them as hsl(var(--x)) or hsl(var(--x) / 0.1). Never put hex here.
+ * Re-brand by changing --primary / --brand / --ring (and --selected in dark); keep text contrast >= 4.5:1.
+ */
+:root {
+  --background: 0 0% 100%;
+  --foreground: 240 10% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 10% 10%;
+  --card-header: var(--primary); /* strip on top of a PanelCard */
+  --card-header-foreground: 0 0% 100%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 10% 10%;
+  --muted: 240 5% 96%;
+  --muted-foreground: 240 4% 30%;
+  --secondary: 240 5% 96%;
+  --secondary-foreground: 240 10% 10%;
+  --accent: 240 5% 94%; /* hover surface only */
+  --accent-foreground: 240 10% 10%;
+  --primary: 220 44% 18%; /* brand primary: deep navy */
+  --primary-foreground: 0 0% 100%;
+  --selected: var(--primary); /* the current item (nav, segmented control) */
+  --selected-foreground: 0 0% 100%;
+  --brand: var(--primary); /* links, highlights, chart main series */
+  --border: 240 6% 85%;
+  --input: 240 6% 90%;
+  --ring: 220 44% 18%;
+  --destructive: 0 72% 51%; /* text and tints */
+  --destructive-fill: var(--destructive); /* button background */
+  --destructive-foreground: 0 0% 100%;
+  --success: 142 71% 45%;
+  --success-strong: 142 72% 29%; /* small text on light surfaces */
+  --warning: 38 92% 50%;
+  --warning-strong: 32 95% 34%;
+  --info: 217 91% 60%;
+  --overlay: 240 10% 10%; /* modal scrim, used at /40 */
+  --chart-1: 220 44% 18%;
+  --chart-2: 173 58% 39%;
+  --chart-3: 32 95% 44%;
+  --chart-4: 330 74% 54%;
+  --chart-5: 262 60% 55%;
+  --chart-6: 199 89% 48%;
+
+  --radius: 0.5rem; /* lg = radius, md = radius - 2px, sm = radius - 4px */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --topbar-h: 3.5rem; /* 56px */
+  --sidebar-w: 15rem; /* 240px */
+}
+
+.dark {
+  --background: 213 55.6% 7.1%;
+  --foreground: 210 100% 96.5%;
+  --card: 212 46.7% 11.8%;
+  --card-foreground: 210 100% 96.5%;
+  --card-header: 210 45.2% 16.5%;
+  --card-header-foreground: 210 100% 96.5%;
+  --popover: 212 46.7% 11.8%;
+  --popover-foreground: 210 100% 96.5%;
+  --muted: 210 63.6% 8.6%;
+  --muted-foreground: 213 21.8% 65.9%;
+  --secondary: 210 45.2% 16.5%;
+  --secondary-foreground: 210 100% 96.5%;
+  --accent: 210 45.2% 16.5%;
+  --accent-foreground: 210 100% 96.5%;
+  --primary: 210 100% 96.5%; /* filled buttons are light on dark */
+  --primary-foreground: 212 46.7% 11.8%;
+  --selected: 205 52.4% 20.6%;
+  --selected-foreground: 200 100% 76.5%;
+  --brand: 200 100% 76.5%;
+  --border: 212 30.9% 21.6%;
+  --input: 212 30.9% 21.6%;
+  --ring: 200 100% 76.5%;
+  --destructive: 0 72% 65%;
+  --destructive-fill: 0 63% 45%;
+  --destructive-foreground: 0 0% 100%;
+  --success: 142 64% 48%;
+  --success-strong: 142 64% 58%;
+  --warning: 38 92% 55%;
+  --warning-strong: 38 92% 62%;
+  --info: 217 91% 65%;
+  --overlay: 213 60% 2%;
+  --chart-1: 200 100% 76.5%;
+  --chart-2: 173 58% 55%;
+  --chart-3: 32 95% 60%;
+  --chart-4: 330 74% 68%;
+  --chart-5: 262 60% 72%;
+  --chart-6: 199 89% 64%;
+}
+
+/* Base */
+html {
+  font-family: var(--font-sans);
+}
+body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-size: 0.875rem; /* 14px UI base */
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+* {
+  border-color: hsl(var(--border));
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * Tailwind theme mapping (tailwind.config.ts → theme.extend):
+ *
+ * const c = (v: string) => `hsl(var(--${v}) / <alpha-value>)`;
+ * colors: {
+ *   background: c('background'), foreground: c('foreground'),
+ *   card: { DEFAULT: c('card'), foreground: c('card-foreground'), header: c('card-header'), 'header-foreground': c('card-header-foreground') },
+ *   popover: { DEFAULT: c('popover'), foreground: c('popover-foreground') },
+ *   muted: { DEFAULT: c('muted'), foreground: c('muted-foreground') },
+ *   secondary: { DEFAULT: c('secondary'), foreground: c('secondary-foreground') },
+ *   accent: { DEFAULT: c('accent'), foreground: c('accent-foreground') },
+ *   primary: { DEFAULT: c('primary'), foreground: c('primary-foreground') },
+ *   selected: { DEFAULT: c('selected'), foreground: c('selected-foreground') },
+ *   brand: c('brand'), border: c('border'), input: c('input'), ring: c('ring'), overlay: c('overlay'),
+ *   destructive: { DEFAULT: c('destructive'), fill: c('destructive-fill'), foreground: c('destructive-foreground') },
+ *   success: { DEFAULT: c('success'), strong: c('success-strong') },
+ *   warning: { DEFAULT: c('warning'), strong: c('warning-strong') },
+ *   info: c('info'),
+ *   chart: { 1: c('chart-1'), 2: c('chart-2'), 3: c('chart-3'), 4: c('chart-4'), 5: c('chart-5'), 6: c('chart-6') },
+ * },
+ * borderRadius: { lg: 'var(--radius)', md: 'calc(var(--radius) - 2px)', sm: 'calc(var(--radius) - 4px)' },
+ * fontFamily: { sans: ['var(--font-sans)'], mono: ['var(--font-mono)'] },
+ * darkMode: 'class'
+ *
+ * Note: a variable that points at another (--selected: var(--primary)) works with hsl(var(--selected)).
+ */

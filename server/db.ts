@@ -656,3 +656,67 @@ export const triggers = {
     return r ? toTrigger(r) : null;
   },
 };
+
+/**
+ * Moving a project to another machine: every row that belongs to it, as plain column/value objects.
+ * Agent sessions stay behind (their transcripts live on this machine); task ids are kept, since commits, documents and
+ * conversations refer to them by number.
+ */
+const OWNED = ['tasks', 'task_history', 'evidence', 'chat', 'messages', 'events', 'triggers', 'attention'] as const;
+export interface ProjectBundle {
+  format: 'selfdrive-project';
+  version: 1;
+  project: Row;
+  rows: Record<string, Row[]>;
+  kv: { key: string; value: string }[];
+}
+
+export function exportProject(id: string): ProjectBundle {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Row | undefined;
+  if (!project) throw new Error('no such project');
+  const rows: Record<string, Row[]> = {};
+  for (const t of OWNED) rows[t] = db.prepare(`SELECT * FROM ${t} WHERE project_id = ? ORDER BY id`).all(id) as Row[];
+  rows.task_comments = db.prepare('SELECT c.* FROM task_comments c JOIN tasks t ON t.id = c.task_id WHERE t.project_id = ? ORDER BY c.id').all(id) as Row[];
+  const kv = db.prepare('SELECT key, value FROM kv WHERE key LIKE ?').all(`%:${id}`) as { key: string; value: string }[];
+  return { format: 'selfdrive-project', version: 1, project, rows, kv };
+}
+
+/** Adds a project exported elsewhere, at `path` on this machine, stopped. Fails without changing anything on a clash. */
+export function importProject(b: ProjectBundle, path: string): string {
+  if (b?.format !== 'selfdrive-project' || b.version !== 1) throw new Error('not a SelfDrive project export');
+  const id = String(b.project.id);
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) throw new Error('invalid project id');
+  if (db.prepare('SELECT 1 FROM projects WHERE id = ?').get(id)) throw new Error(`project ${id} already exists here`);
+  const cols = (t: string) => new Set((db.prepare(`PRAGMA table_info(${t})`).all() as Row[]).map((c) => String(c.name)));
+  const insert = (t: string, r: Row) => {
+    const have = cols(t);
+    const keys = Object.keys(r).filter((k) => have.has(k));
+    db.prepare(`INSERT INTO ${t} (${keys.map((k) => `"${k}"`).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((k) => r[k] as any));
+  };
+  const clash = (t: string, list: Row[]) => {
+    const q = db.prepare(`SELECT 1 FROM ${t} WHERE id = ?`);
+    const hit = list.find((r) => q.get(r.id as any));
+    if (hit) throw new Error(`${t} id ${hit.id} is already used on this machine`);
+  };
+  db.exec('BEGIN');
+  try {
+    insert('projects', { ...b.project, path, running: 0, hold: null, last_active_at: Date.now() });
+    // tasks first (comments and history point at them), ids kept
+    for (const t of ['tasks', 'task_comments', ...OWNED.filter((x) => x !== 'tasks')]) {
+      const list = (b.rows[t] ?? []).map((r) => (t === 'task_comments' ? r : { ...r, project_id: id }));
+      // tasks and their comments keep their numbers, chat items their (text) ids; other rows are numbered here
+      const keep = t === 'tasks' || t === 'task_comments' || t === 'chat';
+      if (keep) clash(t, list);
+      for (const r of list) {
+        const row = keep ? r : (({ id: _id, ...rest }) => rest)(r);
+        insert(t, row);
+      }
+    }
+    for (const { key, value } of b.kv ?? []) if (key.endsWith(`:${id}`)) db.prepare('INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)').run(key, value);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return id;
+}

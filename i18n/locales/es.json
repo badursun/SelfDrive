@@ -152,6 +152,7 @@
     "one": "Añadir {n} skill (a pesar de las advertencias)",
     "other": "Añadir {n} skills (a pesar de las advertencias)"
   },
+  "{n} sn": "{n} s",
   "{n} sorun": {
     "one": "{n} problema",
     "other": "{n} problemas"
@@ -465,6 +466,7 @@
   "bana sor": "preguntarme",
   "base64 çözüp çalıştırma kalıbı": "patrón de decodificar base64 y ejecutar",
   "Başka bilgisayarlarda da SelfDrive çalışıyorsa hepsini buradan yönetebilirsin. Her proje kodunun olduğu makinede çalışır; sol üstteki makine seçiciyle ekranı o makineye çevirirsin.": "Si SelfDrive también se ejecuta en otros ordenadores, puedes gestionarlos todos desde aquí. Cada proyecto se ejecuta en la máquina donde está su código; con el selector de máquina de arriba a la izquierda cambias la pantalla a esa máquina.",
+  "başka klasörde başlatılmış": "iniciada en otra carpeta",
   "başka klasörde…": "en otra carpeta…",
   "başka uygulamada açık": "abierto en otra aplicación",
   "Başlangıç": "Inicio",
@@ -564,11 +566,13 @@
     "other": "Los {n} commits de esta tarea se revierten con \"{cmd}\": el historial no se borra, se añaden encima commits de reversión. El área de trabajo debe estar limpia. Se deja una nota al gestor."
   },
   "bu görevin commit’i yok; geri alınacak bir şey yok": "esta tarea no tiene commits; no hay nada que revertir",
+  "Bu kimlikle devam et": "Continuar con este ID",
   "Bu klasör bir git deposu değil (ya da hiç commit yok). Ortak proje için git ve bir uzak depo (origin) gerekir.": "Esta carpeta no es un repositorio git (o no tiene commits). Un proyecto compartido necesita git y un repositorio remoto (origin).",
   "Bu klasör boş.": "Esta carpeta está vacía.",
   "Bu klasör için kayıtlı oturum bulunamadı.": "No se encontraron sesiones guardadas para esta carpeta.",
   "Bu klasörde mevcut kod var (yönetici önce onu okusun)": "Esta carpeta ya tiene código (que el gestor lo lea primero)",
   "Bu klasördeki eski bir konuşmadan devam et (SelfDrive öncesi dahil)": "Continuar una conversación anterior de esta carpeta (incluidas las de antes de SelfDrive)",
+  "Bu konuşma şu an başka bir uygulamada (ör. Codex uygulaması) açık. Orada kapatıp oturumu yeniden seç.": "Esta conversación está abierta ahora en otra app (p. ej. la app de Codex). Ciérrala allí y vuelve a elegir la sesión.",
   "Bu konuşma şu an başka bir uygulamada açık (yazma kilidi tutuluyor)": "Esta conversación está abierta ahora en otra aplicación (tiene el bloqueo de escritura)",
   "bu kurulum bağlantısı geçersiz ya da süresi dolmuş.": "este enlace de instalación no es válido o ha caducado.",
   "bu makine": "esta máquina",
@@ -1055,6 +1059,7 @@
   "Konu yeniden açıldı": "Hilo reabierto",
   "Konu yeniden açıldı.": "Hilo reabierto.",
   "konularda ara…": "buscar en los hilos…",
+  "konuşma sıkıştırılıyor": "compactando la conversación",
   "Kopyala": "Copiar",
   "Kopyalandı": "Copiado",
   "Koruma": "Protección",
@@ -1098,6 +1103,7 @@
   "listede yok: {path}": "no está en la lista: {path}",
   "Listede yoksa adresi elle gir": "Si no está en la lista, introduce la dirección a mano",
   "listede yoksa model kimliğini yaz": "si no está en la lista, escribe el ID del modelo",
+  "Listede yoksa oturum kimliğini yapıştır (ör. {example})": "¿No está en la lista? Pega el ID de la sesión (p. ej. {example})",
   "Listeden çıkar": "Quitar de la lista",
   "Listeden kaldır": "Quitar de la lista",
   "Listeden sağlayıcıyı seç (ok tuşları + Enter). Abonelikle giriş bir bağlantı verir; API anahtarı da yapıştırılabilir.": "Elige el proveedor en la lista (flechas + Enter). El inicio de sesión con suscripción te da un enlace; también puedes pegar una clave de API.",
@@ -1136,6 +1142,7 @@
   "Model": "Modelo",
   "model ara…": "buscar modelo…",
   "Model seç: güç, bağlam, fiyat": "Elegir modelo: capacidad, contexto, precio",
+  "model yanıt hazırlıyor": "el modelo prepara su respuesta",
   "Modeller ve katalog alınıyor…": "Obteniendo modelos y catálogo…",
   "Nasıl devam etsin?": "¿Cómo debe continuar?",
   "Ne değişsin?": "¿Qué debe cambiar?",
@@ -1304,6 +1311,11 @@
   "Sayaç sıfırlanır, otopilot açılır, bekleyen mesajlar yöneticiye teslim edilir": "El contador se reinicia, el Piloto automático se activa y los mensajes pendientes se entregan al gestor",
   "Sebebi ve senden ne istediğini açıkça yaz": "Escribe con claridad el motivo y lo que te pide",
   "Sebep": "Motivo",
+  "Seçilen konuşma açılamadı: {error}": "No se pudo abrir la conversación elegida: {error}",
+  "Seçilen konuşmanın son {n} mesajı (önceki geçmiş Codex'te duruyor)": {
+    "one": "Último {n} mensaje de la conversación elegida (el historial anterior sigue en Codex)",
+    "other": "Últimos {n} mensajes de la conversación elegida (el historial anterior sigue en Codex)"
+  },
   "Seçilenlerden bazılarında uyarı var": "Algunas de las seleccionadas tienen advertencias",
   "Seçtiğin oturumla ajan yeniden başlar ve oradan devam eder. Çok büyük oturumlar açılırken context'i sıkıştırılabilir.": "El agente se reinicia con la sesión que elijas y continúa desde ahí. Al abrir sesiones muy grandes, puede compactarse su contexto.",
   "SelfDrive açık olduğu sürece": "Mientras SelfDrive esté abierto",
@@ -1438,6 +1450,7 @@
   "Tam otomatik": "Automático total",
   "TAM OTOMATİK": "AUTOMÁTICO TOTAL",
   "Tam otomatik açık": "Automático total activado",
+  "Tam otomatik açıkken sıradaki faza kendiliğinden geçilir": "Con el modo totalmente automático, la siguiente fase empieza sola",
   "Tam otomatik kapalı": "Automático total desactivado",
   "Tam otomatik mod açılsın mı?": "¿Activar el modo Automático total?",
   "tamam": "listo",

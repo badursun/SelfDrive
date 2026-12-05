@@ -106,9 +106,13 @@ export function Kanban({
                   ))}
                 </select>
               </label>
-              <label className="strip-ctl" title={t('Mevcut fazda yapılacak iş kalmayınca sıradaki faza nasıl geçilsin')}>
+              <label
+                className="strip-ctl"
+                title={settings.fullAuto ? t('Tam otomatik açıkken sıradaki faza kendiliğinden geçilir') : t('Mevcut fazda yapılacak iş kalmayınca sıradaki faza nasıl geçilsin')}
+              >
                 {t('Faz geçişi')}
-                <select value={settings.phaseAdvance} onChange={(e) => saveSettings({ phaseAdvance: e.target.value as 'ask' | 'auto' })}>
+                {/* full-auto: nobody is there to ask, so the next phase always starts by itself */}
+                <select value={settings.fullAuto ? 'auto' : settings.phaseAdvance} disabled={settings.fullAuto} onChange={(e) => saveSettings({ phaseAdvance: e.target.value as 'ask' | 'auto' })}>
                   <option value="ask">{t('bana sor')}</option>
                   <option value="auto">{t('otomatik')}</option>
                 </select>

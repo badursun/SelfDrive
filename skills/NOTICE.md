@@ -2,7 +2,7 @@
 
 These skills are third-party work, bundled unchanged except where the SelfDrive user edits them in the UI.
 
-Exception: `project-planning/` is SelfDrive's own (Apache-2.0, like the rest of this repository).
+Exception: `project-planning/` and `admin-ui/` are SelfDrive's own (Apache-2.0, like the rest of this repository).
 Each skill folder keeps its own license file. Sources (pinned to the commit they were copied from):
 
 | Skills | Source | Commit | License |

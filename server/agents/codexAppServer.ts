@@ -7,6 +7,9 @@ import { codexPermission } from '../adapters/codexShared.ts';
 import { SKILL_PATH } from '../config.ts';
 import { t } from '../i18n.ts';
 
+const THINKING = () => t('model yanıt hazırlıyor');
+const COMPACTING = () => t('konuşma sıkıştırılıyor');
+
 /** Codex through `codex app-server` (JSON-RPC, thread/turn model). Used for chat views. */
 /** Codex reports a hit quota as codexErrorInfo "usageLimitExceeded" (string or tagged object). */
 function isUsageLimit(err: any): boolean {
@@ -67,12 +70,25 @@ export class CodexAppServerAgent extends AgentRuntime {
         config: { mcp_servers: { selfdrive: { url: this.host.mcpUrl } }, project_doc_fallback_filenames: ['CLAUDE.md'] },
       };
       const prev = this.host.session;
+      const picked = prev?.resumable && this.host.takePickedSession() === prev.sessionId;
       let res: any;
       if (prev?.resumable) {
         try {
           res = await rpc.request('thread/resume', { threadId: prev.sessionId, ...common }, 30000);
         } catch (err: any) {
-          this.host.onEvent('agent', `${this.host.role}: could not resume thread (${err.message}), starting a new one`);
+          this.host.onEvent('agent', `${this.host.role}: could not resume thread (${err.message})${picked ? '' : ', starting a new one'}`);
+          // the user asked for THIS conversation: say why it did not open instead of quietly starting another one
+          if (picked) {
+            const busy = /active writer|already has an active/i.test(err.message);
+            const msg = busy
+              ? t('Bu konuşma şu an başka bir uygulamada (ör. Codex uygulaması) açık. Orada kapatıp oturumu yeniden seç.')
+              : t('Seçilen konuşma açılamadı: {error}', { error: err.message });
+            this.host.onChat(chatItem(this.host.role, 'error', msg));
+            this.host.saveSession(prev.sessionId, true);
+            this.setState('error', msg);
+            rpc.kill();
+            return;
+          }
         }
       }
       let fresh = false;
@@ -84,10 +100,38 @@ export class CodexAppServerAgent extends AgentRuntime {
       this.threadId = res.thread.id;
       // A new thread is written to disk only with its first turn; until then there is nothing to resume.
       this.host.saveSession(this.threadId!, !fresh);
+      if (picked && !fresh) await this.importHistory(rpc, res.itemsBackwardsCursor ?? null);
       this.setState('idle', null);
     } catch (err: any) {
       this.setState('error', err.message);
       rpc.kill();
+    }
+  }
+
+  /** A conversation picked from the list: its last messages, so the chat shows where it left off. */
+  private async importHistory(rpc: JsonRpcProcess, cursor: string | null) {
+    try {
+      const page = await rpc.request('thread/items/list', { threadId: this.threadId, cursor, sortDirection: 'desc', limit: 120 }, 30000);
+      const role = this.host.role;
+      const items = ((page?.data ?? []) as any[])
+        .slice()
+        .reverse()
+        .flatMap((e) => {
+          const it = e.item ?? {};
+          const ts = e.completedAtMs ?? e.startedAtMs ?? Date.now();
+          if (it.type === 'userMessage') {
+            const text = (it.content ?? []).map((c: any) => (c.type === 'text' ? c.text : '')).join('\n').trim();
+            return text ? [chatItem(role, 'user', text, { id: `hist-${it.id}`, ts })] : [];
+          }
+          if (it.type === 'agentMessage' && it.text?.trim()) return [chatItem(role, 'agent', it.text, { id: `hist-${it.id}`, ts })];
+          return [];
+        })
+        .slice(-40);
+      if (!items.length) return;
+      this.host.onChat(chatItem(role, 'system', t('Seçilen konuşmanın son {n} mesajı (önceki geçmiş Codex\'te duruyor)', { n: items.length }), { ts: items[0].ts - 1 }));
+      for (const c of items) this.host.onChat(c);
+    } catch (err: any) {
+      this.host.onEvent('agent', `${this.host.role}: could not load the conversation's history (${err.message})`);
     }
   }
 
@@ -145,15 +189,33 @@ export class CodexAppServerAgent extends AgentRuntime {
     }
   }
 
+  private compacting = false;
+  private waiting = false;
+
+  /** Between steps of a turn nothing streams while the model works; say so, with the time it started. */
+  private thinking() {
+    this.waiting = true;
+    this.setTool({ name: THINKING(), detail: '', since: Date.now() });
+  }
+  private stopThinking() {
+    if (!this.waiting) return;
+    this.waiting = false;
+    if (this.tool?.name === THINKING()) this.setTool(null);
+  }
+
   private onNotification(method: string, p: any) {
     switch (method) {
       case 'turn/started':
         this.turnId = p.turn?.id ?? this.turnId;
         this.lastAgentText = null;
         if (this.state !== 'working') this.setState('working', null);
+        this.thinking();
         break;
       case 'turn/completed': {
         this.turnId = null;
+        this.compacting = false;
+        this.waiting = false;
+        if (this.tool) this.setTool(null);
         if (this.threadId) this.host.saveSession(this.threadId, true);
         const status = p.turn?.status;
         if (status === 'failed') {
@@ -182,8 +244,11 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'item/completed':
         this.onItem(p.item, true);
+        // the turn goes on: the model is preparing its next step (shown with a running clock)
+        if (this.turnId && !this.compacting && !this.tool) this.thinking();
         break;
       case 'item/agentMessage/delta':
+        this.stopThinking();
         this.host.onChatDelta(p.itemId, p.delta);
         break;
       case 'thread/tokenUsage/updated': {
@@ -192,6 +257,7 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       }
       case 'thread/compacted':
+        if (this.compacting) break; // the contextCompaction item already reported it
         this.host.onCompact('done');
         break;
       case 'error':
@@ -209,6 +275,11 @@ export class CodexAppServerAgent extends AgentRuntime {
   private onItem(item: any, done: boolean) {
     const role = this.host.role;
     const status = done ? 'done' : 'running';
+    switch (item.type) {
+      case 'agentMessage':
+        if (!done) this.stopThinking();
+        break;
+    }
     switch (item.type) {
       case 'agentMessage':
         if (done) this.lastAgentText = item.text;
@@ -271,7 +342,16 @@ export class CodexAppServerAgent extends AgentRuntime {
           this.host.onSubagent({ kind: 'stop', agentId: item.agentThreadId, lastMessage: null, failed: item.kind === 'interrupted' });
         break;
       case 'contextCompaction':
-        if (done) this.host.onChat(chatItem(role, 'system', 'Context compacted', { id: item.id }));
+        if (!done) {
+          this.compacting = true;
+          this.setTool({ name: COMPACTING(), detail: '', since: Date.now() });
+          this.host.onCompact('start');
+          break;
+        }
+        this.host.onChat(chatItem(role, 'system', 'Context compacted', { id: item.id }));
+        if (this.compacting) this.host.onCompact('done');
+        this.compacting = false;
+        this.setTool(null);
         break;
     }
   }
