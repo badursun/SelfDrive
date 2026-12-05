@@ -28,6 +28,13 @@ test('only AGENTS.md: a CLAUDE.md importing it is created', () => {
   assert.match(read(dir, 'AGENTS.md')!, /selfdrive:docs:start/);
 });
 
+test('a CLAUDE.md import of a missing AGENTS.md gets the managed block in a new AGENTS.md', () => {
+  const dir = repo({ 'CLAUDE.md': '@AGENTS.md\n# My rules\n' });
+  createDoc(dir, 'project-notes', '# Project notes\n');
+  assert.match(read(dir, 'AGENTS.md') ?? '', /selfdrive:docs:start/, 'the imported file must hold the document block');
+  assert.match(read(dir, 'CLAUDE.md') ?? '', /@AGENTS\.md/, 'the user-owned import is kept');
+});
+
 test('removing every document restores the file exactly; referenced repo files are left alone', () => {
   const original = '# My rules\nKeep it simple.\n';
   const dir = repo({ 'CLAUDE.md': original, 'arch.md': '# Architecture\n' });

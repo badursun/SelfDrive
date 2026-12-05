@@ -260,6 +260,7 @@ export function syncInstructionFiles(root: string) {
     return;
   }
   if (hasAgents) putBlock(root, 'AGENTS.md', b);
+  else if (imports) writeIn(root, 'AGENTS.md', `${b}\n`); // CLAUDE.md points at it, but the file is missing
   if (hasClaude && !imports) putBlock(root, 'CLAUDE.md', b);
   if (hasClaude && imports) putBlock(root, 'CLAUDE.md', null);
   if (!hasClaude) writeIn(root, 'CLAUDE.md', '@AGENTS.md\n');
