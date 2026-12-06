@@ -172,6 +172,8 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
     child.on('close', (code) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
+      // A spawn error settles the job before close; close must not start another step or report a second outcome.
+      if (finished) return;
       if (!last) return next(i + 1);
       finish(code === 0, code === 0 ? undefined : t('npm {code} koduyla bitti', { code: String(code) }));
     });
