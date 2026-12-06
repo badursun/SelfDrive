@@ -131,7 +131,7 @@ export async function ghStatus(): Promise<{ available: boolean; detail: string }
 /** Add a write deploy key to owner/repo with this machine's gh login; a key already there counts as done. */
 export async function grant(repo: string, publicKey: string, title: string) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(t('depo adı anlaşılamadı'));
-  if (!/^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+/.test(publicKey)) throw new Error(t('geçersiz anahtar'));
+  if (!/^(?:ssh-(?:ed25519|rsa)|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/=]+/.test(publicKey)) throw new Error(t('geçersiz anahtar'));
   const tmp = join(tmpdir(), `sd-deploy-key-${process.pid}-${Date.now()}.pub`);
   writeFileSync(tmp, `${publicKey}\n`);
   try {
