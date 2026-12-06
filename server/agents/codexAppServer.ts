@@ -324,6 +324,14 @@ export class CodexAppServerAgent extends AgentRuntime {
         break;
       case 'mcpToolCall':
         this.setTool(done ? null : { name: `${item.server}.${item.tool}`, detail: '', since: Date.now() });
+        if (done)
+          this.host.onToolDone({
+            name: `${item.server}.${item.tool}`,
+            detail: JSON.stringify(item.arguments ?? {}, null, 1),
+            output: mcpResultText(item).slice(0, 3000),
+            ok: !item.error,
+            files: [],
+          });
         this.host.onChat(
           chatItem(role, 'tool', done ? mcpResultText(item).slice(0, 3000) : JSON.stringify(item.arguments ?? {}, null, 1), {
             id: item.id,

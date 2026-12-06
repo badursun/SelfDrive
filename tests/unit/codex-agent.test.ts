@@ -14,6 +14,7 @@ function harness() {
   const failures: any[] = [];
   const turns: any[] = [];
   const chats: any[] = [];
+  const tools: any[] = [];
   const host = {
     project: { id: 'p', path: '/tmp', name: 'Test' },
     role: 'developer',
@@ -34,13 +35,13 @@ function harness() {
     onEvent() {},
     onFailure: (f: any) => failures.push(f),
     onSubagent() {},
-    onToolDone() {},
+    onToolDone: (t: any) => tools.push(t),
     runningSubagents: () => 0,
     saveSession() {},
   };
   const agent = new (CodexAppServerAgent as any)(host, { adapter: 'codex', model: null, effort: null, permission: 'auto' }, '/bin/true');
   agent.threadId = 'thread-1';
-  return { agent, failures, turns, chats };
+  return { agent, failures, turns, chats, tools };
 }
 
 test('a classified Codex error survives a generic failed completion', () => {
@@ -186,4 +187,32 @@ test('a turn that starts carries the skill once and leaves the agent working', a
   // The second prompt steers the running turn, so read the last request of either kind.
   await agent.send('second');
   assert.equal(carriesSkill(calls.at(-1)?.params?.input ?? []), false, 'control: the skill is not re-attached to every turn');
+});
+
+test('a completed MCP tool call is recorded in the evidence trail', () => {
+  const h = harness();
+  h.agent.onNotification('item/completed', {
+    item: { type: 'commandExecution', id: 'shell-item', command: 'echo hi', aggregatedOutput: 'hi', exitCode: 0, status: 'completed' },
+  });
+  assert.equal(h.tools.length, 1, 'CONTROL: a completed shell call reaches the evidence trail');
+  assert.equal(h.tools[0].name, 'shell');
+
+  const item = {
+    type: 'mcpToolCall',
+    id: 'mcp-item',
+    server: 'selfdrive',
+    tool: 'kanban_get',
+    arguments: { task_id: 7 },
+    result: { content: [{ type: 'text', text: 'task found' }] },
+    status: 'completed',
+  };
+  h.agent.onNotification('item/completed', { item });
+  assert.equal(h.tools.length, 2, 'a completed MCP tool call must reach the evidence trail');
+  assert.deepEqual(h.tools[1], {
+    name: 'selfdrive.kanban_get',
+    detail: JSON.stringify(item.arguments, null, 1),
+    output: 'task found',
+    ok: true,
+    files: [],
+  });
 });
