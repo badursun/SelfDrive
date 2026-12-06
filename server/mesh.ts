@@ -307,11 +307,11 @@ function acceptPair(body: any, ip = '?', fromHere = false): { id: string; name: 
   let url: string | null = null;
   try {
     url = from.url ? checkUrl(String(from.url), via) : null;
-    // a machine elsewhere cannot point us at this machine's own ports
-    if (url && !fromHere && isLoopback(new URL(url).hostname)) throw Object.assign(new Error(t('Geçersiz geri dönüş adresi')), { status: 400 });
   } catch {
     url = null;
   }
+  // An unusable address may leave a peer one-way, but a machine elsewhere must not point us at our own ports.
+  if (url && !fromHere && isLoopback(new URL(url).hostname)) throw Object.assign(new Error(t('Geçersiz geri dönüş adresi')), { status: 400 });
   const token = randomBytes(32).toString('base64url');
   const list = peers().filter((p) => p.id !== from.id);
   list.push({
