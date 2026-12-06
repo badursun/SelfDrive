@@ -1,4 +1,5 @@
 import { browserMcp } from '../browserMcp.ts';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -60,10 +61,24 @@ export function claudeSessionExists(sessionId: string): boolean {
 /** --resume when the transcript exists, otherwise a fresh --session-id (saved, not yet resumable). */
 export function claudeSessionArgs(host: AgentHost, newId: string): string[] {
   const prev = host.session;
-  if (prev?.resumable && claudeSessionExists(prev.sessionId)) return ['--resume', prev.sessionId];
+  if (prev?.resumable && claudeSessionExists(prev.sessionId)) {
+    releaseBackgroundSession(host, prev.sessionId);
+    return ['--resume', prev.sessionId];
+  }
   if (prev?.resumable) host.onEvent('agent', `${host.role}: previous Claude session ${prev.sessionId.slice(0, 8)} has no transcript, starting a new one`);
   host.saveSession(newId, false);
   return ['--session-id', newId];
+}
+
+/**
+ * Claude Code moves a session it is told to quit mid-work into its own background daemon instead of ending it.
+ * `--resume` then refuses it ("That session is running in the background") and exits 1 at every start, so the
+ * agent never comes back. The session is the agent's own: stop the background copy (its conversation is kept).
+ * No such session → `claude stop` exits 1 at once; an older CLI without the command fails the same harmless way.
+ */
+function releaseBackgroundSession(host: AgentHost, sessionId: string) {
+  const r = spawnSync('claude', ['stop', sessionId], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.status === 0) host.onEvent('agent', `${host.role}: Claude session ${sessionId.slice(0, 8)} was still running in the background; stopped it to resume here`);
 }
 
 const post = (url: string, out = false) =>
