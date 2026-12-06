@@ -72,6 +72,40 @@ test('Codex rollout watcher keeps tailing after a transcript is truncated', () =
   assert.deepEqual(target.contexts, [[10, 100], [20, 100]], 'a new line after truncation must be read');
 });
 
+test('Codex rollout watcher follows a resumed session from an older date folder', () => {
+  const old = new Date(Date.now() - 5 * 86400_000);
+  const oldDir = join(
+    home,
+    '.codex',
+    'sessions',
+    String(old.getFullYear()),
+    String(old.getMonth() + 1).padStart(2, '0'),
+    String(old.getDate()).padStart(2, '0'),
+  );
+  mkdirSync(oldDir, { recursive: true });
+  const id = 'resumed-old-session';
+  const cwd = '/tmp/resumed-project';
+  const path = join(oldDir, `rollout-${id}.jsonl`);
+  writeFileSync(path, `${meta(id, cwd)}\n${token(10)}\n`);
+  const contexts: [number, number | null][] = [];
+  const watcher = new CodexRolloutWatcher({
+    cwd,
+    since: Date.now() - 60_000,
+    knownId: id,
+    onMain() {},
+    onContext: (used, window) => contexts.push([used, window]),
+    onSubagent() {},
+  });
+  watcher.start();
+  watcher.stop();
+  assert.deepEqual(contexts, [[10, 100]], 'the resumed transcript in an old date folder is read');
+
+  appendFileSync(path, `${token(20)}\n`);
+  watcher.start();
+  watcher.stop();
+  assert.deepEqual(contexts, [[10, 100], [20, 100]], 'new lines in the resumed session are tailed');
+});
+
 test('parseCodexRollout marks commands with a non-zero exit as failed', () => {
   const stamp = new Date().toISOString();
   const command = (name: string, output: string) => {
