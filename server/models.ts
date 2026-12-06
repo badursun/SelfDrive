@@ -123,7 +123,8 @@ export async function modelsFor(adapterId: string): Promise<ModelRow[]> {
       release: m?.release_date ?? null,
       billing,
       limits7d: hits.filter((t) => t > now - 7 * DAY).length,
-      limits30d: hits.length,
+      // Only the model that just hit a limit is pruned by the writer; old hits on other models stay in kv.
+      limits30d: hits.filter((t) => t > now - 30 * DAY).length,
     };
   });
 }

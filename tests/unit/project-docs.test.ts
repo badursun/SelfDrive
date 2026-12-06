@@ -70,6 +70,16 @@ test('created documents use an extension the write path accepts', () => {
   assert.throws(() => createDoc(target, 'notes.bak', '# Notes\n'), /yalnızca metin|text/i);
 });
 
+test('creating a document requires a real name, not an undefined string', () => {
+  const dir = repo({ 'CLAUDE.md': '' });
+  assert.throws(() => createDoc(dir, undefined as any, '# Missing\n'), /Ad gerekli|Name is required/i);
+  assert.equal(read(dir, 'docs/agents/undefined.md'), null, 'no file named "undefined" may be created');
+
+  const control = repo({ 'CLAUDE.md': '' });
+  const path = createDoc(control, 'valid-name.md', '# Valid\n');
+  assert.equal(path, 'docs/agents/valid-name.md', 'control: a real name still creates the document');
+});
+
 test('replacement patterns in document titles and hints are written literally', () => {
   // "$&" and "$'" are String.replace replacement patterns. They reach the managed block as the
   // replacement text, so they must be inserted literally instead of expanding the block or the file.

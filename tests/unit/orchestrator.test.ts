@@ -603,6 +603,44 @@ test('a forced pause cuts the turn of an agent waiting for an approval', async (
   assert.equal(cut, 1, '"Stop now" must cut a turn blocked on an approval');
 });
 
+test('stopping an agent cancels its scheduled retry wake-up', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  const failure = { kind: 'transient' as const, code: 'proof', text: 'temporary provider error', resetsAt: null };
+  const resumeCount = (projectId: string) =>
+    db.messages.list(projectId, 50).filter((m) => m.kind === 'resume' && m.sender === 'system').length;
+  const make = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.agents.developer = { state: 'idle', canSteer: false, approvals: new Map(), send: async () => {}, stop: async () => {} };
+    return { p, rt };
+  };
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  try {
+    const control = make('retry-control');
+    control.rt.host('developer').onFailure(failure);
+    mock.timers.tick(30_001);
+    await settle();
+    assert.equal(resumeCount(control.p.id), 1, 'control: an unstopped agent still gets its retry wake-up');
+
+    const target = make('retry-target');
+    target.rt.host('developer').onFailure(failure);
+    await target.rt.stopAgent('developer');
+    mock.timers.tick(30_001);
+    await settle();
+    assert.equal(resumeCount(target.p.id), 0, 'a stopped agent must not be woken by a retry timer left running');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+    mock.timers.reset();
+  }
+});
+
 test('stopping the auditor releases its in-flight audit', async () => {
   const scenario = async (name: string, stopRole: 'auditor' | 'developer') => {
     const p = db.projects.create(name, join(home, name), { ...settings(), auditor: true });

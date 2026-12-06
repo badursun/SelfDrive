@@ -25,12 +25,13 @@ export interface Failure {
 }
 
 /** Backoff before each retry of the same agent; after the last one the chain moves on. */
-export const RETRY_DELAYS = (process.env.SELFDRIVE_RETRY_DELAYS ?? '')
+// Overrides (tests only) must contain only usable delays: a NaN or zero would schedule an immediate retry
+// and still count as another attempt, so filter once and use the filtered list for both retries and their cap.
+const override = (process.env.SELFDRIVE_RETRY_DELAYS ?? '')
   .split(',')
   .map(Number)
-  .filter((n) => n > 0).length
-  ? process.env.SELFDRIVE_RETRY_DELAYS!.split(',').map(Number) // tests only
-  : [30_000, 120_000, 300_000];
+  .filter((n) => Number.isFinite(n) && n > 0);
+export const RETRY_DELAYS = override.length ? override : [30_000, 120_000, 300_000];
 export const MAX_LINKS = 5;
 
 const LIMIT_TEXT = /hit your .*limit|usage limit|limit reached|quota|insufficient[_ ]?(credit|balance|funds|quota)|out of credits|spend limit|budget exceeded/i;

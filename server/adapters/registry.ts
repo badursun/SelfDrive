@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { browserMcp } from '../browserMcp.ts';
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -43,7 +43,16 @@ export interface AdapterDef {
 const EXTRA_PATHS = [TOOLS_BIN, join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.bun/bin'), join(homedir(), '.opencode/bin')];
 
 export function resolveBin(command: string): string | null {
-  if (command.includes('/')) return existsSync(command) ? command : null;
+  if (command.includes('/')) {
+    // An explicit path is still a command: a plain file (or a directory) is not a binary we can spawn.
+    try {
+      if (statSync(command).isFile()) {
+        accessSync(command, constants.X_OK);
+        return command;
+      }
+    } catch {}
+    return null;
+  }
   for (const dir of [...(process.env.PATH ?? '').split(delimiter), ...EXTRA_PATHS]) {
     if (!dir) continue;
     const p = join(dir, command);

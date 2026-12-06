@@ -36,6 +36,8 @@ export async function apiAt<T = any>(on: string | null, method: string, path: st
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
+  // A paired-machine screen still uses this browser's session cookie; a 401 is session loss here too.
+  if (res.status === 401 && !path.startsWith('/auth/')) unauthorized.forEach((l) => l());
   if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
   return data as T;
 }

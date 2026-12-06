@@ -191,6 +191,42 @@ test('an empty Codex state index does not hide a rollout conversation', async (t
   assert.deepEqual(codexSessions(cwd).map((s) => s.id), ['sess-1'], 'an empty state index must not hide the rollout');
 });
 
+test('Codex threads without an originator have no origin label', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-codex-origin-'));
+  const home = join(root, 'home');
+  mkdirSync(home);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+  const cwd = '/codex-origin-project';
+  const codex = join(home, '.codex');
+  mkdirSync(codex, { recursive: true });
+  const rollout = join(codex, 'rollout.jsonl');
+  writeFileSync(rollout, JSON.stringify({ type: 'session_meta', payload: { id: 'x', cwd } }) + '\n');
+  const db = new DatabaseSync(join(codex, 'state_5.sqlite'));
+  db.exec(`CREATE TABLE threads (
+    id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT, preview TEXT,
+    updated_at_ms INTEGER, updated_at INTEGER, archived INTEGER, originator TEXT, rollout_path TEXT,
+    cwd TEXT, agent_role TEXT, source TEXT
+  )`);
+  const insert = db.prepare(`INSERT INTO threads
+    (id, name, title, first_user_message, preview, updated_at_ms, updated_at, archived, originator, rollout_path, cwd, agent_role, source)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const row = (id: string, originator: string | null) => insert.run(id, id, null, 'first', 'last', Date.now(), null, 0, originator, rollout, cwd, null, '{}');
+  row('known-origin', 'codex-tui');
+  row('no-origin', null);
+  db.close();
+
+  const { codexSessions } = await import('../../server/sessionList.ts');
+  const byId = new Map(codexSessions(cwd).map((s) => [s.id, s]));
+  assert.equal(byId.get('known-origin')?.origin, 'Codex CLI', 'control: a known origin keeps its label');
+  const origin = byId.get('no-origin')?.origin;
+  assert.ok(origin === null || origin === undefined, `a thread with no originator must have no origin label, got ${JSON.stringify(origin)}`);
+});
+
 test('a real Claude prompt starting with "<" is not hidden from the session list', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'sd-claude-lt-'));
   const home = join(root, 'home');

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import * as pty from 'node-pty';
@@ -50,7 +50,8 @@ export function open(cwd?: string, cols = 120, rows = 32): ShellView {
   // finished ones do not count against the limit
   for (const [id, s] of shells) if (s.exit !== null) shells.delete(id);
   if (shells.size >= MAX) throw new Error(t('En fazla {n} terminal açık olabilir; birini kapat', { n: MAX }));
-  const dir = cwd && existsSync(cwd) ? cwd : homedir();
+  // A path can exist and still be a file (or a broken link to one); pty needs a real working directory.
+  const dir = cwd && statSync(cwd, { throwIfNoEntry: false })?.isDirectory() ? cwd : homedir();
   const sh = loginShell();
   const p = pty.spawn(sh, ['-l'], {
     name: 'xterm-256color',
