@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const DATA_DIR = process.env.SELFDRIVE_HOME ?? join(homedir(), '.selfdrive');
+export const DATA_DIR = process.env.SELFDRIVE_HOME || join(homedir(), '.selfdrive');
 export const HOST = '127.0.0.1';
 export const PORT = Number(process.env.SELFDRIVE_PORT ?? 1881);
 export const WEB_DEV_PORT = 5317;
