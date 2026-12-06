@@ -439,7 +439,10 @@ export function meshRouter(api: express.Router) {
     try {
       const addr = req.socket.remoteAddress ?? '?';
       const h = req.headers;
-      const fromHere = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr) && !h['x-forwarded-for'] && !h['cf-connecting-ip'] && !h['x-real-ip'] && !h['forwarded'];
+      // A proxy header is evidence of a relay even when its value is empty; check presence, not truthiness.
+      const fromHere =
+        ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr) &&
+        !(['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip', 'forwarded'] as const).some((name) => Object.hasOwn(h, name));
       res.json(acceptPair(req.body, addr, fromHere));
     } catch (e: any) {
       res.status(e.status ?? 400).json({ error: e.message });

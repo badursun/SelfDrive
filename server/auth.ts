@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import type { IncomingMessage } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './config.ts';
@@ -110,10 +110,15 @@ export function clientIp(req: IncomingMessage): string {
   return fwd || req.socket.remoteAddress || '?';
 }
 
+const PROXY_HEADERS = ['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip', 'forwarded'] as const;
+
+/** A proxy header is evidence of a relay even when its value is empty; check presence, not truthiness. */
+const hasProxyHeaders = (headers: IncomingHttpHeaders): boolean => PROXY_HEADERS.some((name) => Object.hasOwn(headers, name));
+
 /** A request from this Mac itself, not relayed by a tunnel or proxy. */
 export function isLocal(req: IncomingMessage): boolean {
   const h = req.headers;
-  if (h['x-forwarded-for'] || h['cf-connecting-ip'] || h['x-real-ip'] || h['forwarded']) return false;
+  if (hasProxyHeaders(h)) return false;
   const addr = req.socket.remoteAddress ?? '';
   const host = String(h.host ?? '').replace(/:\d+$/, '');
   return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr) && ['127.0.0.1', 'localhost', '[::1]'].includes(host);
