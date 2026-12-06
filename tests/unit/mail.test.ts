@@ -200,3 +200,52 @@ test('a mirror with more than 200 items is stored in full', async () => {
   const t = thread(w.thread.id);
   assert.ok(t?.items.some((i) => i.id === `cap-${stamp}-200`), 'the last item of a 201-item mirror must not be cut');
 });
+
+test('mailbox search treats SQL wildcard characters as literal user text', (t) => {
+  const searchProject = 'literal-search';
+  const fixture = new DatabaseSync(join(home, 'selfdrive.db'));
+  const add = (id: string, subject: string, status: 'open' | 'closed', branch: string | null, text: string, updatedAt: number) => {
+    fixture
+      .prepare(
+        `INSERT INTO mail_threads
+          (id, project_id, peer_id, subject, status, waiting_on, opened_node, opened_name, opened_role, branch, created_at, updated_at, closed_at, closed_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, searchProject, peerId, subject, status, null, peerId, 'Peer', 'user', branch, 1, updatedAt, status === 'closed' ? 2 : null, status === 'closed' ? 'Peer · user' : null);
+    fixture
+      .prepare(
+        `INSERT INTO mail_items
+          (id, thread_id, project_id, from_node, from_name, from_role, to_role, kind, text, ts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(`${id}-item`, id, searchProject, peerId, 'Peer', 'user', null, 'message', text, 1);
+  };
+
+  add('percent', 'Save 100%', 'open', null, 'discount discussion', 5);
+  add('underscore', 'Release plan', 'open', 'sd/laptop/release_1', 'ready', 4);
+  add('bang', 'Review', 'open', null, 'Important!', 3);
+  add('plain', 'Plain thread', 'open', null, 'nothing special', 2);
+  add('hundred', '100 tasks', 'open', null, 'count only', 1);
+  add('closed-percent', 'Archived 100%', 'closed', null, 'archived discount', 7);
+  add('closed-plain', 'Archived plain', 'closed', null, 'archived note', 6);
+
+  t.after(() => {
+    fixture.prepare('DELETE FROM mail_items WHERE project_id = ?').run(searchProject);
+    fixture.prepare('DELETE FROM mail_threads WHERE project_id = ?').run(searchProject);
+    fixture.close();
+  });
+
+  const ids = (opts: { closed?: boolean; q?: string } = {}) => threads(searchProject, opts).map((th) => th.id).sort();
+  assert.deepEqual(ids(), ['bang', 'hundred', 'percent', 'plain', 'underscore'], 'control: unfiltered open list');
+  assert.deepEqual(ids({ closed: true }), ['closed-percent', 'closed-plain'], 'control: unfiltered archive');
+  assert.deepEqual(ids({ q: 'plain' }), ['plain'], 'control: ordinary subject search');
+  assert.deepEqual(ids({ q: 'nothing' }), ['plain'], 'control: ordinary item-text search');
+  assert.deepEqual(ids({ q: 'no-such' }), [], 'control: a missing literal has no matches');
+
+  assert.deepEqual(ids({ q: '%' }), ['percent'], 'FAIL: a literal percent search returned unrelated open threads');
+  assert.deepEqual(ids({ q: '_' }), ['underscore'], 'FAIL: a literal underscore search returned unrelated open threads');
+  assert.deepEqual(ids({ q: '!' }), ['bang'], 'FAIL: the literal escape-character search did not match its own thread');
+  assert.deepEqual(ids({ q: '100%' }), ['percent'], 'FAIL: a mixed literal/wildcard query also matched a thread without the percent sign');
+  assert.deepEqual(ids({ q: ' % ' }), ['percent'], 'boundary: trimmed wildcard query must still be literal');
+  assert.deepEqual(ids({ closed: true, q: '%' }), ['closed-percent'], 'FAIL: archive wildcard search returned unrelated archived threads');
+});

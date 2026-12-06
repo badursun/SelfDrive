@@ -117,13 +117,15 @@ const toItem = (r: Row): Item => ({
 
 export function threads(projectId: string, opts: { closed?: boolean; q?: string } = {}): (Thread & { last: Item | null; count: number })[] {
   const q = opts.q?.trim();
+  // A mailbox search is literal text: escape LIKE wildcards and the chosen escape character.
+  const pattern = q ? `%${q.replace(/[!%_]/g, (c) => `!${c}`)}%` : '';
   const rows = db
     .prepare(
       `SELECT t.* FROM mail_threads t WHERE t.project_id = ? AND t.status = ?${
-        q ? ' AND (t.subject LIKE ? OR t.branch LIKE ? OR EXISTS (SELECT 1 FROM mail_items i WHERE i.thread_id = t.id AND i.text LIKE ?))' : ''
+        q ? " AND (t.subject LIKE ? ESCAPE '!' OR t.branch LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM mail_items i WHERE i.thread_id = t.id AND i.text LIKE ? ESCAPE '!'))" : ''
       } ORDER BY t.updated_at DESC LIMIT 300`,
     )
-    .all(projectId, opts.closed ? 'closed' : 'open', ...(q ? [`%${q}%`, `%${q}%`, `%${q}%`] : [])) as Row[];
+    .all(projectId, opts.closed ? 'closed' : 'open', ...(q ? [pattern, pattern, pattern] : [])) as Row[];
   return rows.map((r) => {
     const t = toThread(r);
     const last = db.prepare('SELECT * FROM mail_items WHERE thread_id = ? ORDER BY ts DESC LIMIT 1').get(t.id) as Row | undefined;
