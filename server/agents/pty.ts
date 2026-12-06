@@ -134,6 +134,11 @@ export class PtyAgent extends AgentRuntime {
       this.watcher = null;
       for (const id of [...this.approvals.keys()]) this.resolveApproval(id, 'deny');
       this.onOutput(`\r\n\x1b[90m[selfdrive] process exited (${exitCode})\x1b[0m\r\n`);
+      // onOutput sees the pre-exit state and may arm a fresh quiet/dialog timer; a dead process has no turn left.
+      if (this.quietTimer) clearTimeout(this.quietTimer);
+      if (this.dialogTimer) clearTimeout(this.dialogTimer);
+      this.quietTimer = null;
+      this.dialogTimer = null;
       this.host.onEvent('agent', `${this.host.role} exited (${exitCode})`);
       this.setState(this.stopping || exitCode === 0 ? 'stopped' : 'error', this.stopping ? null : `exit ${exitCode}`);
     });
