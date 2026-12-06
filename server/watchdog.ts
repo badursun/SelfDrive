@@ -150,7 +150,10 @@ async function tick() {
     }
   } else {
     pressureSince = null;
-    if (pressure > 0 && pressure <= 1) calmSince ??= Date.now();
+    // Recovery needs an uninterrupted normal window: pressure 1 is normal, 0 is unknown and 2+ is a warning.
+    // Any other reading restarts the three-minute timer.
+    if (pressure === 1) calmSince ??= Date.now();
+    else calmSince = null;
     if (memoryHeld.size && calmSince && Date.now() - calmSince > 3 * 60_000) {
       for (const id of [...memoryHeld]) {
         memoryHeld.delete(id);
