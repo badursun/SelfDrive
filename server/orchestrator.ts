@@ -711,6 +711,10 @@ export class ProjectRuntime {
       // Not while waiting: the approval dialog owns the terminal, so steering text would be typed into the
       // permission prompt. The message stays pending and is delivered when the turn resumes (as delivery says).
       batch = pending.filter((m) => m.steer);
+      // A settings restart waits for this turn to end, and every steered note extends the turn: with a busy
+      // manager it never ends and the new settings never apply. Only the user's words and the pause notice go
+      // in; the rest is delivered right after the restart (onTurnEnd pumps again).
+      if (this.pendingRestart[role]) batch = batch.filter((m) => m.sender === 'user' || isPauseNotice(m));
     }
     if (!batch.length) return;
 

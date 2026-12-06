@@ -1066,3 +1066,39 @@ test('a message is not typed into an open approval dialog', async () => {
     await disposeRuntime(project.id);
   }
 });
+
+test('a pending settings restart stops steering agent notes so the turn can end', async () => {
+  const ids: string[] = [];
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  const make = async (name: string, pending: boolean) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    const sent: string[] = [];
+    rt.agents.developer = { state: 'working', canSteer: true, send: async (t: string) => void sent.push(t), stop: async () => {} };
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.scheduleDrive = () => {};
+    rt.pendingRestart.developer = pending;
+    return { rt, sent };
+  };
+  try {
+    const control = await make('steer-restart-control', false);
+    control.rt.post({ sender: 'manager', recipient: 'developer', kind: 'note', text: 'keep going', steer: true });
+    await settle();
+    assert.equal(control.sent.length, 1, 'control: a manager note steers into a working turn');
+
+    const target = await make('steer-restart-target', true);
+    target.rt.post({ sender: 'manager', recipient: 'developer', kind: 'note', text: 'keep going', steer: true });
+    await settle();
+    assert.equal(target.sent.length, 0, 'a manager note must wait while a settings restart is pending');
+    assert.equal(db.messages.pending(target.rt.project.id, 'developer').length, 1, 'the note stays pending for after the restart');
+    await target.rt.userMessage('developer', 'from the user');
+    await settle();
+    assert.equal(target.sent.length, 1, "the user's own words still steer in");
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
