@@ -21,6 +21,7 @@ let mem: { at: number; data: Catalog } | null = null;
 async function catalog(): Promise<Catalog | null> {
   if (mem && Date.now() - mem.at < DAY) return mem.data;
   const fresh = existsSync(CATALOG) && Date.now() - statSync(CATALOG).mtimeMs < DAY;
+  let fetched = false;
   if (!fresh) {
     try {
       const res = await fetch(URL, { signal: AbortSignal.timeout(20_000) });
@@ -28,12 +29,15 @@ async function catalog(): Promise<Catalog | null> {
         const text = await res.text();
         JSON.parse(text); // only keep what parses
         writeFileSync(CATALOG, text);
+        fetched = true;
       }
     } catch {}
   }
   try {
-    mem = { at: Date.now(), data: JSON.parse(readFileSync(CATALOG, 'utf8')) };
-    return mem.data;
+    const data: Catalog = JSON.parse(readFileSync(CATALOG, 'utf8'));
+    // A failed refresh may serve stale facts, but must not start a new cache lifetime.
+    if (fresh || fetched) mem = { at: Date.now(), data };
+    return data;
   } catch {
     return null;
   }
