@@ -287,6 +287,7 @@ export function receive(projectId: string, peerId: string, t: Thread, items: Ite
     fromName: cut(it.fromName, 80),
     fromRole: (['manager', 'developer', 'auditor', 'user', 'system'] as string[]).includes(it.fromRole as string) ? it.fromRole : 'system',
     toRole: it.toRole && (['manager', 'developer', 'auditor'] as string[]).includes(it.toRole) ? it.toRole : null,
+    kind: (['message', 'request', 'reply', 'event', 'close', 'reopen'] as string[]).includes(it.kind) ? it.kind : 'message',
     text: cut(it.text, 8000),
     ts: Number(it.ts) || Date.now(),
   }));
