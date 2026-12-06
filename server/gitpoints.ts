@@ -67,7 +67,8 @@ export async function recordClosure(projectId: string, path: string, task: Task,
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
       dirty.push(e.slice(3));
-      if (e[0] === 'R' || e[0] === 'C') i++; // skip the old path of a rename/copy
+      // R/C can be in either status column; -z emits the source as a separate record.
+      if (e[0] === 'R' || e[0] === 'C' || e[1] === 'R' || e[1] === 'C') i++;
     }
     const ref = `refs/selfdrive/task-${task.id}`;
     await git(path, ['update-ref', ref, head]).catch(() => {});

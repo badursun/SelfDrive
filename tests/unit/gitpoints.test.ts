@@ -56,3 +56,39 @@ test('task points unquote porcelain paths with spaces', async () => {
   await recordClosure('quoted-rename', renamed, task(4), 'user');
   assert.deepEqual(taskPoints('quoted-rename')[0].dirty, ['new name.txt'], 'a quoted rename destination is unquoted');
 });
+
+test('task points keep only the destination of a worktree rename made with git add -N', async (t) => {
+  const repos: string[] = [];
+  t.after(() => {
+    for (const dir of repos) rmSync(dir, { recursive: true, force: true });
+  });
+  const repo = () => {
+    const dir = makeRepo();
+    repos.push(dir);
+    return dir;
+  };
+  const dirty = async (projectId: string, cwd: string, id: number) => {
+    await recordClosure(projectId, cwd, task(id), 'user');
+    const points = taskPoints(projectId);
+    assert.equal(points.length, 1, `setup: recordClosure must record a point for ${projectId}`);
+    return points[0].dirty;
+  };
+
+  // Control: an index rename whose destination is also modified in the worktree uses "RM".
+  const control = repo();
+  git(control, 'mv', 'old.txt', 'renamed.md');
+  writeFileSync(join(control, 'renamed.md'), 'changed');
+  assert.deepEqual(await dirty('worktree-rename-control', control, 5), ['renamed.md'], 'control: staged rename modified in worktree');
+
+  // With "-z", " R renamed.md<NUL>old.txt<NUL>" carries the source as a separate record;
+  // an R/C in either status column must make the parser skip that source.
+  const target = repo();
+  rmSync(join(target, 'old.txt'));
+  writeFileSync(join(target, 'renamed.md'), 'old');
+  git(target, 'add', '-N', 'renamed.md');
+  assert.deepEqual(
+    await dirty('worktree-rename-target', target, 6),
+    ['renamed.md'],
+    'FAIL: a worktree rename in the second status column left its source record as a bogus dirty path',
+  );
+});
