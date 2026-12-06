@@ -57,7 +57,6 @@ const CODEX_TRANSIENT = new Set([
   'serverOverloaded',
   'flexUnavailable',
   'policyCapacityUnavailable',
-  'internalServerError',
   'httpConnectionFailed',
   'responseStreamConnectionFailed',
   'responseStreamDisconnected',
@@ -70,9 +69,16 @@ export function classifyCodex(info: unknown, message: string): Failure {
   const text = firstLine(message) || code;
   if (CODEX_LIMIT.has(code)) return { kind: 'limit', code, text, resetsAt: parseResetText(message) };
   if (code === 'unauthorized') return { kind: 'auth', code, text, resetsAt: null };
+  // An upstream/internal error can carry provider-specific limit, auth or model text. Classify that text;
+  // only an otherwise opaque internal-server error stays transient.
+  if (code === 'internalServerError') {
+    const byText = classifyText(message, code);
+    if (byText.kind === 'task' && !byText.badModel) return { kind: 'transient', code, text, resetsAt: null };
+    return byText;
+  }
   if (CODEX_TRANSIENT.has(code)) return { kind: 'transient', code, text, resetsAt: null };
   if (code === 'modelNotFound') return { kind: 'task', code, text, resetsAt: null, badModel: true };
-  if (code === 'other' || code === 'internalServerError') return classifyText(message, code);
+  if (code === 'other') return classifyText(message, code);
   return { kind: 'task', code, text, resetsAt: null };
 }
 

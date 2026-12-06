@@ -58,6 +58,44 @@ test('a classified Codex error survives a generic failed completion', () => {
   assert.equal(target.failures[0]?.kind, 'limit', 'generic completion must not erase the classified error');
 });
 
+test('an upstream Codex internalServerError keeps provider-specific failure classes', () => {
+  const explicit = harness();
+  explicit.agent.onNotification('error', { error: { codexErrorInfo: 'usageLimitExceeded', message: "You've hit your usage limit · resets 3:45pm" } });
+  assert.equal(explicit.failures[0]?.kind, 'limit', 'control: an explicit usage limit stays a limit');
+
+  const genericCode = harness();
+  genericCode.agent.onNotification('error', { error: { codexErrorInfo: 'other', message: "You've hit your usage limit · resets 3:45pm" } });
+  assert.equal(genericCode.failures[0]?.kind, 'limit', 'control: a generic code classifies its message text');
+
+  const serverError = harness();
+  serverError.agent.onNotification('error', { error: { codexErrorInfo: 'internalServerError', message: 'Internal server error (500)' } });
+  assert.equal(serverError.failures[0]?.kind, 'transient', 'control: a generic upstream 500 remains transient');
+
+  const opaque = harness();
+  opaque.agent.onNotification('error', { error: { codexErrorInfo: 'internalServerError', message: 'upstream request failed' } });
+  assert.equal(opaque.failures[0]?.kind, 'transient', 'control: an opaque upstream failure stays transient');
+
+  const target = harness();
+  target.agent.onNotification('error', {
+    error: { codexErrorInfo: 'internalServerError', message: "You've hit your usage limit · resets 3:45pm" },
+  });
+  assert.equal(
+    target.failures[0]?.kind,
+    'limit',
+    'FAIL: internalServerError hid provider limit text and would retry the exhausted agent instead of pausing/falling back',
+  );
+  assert.ok(target.failures[0]?.resetsAt, 'a reported reset time must survive message classification');
+
+  const auth = harness();
+  auth.agent.onNotification('error', { error: { codexErrorInfo: 'internalServerError', message: '401 Unauthorized: invalid api key' } });
+  assert.equal(auth.failures[0]?.kind, 'auth', 'an upstream auth failure must move to the next link');
+
+  const model = harness();
+  model.agent.onNotification('error', { error: { codexErrorInfo: 'internalServerError', message: 'model: claude-foo not found' } });
+  assert.equal(model.failures[0]?.kind, 'task', 'an upstream unknown-model failure is a task error');
+  assert.equal(model.failures[0]?.badModel, true, 'an upstream unknown-model failure must be marked badModel');
+});
+
 test('an idle Codex error is reported immediately and not replayed on the next turn', () => {
   const h = harness();
   h.agent.onNotification('error', { error: { codexErrorInfo: 'usageLimitExceeded', message: 'usage limit reached' } });
