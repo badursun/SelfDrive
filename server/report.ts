@@ -244,8 +244,9 @@ async function daily() {
     // Checked for this morning even when nothing happened: without this marker an idle project is rebuilt
     // every minute for the rest of the day (and a --since-as-filter walk reads its whole git history).
     db.kv.set(checkedKey, checkedFor);
-    // Nothing happened: no report (an idle project should not nag every morning).
-    if (!r.done.length && !r.rejected.length && !r.moved && !r.incidents.length && !r.commits.length) continue;
+    // Nothing happened: no report (an idle project should not nag every morning). A created task is
+    // activity too, even when it was not moved in this window.
+    if (!r.created && !r.done.length && !r.rejected.length && !r.moved && !r.incidents.length && !r.commits.length) continue;
     // Re-read after the await: markSeen may have written the list meanwhile, and the snapshot would undo it.
     const fresh = storedReports(p.id);
     if (fresh.some((x) => x.id === stamp)) continue;
