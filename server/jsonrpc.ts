@@ -71,9 +71,11 @@ export class JsonRpcProcess extends EventEmitter {
           const err = new Error(`${p.method}: ${msg.error.message ?? JSON.stringify(msg.error)}`) as Error & {
             codexErrorInfo?: unknown;
             rpcError?: unknown;
+            data?: unknown;
           };
           err.codexErrorInfo = msg.error.codexErrorInfo ?? msg.error.data?.codexErrorInfo;
           err.rpcError = msg.error;
+          err.data = msg.error.data;
           p.reject(err);
         }
         else p.resolve(msg.result);

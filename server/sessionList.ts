@@ -236,6 +236,10 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
       try {
         size = statSync(r.rollout_path).size;
       } catch {}
+      // An absent originator is no origin at all: concatenating it would turn null into the literal "null".
+      const origin: string[] = [];
+      if (r.originator) origin.push(/^codex_(work_)?desktop$/.test(r.originator) ? t('Codex uygulaması') : (ORIGIN[r.originator] ?? r.originator));
+      if (startedElsewhere.has(r.id)) origin.push(t('başka klasörde başlatılmış'));
       return {
         id: r.id,
         title: r.name || r.title || null,
@@ -243,9 +247,7 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
         lastPrompt: r.preview ? oneLine(r.preview) : null,
         updatedAt: r.updated_at_ms ?? r.updated_at * 1000,
         size,
-        origin:
-          (/^codex_(work_)?desktop$/.test(r.originator ?? '') ? t('Codex uygulaması') : (ORIGIN[r.originator] ?? r.originator ?? null)) +
-          (startedElsewhere.has(r.id) ? ` · ${t('başka klasörde başlatılmış')}` : ''),
+        origin: origin.join(' · ') || null,
         archived: !!r.archived,
         openElsewhere: held.has(r.id),
       };

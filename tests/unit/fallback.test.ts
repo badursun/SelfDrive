@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { classifyClaude, classifyCodex, classifyText } from '../../server/fallback.ts';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 test('Claude: a usage limit with a reset time is a limit, a bare rate_limit/overload is transient', () => {
   const l = classifyClaude('rate_limit', "You've hit your session limit · resets 3:45pm");
@@ -37,4 +44,24 @@ test('Any CLI by text (opencode over ACP)', () => {
   assert.equal(classifyText('401 Unauthorized: invalid api key').kind, 'auth');
   assert.equal(classifyText('ProviderModelNotFoundError: model glm-9 not found').kind, 'task');
   assert.equal(classifyText('TypeError: cannot read x').kind, 'task');
+});
+
+test('retry delay overrides ignore invalid entries instead of scheduling zero-delay retries', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'sd-retry-delays-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const read = (value: string): number[] =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '-e', "import('./server/fallback.ts').then((m) => console.log(JSON.stringify(m.RETRY_DELAYS)))"],
+        {
+          cwd: ROOT,
+          encoding: 'utf8',
+          env: { ...process.env, SELFDRIVE_HOME: home, SELFDRIVE_RETRY_DELAYS: value },
+        },
+      ).trim(),
+    );
+
+  assert.deepEqual(read('1000,2000'), [1000, 2000], 'control: valid overrides are used as given');
+  assert.deepEqual(read('1000,abc,0'), [1000], 'an invalid entry must not become a NaN or zero-delay retry');
 });

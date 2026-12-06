@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ process.env.SELFDRIVE_HOME = home;
 process.env.SELFDRIVE_PORT = '4391';
 
 const { ADAPTERS_FILE } = await import('../../server/config.ts');
-const { adapters, getAdapter } = await import('../../server/adapters/registry.ts');
+const { adapters, getAdapter, resolveBin } = await import('../../server/adapters/registry.ts');
 
 test('a wrong-shape adapters.json is ignored without breaking built-in adapters', () => {
   writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'proof', terminal: { command: '/bin/sh' } }]));
@@ -89,6 +89,21 @@ test('an adapter entry without a usable command is skipped, not fatal', () => {
   assert.ok(mixed, 'an entry with one usable runner is still kept');
   assert.deepEqual(mixed!.views, ['chat'], 'only the view whose runner has a command is offered');
   assert.equal(mixed!.command, '/bin/sh', 'the adapter command comes from the usable runner');
+});
+
+test('an explicit adapter command must be an executable file', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-resolve-bin-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const executable = join(dir, 'executable');
+  const plain = join(dir, 'plain');
+  writeFileSync(executable, '#!/bin/sh\nexit 0\n');
+  writeFileSync(plain, '#!/bin/sh\nexit 0\n');
+  chmodSync(executable, 0o755);
+  chmodSync(plain, 0o644);
+
+  assert.equal(resolveBin(executable), executable, 'control: an executable explicit path still resolves');
+  assert.equal(resolveBin(plain), null, 'a non-executable path must not be offered as an installed adapter binary');
+  assert.equal(resolveBin(dir), null, 'a directory must not be offered as an installed adapter binary');
 });
 
 test('permission labels are translated for the interface language', async () => {

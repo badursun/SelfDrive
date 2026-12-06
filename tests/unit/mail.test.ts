@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import type { Item, Thread } from '../../server/mail.ts';
 
 // This test owns its local API files and a fake peer endpoint, so it must import the production modules late.
 const home = mkdtempSync(join(tmpdir(), 'sd-mail-'));

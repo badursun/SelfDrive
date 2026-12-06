@@ -93,8 +93,8 @@ export async function loginState(id: string, bin: string | null): Promise<{ logg
     return { loggedIn: spec.status.ok(out), detail: out.split('\n').find((l) => l.trim())?.slice(0, 160) ?? '' };
   } catch (e: any) {
     const out = `${e.stdout ?? ''}\n${e.stderr ?? ''}`.trim();
-    const v = spec.status.ok(out);
-    return { loggedIn: v === true ? true : out ? false : null, detail: out.split('\n').find((l) => l.trim())?.slice(0, 160) ?? e.message };
+    const v = out ? spec.status.ok(out) : null;
+    return { loggedIn: v, detail: out.split('\n').find((l) => l.trim())?.slice(0, 160) ?? e.message };
   }
 }
 

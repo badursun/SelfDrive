@@ -57,7 +57,14 @@ export class ClaudeStreamAgent extends AgentRuntime {
       this.host.onFailure(classifyClaude('unknown', text));
       this.host.onTurnEnd({ lastMessage: this.lastText, reason: 'stdin error' });
     });
-    child.on('error', (err) => this.setState('error', err.message));
+    child.on('error', (err) => {
+      if (this.stopping) return;
+      const text = `Claude spawn error: ${err.message}`;
+      this.host.onChat(chatItem(this.host.role, 'error', text));
+      this.setState('error', text);
+      this.host.onFailure(classifyClaude('unknown', text));
+      this.host.onTurnEnd({ lastMessage: this.lastText, reason: 'spawn error' });
+    });
     child.on('exit', (code) => {
       this.child = null;
       if (this.stopping) {

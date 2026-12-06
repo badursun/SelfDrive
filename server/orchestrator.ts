@@ -256,6 +256,9 @@ export class ProjectRuntime {
   }
 
   async stopAgent(role: Role) {
+    // A retry is a future wake-up for this very agent. Leaving it armed would start a stopped agent again
+    // (or queue a dead role's message) when the backoff expires.
+    this.clearRetry(role);
     // An audit whose auditor is gone has no owner. Releasing it here is what keeps drive() and the stall
     // check from waiting for a verdict that can never arrive (`verifying.size` gates both) — the same rule
     // the auditor-off settings path states. Before the early return, so a crash-then-stop still releases it.

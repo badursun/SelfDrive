@@ -145,7 +145,8 @@ export function uploadDocs(root: string, files: { name: string; data: string }[]
 }
 
 export function createDoc(root: string, name: string, content: string, opts: { when?: string; mandatory?: boolean } = {}) {
-  const trimmed = String(name).trim();
+  // String(undefined) is "undefined", which would silently create a document with that name.
+  const trimmed = typeof name === 'string' ? name.trim() : '';
   if (!trimmed) throw new Error(t('Ad gerekli'));
   if (content.length > 2_000_000) throw new Error(t('Belge çok büyük'));
   if (!TEXT_EXT.test(extname(trimmed) || '.md')) throw new Error(t('{name}: yalnızca metin belgeleri (md, txt, json, yaml, csv…)', { name: trimmed }));

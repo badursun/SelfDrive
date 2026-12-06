@@ -157,7 +157,12 @@ async function pollClaudeAuth() {
 /** A limit was hit: remember until when (shown on the bars). */
 export function markLimited(provider: 'claude' | 'codex', until: number | null) {
   const prev = state.get(provider);
-  save({ provider, name: provider === 'claude' ? 'Claude' : 'Codex', windows: prev?.windows ?? [], updatedAt: prev?.updatedAt ?? Date.now(), limitedUntil: until });
+  // The expiry only moves later: two windows can be exhausted at once and the CLI names whichever it
+  // noticed, so an earlier reset must not shorten the wait. The project's pause keeps the later reset
+  // too (an existing limit only moves when this reset is later), and the bars read this value.
+  const known = prev?.limitedUntil ?? null;
+  const limitedUntil = until == null ? known : known == null ? until : Math.max(known, until);
+  save({ provider, name: provider === 'claude' ? 'Claude' : 'Codex', windows: prev?.windows ?? [], updatedAt: prev?.updatedAt ?? Date.now(), limitedUntil });
 }
 
 /** Best guess of when a hit limit lifts: the reset of a window that is (nearly) full. */

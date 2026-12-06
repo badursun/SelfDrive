@@ -38,6 +38,21 @@ test('Codex login status treats "not logged in" as signed out', async () => {
   assert.equal(unknown.loggedIn, null, `unknown output: ${unknown.detail}`);
 });
 
+test('a failed status command with unrecognized output stays unknown', async () => {
+  const signedOutBin = join(home, 'fake-codex-signed-out-error');
+  writeFileSync(signedOutBin, "#!/bin/sh\nprintf '%s\\n' 'Not logged in'\nexit 1\n");
+  chmodSync(signedOutBin, 0o755);
+  const unknownBin = join(home, 'fake-codex-unknown-error');
+  writeFileSync(unknownBin, "#!/bin/sh\nprintf '%s\\n' \"error: unrecognized status flag '--json'\"\nexit 1\n");
+  chmodSync(unknownBin, 0o755);
+
+  const signedOut = await loginState('codex', signedOutBin);
+  assert.equal(signedOut.loggedIn, false, `control: an explicit signed-out error must stay false (${signedOut.detail})`);
+
+  const unknown = await loginState('codex', unknownBin);
+  assert.equal(unknown.loggedIn, null, `unrecognized error output must stay unknown (${unknown.detail})`);
+});
+
 test('opencode login status treats "No credentials stored" as signed out', async () => {
   const control = await opencodeStatus('opencode: Anthropic OAuth (stored)');
   assert.equal(control.loggedIn, true, `control: ${control.detail}`);
