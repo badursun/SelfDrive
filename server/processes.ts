@@ -43,7 +43,8 @@ async function listenPorts(pids: number[]): Promise<Map<number, number[]>> {
   const out = new Map<number, number[]>();
   if (!pids.length) return out;
   try {
-    const { stdout } = await run('/usr/sbin/lsof', ['-nP', '-a', '-iTCP', '-sTCP:LISTEN', '-Fpn', '-p', pids.join(',')], {
+    // lsof lives in /usr/sbin on macOS and /usr/bin on Linux; resolve it through PATH.
+    const { stdout } = await run('lsof', ['-nP', '-a', '-iTCP', '-sTCP:LISTEN', '-Fpn', '-p', pids.join(',')], {
       timeout: 5000,
       env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
     });

@@ -137,7 +137,8 @@ function codexLockHolders(ids: string[]): Set<string> {
   const held = new Set<string>();
   if (!files.length) return held;
   try {
-    const out = execFileSync('/usr/sbin/lsof', ['-F', 'n', ...files], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
+    // lsof lives in /usr/sbin on macOS and /usr/bin on Linux; resolve it through PATH.
+    const out = execFileSync('lsof', ['-F', 'n', ...files], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
     for (const line of out.split('\n')) if (line.startsWith('n')) held.add(line.slice(1).split('/').pop()!.replace(/\.lock$/, ''));
   } catch (e: any) {
     // lsof exits 1 when no file is open; its stdout still lists the open ones.
