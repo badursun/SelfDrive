@@ -60,6 +60,8 @@ const NAME: Record<Party, string> = { manager: 'Manager', developer: 'Developer'
 /** Default counterpart: manager <-> developer; the auditor reports to the manager. */
 const other = (r: Role): Role => (r === 'manager' ? 'developer' : 'manager');
 const ZERO = <T,>(v: T): Record<Role, T> => ({ manager: v, developer: v, auditor: v });
+/** Node rejects setTimeout delays above this; longer pauses are armed in chunks. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** How a message looks inside the recipient's context. */
 const PAUSE_MARK = '[SelfDrive pause]';
@@ -547,16 +549,26 @@ export class ProjectRuntime {
     this.holdResumeTimer = null;
     const at = this.project.hold?.resumeAt;
     if (!at) return;
-    this.holdResumeTimer = setTimeout(
-      () => {
-        const h = this.project.hold;
-        if (h && h.resumeAt === at) {
+    const arm = (remaining: number) => {
+      const delay = Math.max(1000, Math.min(remaining, MAX_TIMER_MS));
+      this.holdResumeTimer = setTimeout(
+        () => {
+          this.holdResumeTimer = null;
+          const h = this.project.hold;
+          if (!h || h.resumeAt !== at) return;
+          // A clamped timer fires before a long reset: arm the remaining delay instead of resuming early.
+          const left = remaining - delay;
+          if (left > 0) {
+            arm(left);
+            return;
+          }
           this.event('project', `automatic resume (${h.reason ?? 'user'} pause ended)`);
           void this.unhold('auto');
-        }
-      },
-      Math.max(1000, Math.min(at - Date.now(), 2 ** 31 - 1)),
-    );
+        },
+        delay,
+      );
+    };
+    arm(at - Date.now());
   }
 
   /** An agent hit its AI's usage limit: the whole project waits for the reset, then goes on by itself. */
