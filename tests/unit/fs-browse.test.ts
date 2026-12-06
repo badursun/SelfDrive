@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,4 +57,44 @@ test('folder-first sorting happens before the entry limit', (t) => {
   const r = listDir(big, { hidden: false, projects: new Map() });
   assert.equal(r.truncated, true);
   assert.ok(r.entries.some((e) => e.name === 'z-folder'), 'folder must survive truncation');
+});
+
+test('peek resolves the branch of a linked git worktree', (t) => {
+  const worktreeRoot = mkdtempSync(join(tmpdir(), 'sd-fx-worktree-'));
+  t.after(() => rmSync(worktreeRoot, { recursive: true, force: true }));
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  };
+  const git = (cwd: string, ...args: string[]) =>
+    String(execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: gitEnv })).trim();
+
+  const main = join(worktreeRoot, 'main');
+  const attached = join(worktreeRoot, 'attached');
+  const detached = join(worktreeRoot, 'detached');
+  mkdirSync(main, { recursive: true });
+  git(main, 'init', '-q', '-b', 'main');
+  writeFileSync(join(main, 'f.txt'), 'x\n');
+  git(main, 'add', '.');
+  git(main, 'commit', '-qm', 'init');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature', attached);
+  git(main, 'worktree', 'add', '-q', '--detach', detached);
+
+  const featureBranch = git(attached, 'symbolic-ref', '--short', 'HEAD');
+  const detachedHead = git(detached, 'rev-parse', '--short=10', 'HEAD');
+
+  const normal = peek(main, new Map());
+  assert.equal(normal.git, true, 'control: a normal repository is recognised as Git');
+  assert.equal(normal.branch, 'main', 'control: a normal repository reports its branch');
+
+  const linked = peek(attached, new Map());
+  assert.equal(linked.git, true, 'control: a linked worktree is recognised as Git');
+  assert.equal(linked.branch, featureBranch, 'FAIL: a linked worktree branch was reported as unknown');
+
+  const head = peek(detached, new Map());
+  assert.equal(head.git, true, 'control: a detached linked worktree is recognised as Git');
+  assert.equal(head.branch, detachedHead, 'FAIL: a detached linked worktree HEAD was reported as unknown');
 });

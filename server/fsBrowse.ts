@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -127,7 +128,12 @@ export function peek(path: string, projects: Map<string, string>) {
   let branch: string | null = null;
   if (isGit(full)) {
     try {
-      const h = readFileSync(join(full, '.git', 'HEAD'), 'utf8').trim();
+      const dotGit = join(full, '.git');
+      // A linked worktree has a .git file; Git resolves its worktree-specific HEAD.
+      const gitDir = statSync(dotGit).isDirectory()
+        ? dotGit
+        : resolve(full, String(execFileSync('git', ['-C', full, 'rev-parse', '--git-dir'], { encoding: 'utf8', timeout: 5000 })).trim());
+      const h = readFileSync(join(gitDir, 'HEAD'), 'utf8').trim();
       branch = h.startsWith('ref: refs/heads/') ? h.slice(16) : h.slice(0, 10);
     } catch {
       branch = '?';
