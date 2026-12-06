@@ -9,6 +9,7 @@ import { ProjectView } from './components/ProjectView.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
 import { SystemMonitor } from './components/SystemMonitor.tsx';
 import { UsageBars } from './components/UsageBars.tsx';
+import { UserAsks } from './components/UserAsks.tsx';
 import { useNarrow } from './narrow.ts';
 import { t } from './i18n.tsx';
 
@@ -47,13 +48,13 @@ export function App() {
   const sidePanel = usePanelRef();
   const layout = useDefaultLayout({ id: 'selfdrive-shell', storage: localStorage });
   const [help, setHelp] = useState(() => !localStorage.getItem('selfdrive.helpSeen'));
-  const sideLayout = useDefaultLayout({ id: 'selfdrive-side-v2', storage: localStorage });
-  // Sidebar sections (Projeler / Kullanım / Sistem): each folds down to its header; sizes are remembered by the layout.
-  const secRefs = { projects: usePanelRef(), usage: usePanelRef(), system: usePanelRef() };
-  const [folded, setFolded] = useState({ projects: false, usage: false, system: false });
+  const sideLayout = useDefaultLayout({ id: 'selfdrive-side-v3', storage: localStorage });
+  // Sidebar sections (Projeler / Onayını bekleyenler / Kullanım / Sistem): each folds down to its header; sizes are remembered by the layout.
+  const secRefs = { projects: usePanelRef(), asks: usePanelRef(), usage: usePanelRef(), system: usePanelRef() };
+  const [folded, setFolded] = useState({ projects: false, asks: false, usage: false, system: false });
   const secResize = (k: keyof typeof folded) => (size: { inPixels: number }) =>
     setFolded((f) => (f[k] === size.inPixels <= HEAD + 1 ? f : { ...f, [k]: size.inPixels <= HEAD + 1 }));
-  const secEls = { projects: useRef<HTMLDivElement | null>(null), usage: useRef<HTMLDivElement | null>(null), system: useRef<HTMLDivElement | null>(null) };
+  const secEls = { projects: useRef<HTMLDivElement | null>(null), asks: useRef<HTMLDivElement | null>(null), usage: useRef<HTMLDivElement | null>(null), system: useRef<HTMLDivElement | null>(null) };
   /** Natural height of a section's content (header + body), measured even while folded. */
   const contentHeight = (k: keyof typeof folded) => {
     // panel element > library wrapper > the section's own root (.side-view / .usage-bars / .sysmon)
@@ -80,21 +81,22 @@ export function App() {
     const total = secEls.projects.current?.parentElement?.getBoundingClientRect().height ?? 0;
     if (!g || !total) return;
     const isFolded = (k: keyof typeof folded) => !!secRefs[k].current?.isCollapsed();
-    const fit = (k: 'usage' | 'system', min: number, max: number) => (isFolded(k) ? HEAD : Math.max(min, Math.min(contentHeight(k) + 2, max)));
+    const fit = (k: 'asks' | 'usage' | 'system', min: number, max: number) => (isFolded(k) ? HEAD : Math.max(min, Math.min(contentHeight(k) + 2, max)));
+    const asks = fit('asks', 56, 360);
     let usage = fit('usage', 60, 260);
     let system = fit('system', 160, 440);
-    const room = total - 2 * 6; // separators
-    let projects = isFolded('projects') ? HEAD : room - usage - system;
+    const room = total - 3 * 6; // separators
+    let projects = isFolded('projects') ? HEAD : room - asks - usage - system;
     if (!isFolded('projects') && projects < 120) {
       system = Math.max(isFolded('system') ? HEAD : 160, system - (120 - projects));
-      projects = room - usage - system;
+      projects = room - asks - usage - system;
     }
     if (isFolded('projects')) {
       // Projeler folded: the others share the room, Sistem first.
-      system = isFolded('system') ? HEAD : room - HEAD - usage;
+      system = isFolded('system') ? HEAD : room - HEAD - asks - usage;
     }
     const pct = (px: number) => (px / room) * 100;
-    g.setLayout({ projects: pct(projects), usage: pct(usage), system: pct(room - projects - usage) });
+    g.setLayout({ projects: pct(projects), asks: pct(asks), usage: pct(usage), system: pct(room - projects - asks - usage) });
   };
   const toggleSec = (k: keyof typeof folded) => {
     const r = secRefs[k].current;
@@ -105,6 +107,11 @@ export function App() {
     requestAnimationFrame(() => requestAnimationFrame(fitSections));
   };
 
+  // The question list grows and shrinks with the manager's asks: give it the room it needs each time.
+  const askCount = projects.reduce((n, p) => n + (byId[p.id]?.attention?.length ?? 0), 0);
+  useEffect(() => {
+    if (side === 'projects' && !narrow) requestAnimationFrame(() => requestAnimationFrame(fitSections));
+  }, [askCount]);
   useEffect(() => onConnection(setOnline), []);
   useEffect(() => {
     if (online) void loadAdapters().catch(() => {});
@@ -192,6 +199,7 @@ export function App() {
           onSelect={(id) => (setActive(id), setDrawer(false))}
           onNew={() => (setCreating(true), setDrawer(false))}
         />
+        <UserAsks />
         <UsageBars />
         <SystemMonitor />
       </div>
@@ -236,6 +244,10 @@ export function App() {
                 <Group orientation="vertical" className="fill" groupRef={sideGroup} defaultLayout={sideLayout.defaultLayout} onLayoutChanged={sideLayout.onLayoutChanged}>
                   <Panel id="projects" panelRef={secRefs.projects} elementRef={secEls.projects} minSize={80} collapsible collapsedSize={HEAD} onResize={secResize('projects')}>
                     <ProjectsView active={active} onSelect={setActive} onNew={() => setCreating(true)} collapsed={folded.projects} onToggle={() => toggleSec('projects')} />
+                  </Panel>
+                  <Separator className="sep horizontal" />
+                  <Panel id="asks" panelRef={secRefs.asks} elementRef={secEls.asks} defaultSize={90} minSize={56} collapsible collapsedSize={HEAD} onResize={secResize('asks')}>
+                    <UserAsks collapsed={folded.asks} onToggle={() => toggleSec('asks')} onResize={() => requestAnimationFrame(() => requestAnimationFrame(fitSections))} />
                   </Panel>
                   <Separator className="sep horizontal" />
                   <Panel id="usage" panelRef={secRefs.usage} elementRef={secEls.usage} defaultSize={110} minSize={60} collapsible collapsedSize={HEAD} onResize={secResize('usage')}>

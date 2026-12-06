@@ -8584,3 +8584,154 @@ html[data-theme='light'] .wd-hero-img {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 12px;
 }
+
+/* ---------- Onayını bekleyenler: the user's question list (between Projeler and Kullanım) ---------- */
+.user-asks {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.ua-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ua-empty {
+  padding: 4px 6px;
+}
+.ua-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--warn);
+  color: #1b1b1b;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: ua-blink 1.6s ease-in-out infinite;
+}
+.ua-row {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--bright);
+  animation: ua-blink 1.6s ease-in-out infinite;
+}
+.ua-row:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.ua-row:focus-visible {
+  outline: 1px solid var(--accent2);
+}
+.ua-row input[type='checkbox'] {
+  margin: 0;
+  flex-shrink: 0;
+  pointer-events: none;
+  accent-color: var(--warn);
+  outline: 1px solid var(--warn);
+  outline-offset: -1px;
+  border-radius: 3px;
+}
+.ua-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ua-proj {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+/* the one being answered stops blinking */
+.ua-item.open .ua-row {
+  animation: none;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.ua-item.open .ua-text {
+  white-space: normal;
+}
+.ua-answer {
+  margin: 2px 0 6px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.ua-reason {
+  max-height: 140px;
+  overflow-y: auto;
+  color: var(--muted);
+  border-left: 2px solid var(--line);
+  padding-left: 8px;
+}
+.ua-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ua-options button {
+  font-size: 11.5px;
+  padding: 2px 8px;
+}
+.ua-options button.picked {
+  border-color: var(--accent2);
+  color: var(--accent2);
+}
+.ua-answer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+}
+.ua-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ua-actions svg {
+  width: 13px;
+  height: 13px;
+}
+@keyframes ua-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ua-row,
+  .ua-count {
+    animation: none;
+  }
+  .ua-row {
+    color: var(--warn);
+  }
+}
+.m-side-stack .user-asks {
+  height: auto;
+}

@@ -335,11 +335,12 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'request_user',
-    roles: ALL,
+    roles: ['manager'],
     description:
-      'Ask the user for help when you cannot go on: you are blocked by the environment, need a decision only the user can make, or are waiting on something nobody else will tell you about. ' +
-      'It opens an alert in the user\'s UI. Write it in the language the user writes in. Give the reason (what stops you, with evidence), the need (exactly what you want the user to do or decide) and 2-4 concrete options. ' +
-      'The answer arrives later as a message; meanwhile continue with any work that does not depend on it. Never end a turn silently while work is left: use this instead.',
+      'Put a question on the user\'s list ("waiting for your answer"). Only you, the manager, write to it: the developer and the auditor ask you, and you either answer them yourself or, when only the user can decide or unblock it, add it here. ' +
+      'Use it when you cannot go on: blocked by the environment, a decision only the user can make, or something nobody else will tell you about. Write it in the language the user writes in. ' +
+      'need = the question itself, one short line (it is what the list shows); reason = what stops you, with evidence (and who asked, if it came from the developer or auditor); 2-4 concrete options. ' +
+      'Questions stay on the list until answered or withdrawn (the state line shows them): do not add the same one twice. The answer arrives later as a message; meanwhile continue with any work that does not depend on it. Never end a turn silently while work is left: use this instead.',
     input: {
       reason: z.string().min(1),
       need: z.string().min(1),
@@ -349,6 +350,14 @@ export const TOOLS: ToolDef[] = [
       const a = c.rt.requestUser(c.role, reason, need, options ?? []);
       return `Alert #${a.id} is on the user's screen. Their answer will arrive as a message. Continue with independent work meanwhile, or end your turn if there is none.`;
     },
+  },
+
+  {
+    name: 'withdraw_user_request',
+    roles: ['manager'],
+    description: "Take one of your questions off the user's list when it is no longer needed (decided meanwhile, overtaken by events).",
+    input: { id: z.number().int(), reason: z.string().min(1) },
+    run: ({ id, reason }, c) => c.rt.withdrawUserRequest(id, reason),
   },
 
   {
@@ -591,11 +600,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'ask_manager',
-    roles: ['developer'],
-    description: 'Ask the manager for a decision. End your turn after asking; the answer arrives as your next message.',
+    roles: ['developer', 'auditor'],
+    description:
+      'Ask the manager for a decision, or for something only the user can give (credentials, environment, a product decision): the manager answers or puts it on the user\'s list. End your turn after asking; the answer arrives as your next message.',
     input: { question: z.string().min(1), task_id: z.number().int().optional() },
     run: ({ question, task_id }, c) => {
-      c.rt.sendMessage('developer', 'manager', 'question', question, task_id ?? null);
+      c.rt.sendMessage(c.role, 'manager', 'question', question, task_id ?? null);
       return 'Question sent to the manager. End your turn now and wait for the answer.';
     },
   },

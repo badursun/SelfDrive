@@ -69,7 +69,9 @@ export function ProjectView({ project }: { project: Project }) {
   /** Alerts the user put aside with "Sonra" (until reopened from the bell). */
   const [later, setLater] = useState<number[]>([]);
   const asks = st?.attention ?? [];
-  const shown = asks.find((a) => !later.includes(a.id)) ?? null;
+  // Plain questions wait on the sidebar list ("Onayını bekleyenler"); only approvals SelfDrive applies itself
+  // (fuse, skills) still open in the middle of the screen.
+  const shown = asks.find((a) => a.action && !later.includes(a.id)) ?? null;
   useEffect(() => {
     // Make an open alert visible even from another browser tab.
     const base = 'SelfDrive';

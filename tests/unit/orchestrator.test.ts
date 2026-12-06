@@ -173,7 +173,7 @@ test('a backup return with pending settings restarts the role exactly once', asy
   }
 });
 
-test('a new action alert replaces a plain alert, but an older action alert stays', async () => {
+test("the manager's questions form a list; SelfDrive's own alerts replace only each other", async () => {
   const ids: string[] = [];
   const action = { type: 'fuse' as const, wakes: 3, max: 3 };
   const make = (name: string) => {
@@ -181,26 +181,33 @@ test('a new action alert replaces a plain alert, but an older action alert stays
     ids.push(p.id);
     return runtime(p.id);
   };
+  const reasons = (id: string) => db.attention.open(id).map((a) => a.reason).sort();
   try {
-    const control = make('alert-control');
-    control.requestUser('manager', 'plain first', 'need', []);
-    control.requestUser('manager', 'plain second', 'need', []);
-    let open = db.attention.open(control.project.id);
-    assert.equal(open.length, 1, 'control: a newer plain alert replaces the older plain alert');
-    assert.equal(open[0].reason, 'plain second', 'control: the newest plain alert is kept');
+    const rt = make('ask-list');
+    rt.requestUser('manager', 'q1', 'need 1', []);
+    rt.requestUser('manager', 'q2', 'need 2', []);
+    assert.deepEqual(reasons(rt.project.id), ['q1', 'q2'], 'a second question must not dismiss the first');
 
-    control.requestUser('manager', 'older action alert', 'need', [], false, action);
-    control.requestUser('manager', 'newer plain alert', 'need', []);
-    open = db.attention.open(control.project.id);
-    assert.equal(open.length, 2, 'control: an older action alert stays until the user decides');
-    assert.ok(open.some((a) => a.reason === 'older action alert'), 'control: the old action alert is still open');
+    rt.requestUser('manager', 'stall 1', 'need', [], true);
+    rt.requestUser('manager', 'stall 2', 'need', [], true);
+    assert.deepEqual(reasons(rt.project.id), ['q1', 'q2', 'stall 2'], 'a newer SelfDrive alert replaces the older one only');
 
-    const target = make('alert-target');
-    target.requestUser('manager', 'stale plain alert', 'need', []);
-    target.requestUser('manager', 'new action alert', 'need', [], false, action);
-    open = db.attention.open(target.project.id);
-    assert.equal(open.length, 1, `a new action alert must leave one open alert, got ${open.length}`);
-    assert.equal(open[0].reason, 'new action alert', 'the new action alert must replace the stale plain alert');
+    rt.requestUser('manager', 'fuse', 'need', [], false, action);
+    assert.deepEqual(reasons(rt.project.id), ['fuse', 'q1', 'q2'], 'an action alert replaces the stale SelfDrive alert, never a question');
+    rt.requestUser('manager', 'stall 3', 'need', [], true);
+    assert.ok(reasons(rt.project.id).includes('fuse'), 'an open action alert stays until the user decides');
+
+    for (let i = 3; i <= 10; i++) rt.requestUser('manager', `q${i}`, 'need', []);
+    assert.throws(() => rt.requestUser('manager', 'q11', 'need', []), /already has 10 open questions/);
+    assert.throws(() => rt.requestUser('manager', 'q11', 'need', []), /withdraw_user_request/);
+
+    const q1 = db.attention.open(rt.project.id).find((a) => a.reason === 'q1')!;
+    const fuse = db.attention.open(rt.project.id).find((a) => a.reason === 'fuse')!;
+    rt.withdrawUserRequest(q1.id, 'decided meanwhile');
+    assert.ok(!reasons(rt.project.id).includes('q1'), 'a withdrawn question leaves the list');
+    assert.throws(() => rt.withdrawUserRequest(fuse.id, 'x'), /no open question/, 'SelfDrive alerts cannot be withdrawn by the manager');
+    rt.requestUser('manager', 'q11', 'need', []);
+    assert.ok(reasons(rt.project.id).includes('q11'), 'withdrawing frees a place on the list');
   } finally {
     for (const id of ids) await disposeRuntime(id);
   }
@@ -1138,5 +1145,31 @@ test('a pending settings restart stops steering agent notes so the turn can end'
     assert.equal(target.sent.length, 1, "the user's own words still steer in");
   } finally {
     for (const id of ids) await disposeRuntime(id);
+  }
+});
+
+test("a late answer to the user's list carries the question, its reason and its age", async () => {
+  const p = db.projects.create('late-answer', join(home, 'late-answer'), settings());
+  const rt = runtime(p.id) as any;
+  rt.broadcastStatus = () => {};
+  rt.startAgent = async () => {}; // the answer wakes the manager: never launch a real CLI from a unit test
+  try {
+    const a = rt.requestUser('manager', 'P03 is done, 7 tasks wait in P04 (developer asked)', 'Start P04?', ['Yes', 'Summary first']);
+    const fresh = await import('../../server/orchestrator.ts');
+    const quick = fresh.answerText(a, 'Yes');
+    assert.match(quick, new RegExp(`question #${a.id}`));
+    assert.match(quick, /Question: Start P04\?/);
+    assert.match(quick, /Your reason then: P03 is done, 7 tasks wait in P04 \(developer asked\)/);
+    assert.match(quick, /Options you offered: Yes \| Summary first/);
+    assert.match(quick, /Answer: Yes/);
+    assert.doesNotMatch(quick, /ago/, 'control: a prompt answer needs no age note');
+    const late = fresh.answerText({ ...a, createdAt: Date.now() - 5 * 3600_000 }, 'Yes');
+    assert.match(late, /asked .+ ago; check whether it still applies/, 'a late answer says how old the question is');
+
+    await rt.answerAttention(a.id, 'Yes');
+    const sent = db.messages.pending(p.id, 'manager').at(-1);
+    assert.match(sent?.text ?? '', /Your reason then: P03 is done/, 'the delivered message is the full one');
+  } finally {
+    await disposeRuntime(p.id);
   }
 });

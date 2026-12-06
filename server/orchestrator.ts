@@ -79,6 +79,26 @@ function render(m: AgentMessage): string {
 }
 
 /** Everything that runs for one project: its two agents, the mailbox between them and the wake-up logic. */
+/**
+ * The user's answer to a question from their list, with the question itself. It may come hours later: the agent's
+ * context may have been compacted or its session replaced meanwhile, so the answer carries what it is about.
+ */
+export function answerText(a: Attention, answer: string): string {
+  const asked = Date.now() - a.createdAt > 10 * 60_000 ? ` (asked ${ago(a.createdAt)} ago; check whether it still applies)` : '';
+  return [
+    `The user answered your question #${a.id}${asked}.`,
+    `Question: ${clip(a.need, 500)}`,
+    a.reason ? `Your reason then: ${clip(a.reason, 1500)}` : '',
+    a.options.length ? `Options you offered: ${a.options.join(' | ')}` : '',
+    `Answer: ${answer}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Open questions the manager may keep on the user's list at once. */
+const MAX_USER_ASKS = 10;
+
 export class ProjectRuntime {
   readonly agents: Partial<Record<Role, AgentRuntime>> = {};
   private readonly tokens = {} as Record<Role, string>;
@@ -982,6 +1002,8 @@ export class ProjectRuntime {
     if (by('in_progress').length) parts.push(`In progress: ${by('in_progress').map(line).join('; ')}`);
     if (by('review').length) parts.push(`In review: ${by('review').map(line).join('; ')}`);
     if (by('blocked').length) parts.push(`Blocked: ${by('blocked').map(line).join('; ')}`);
+    const asks = forRole === 'manager' ? db.attention.open(this.project.id) : [];
+    if (asks.length) parts.push(`Waiting for the user (their list, answers come as messages): ${asks.map((a) => `#${a.id} ${clip(a.need, 100)}`).join('; ')}`);
     if (mine.length) parts.push(`Messages waiting for you: ${mine.length} (read them with the messages tool)`);
     if (theirs.length) parts.push(`Messages waiting for the ${other(forRole)}: ${theirs.length}`);
     if (running.length) parts.push(`Running subagents: ${running.map((s) => `${s.role}'s ${s.agentType} "${clip(s.description || s.prompt, 60)}"`).join('; ')}`);
@@ -1251,9 +1273,16 @@ export class ProjectRuntime {
 
   /** An agent needs the user: open an alert in the UI. Its answer comes back to that agent as a message. */
   requestUser(role: Role, reason: string, need: string, options: string[], auto = false, action: AttentionAction | null = null) {
-    // One open alert per agent at a time: a newer one replaces the older.
-    // (approval requests with an action stay until the user decides)
-    for (const old of db.attention.open(this.project.id).filter((a) => a.role === role && !a.action)) {
+    const open = db.attention.open(this.project.id);
+    // The manager's own questions are a list the user works through: they stay until answered or withdrawn,
+    // up to a ceiling so a looping manager cannot bury the user.
+    if (!auto && !action && open.filter((a) => !a.auto && !a.action).length >= MAX_USER_ASKS)
+      throw new Error(
+        `The user already has ${MAX_USER_ASKS} open questions from you. Wait for their answers, or withdraw one that is no longer needed (withdraw_user_request), before adding another.`,
+      );
+    // SelfDrive's own alerts (watchdog, stall, fuse, approvals): a newer one about the same agent replaces an older
+    // plain SelfDrive alert. Approval requests with an action stay until the user decides.
+    for (const old of auto || action ? open.filter((a) => a.role === role && a.auto && !a.action) : []) {
       const r = db.attention.resolve(old.id, 'dismissed', null);
       if (r) bus.send({ type: 'attention', projectId: this.project.id, attention: r });
     }
@@ -1276,8 +1305,19 @@ export class ProjectRuntime {
     if (answer) {
       this.autoWakes = 0;
       this.driveStreak = 0;
-      this.post({ sender: 'user', recipient: a.role, kind: 'user', text: `Re your question "${clip(a.need, 200)}": ${answer}`, steer: true });
+      this.post({ sender: 'user', recipient: a.role, kind: 'user', text: answerText(a, answer), steer: true });
     }
+  }
+
+  /** The manager takes back a question from the user's list (decided meanwhile, or no longer relevant). */
+  withdrawUserRequest(id: number, reason: string) {
+    const a = db.attention.get(id);
+    if (!a || a.projectId !== this.project.id || a.status !== 'open' || a.auto || a.action) throw new Error(`no open question #${id} of yours on the user's list`);
+    const r = db.attention.resolve(id, 'dismissed', null);
+    bus.send({ type: 'attention', projectId: this.project.id, attention: r! });
+    this.event('attention', `manager withdrew question #${id}: ${clip(reason, 140)}`);
+    this.broadcastStatus(a.role);
+    return `Question #${id} is off the user's list.`;
   }
 
   /** The user's answer to a tripped fuse: "continue" (reset), "unlimited" (fuse off), or anything else (stay off). */
