@@ -11,3 +11,10 @@ menubar/build/
 
 # release bundles built by scripts/release.mjs
 release/
+.temp_files/
+acp-sessions/
+
+.wrongstack/
+/.wrongstack/*
+!/.wrongstack/
+!/.wrongstack/project.json

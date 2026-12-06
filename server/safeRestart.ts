@@ -93,8 +93,13 @@ export async function resumeAfterRestart(): Promise<boolean> {
   }
   if (!plan || !Array.isArray(plan.projects) || typeof plan.at !== 'number' || Date.now() - plan.at > 30 * 60_000)
     return false; // stale or malformed: nothing to resume
+  // A malformed record (null, no id) names no project: skip it. If every record is malformed the plan says
+  // nothing usable and boot's auto-resume decides; an empty list is a valid plan (nothing was running).
+  const projects = plan.projects.filter((p) => !!p && typeof p === 'object' && typeof p.id === 'string');
+  if (plan.projects.length && !projects.length) return false;
   set({ phase: 'resuming', detail: t('Ajanlar kayıtlı oturumlarıyla açılıyor'), waiting: [], since: Date.now(), done: false });
-  for (const p of plan.projects) {
+  let resumed = 0;
+  for (const p of projects) {
     try {
       const rt = runtime(p.id);
       // A plan from an older daemon has no role list: open the project as a whole.
@@ -102,10 +107,12 @@ export async function resumeAfterRestart(): Promise<boolean> {
       else await rt.run();
       if (!p.wasHeld) await rt.unhold('auto');
       rt.event('project', 'resumed after a safe restart');
+      resumed++;
     } catch (e: any) {
       console.error('[safe-restart]', p.name, e.message);
     }
   }
-  set({ phase: 'idle', detail: t('Güncelleme tamamlandı ({n} proje devam ediyor)', { n: plan.projects.length }), waiting: [], since: Date.now(), done: true });
+  // Projects whose recovery steps completed; resumeRoles/run report a single agent's start failure themselves.
+  set({ phase: 'idle', detail: t('Güncelleme tamamlandı ({n} proje devam ediyor)', { n: resumed }), waiting: [], since: Date.now(), done: true });
   return true;
 }
