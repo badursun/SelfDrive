@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
@@ -64,6 +65,17 @@ function seed(home: string, port: number, repo: string, autoResume: boolean, hol
   const line = (res.stdout ?? '').trim().split('\n').pop() ?? '{}';
   return JSON.parse(line).id as string;
 }
+
+/** A port nothing listens on now: fixed test ports collide with real dev servers on the same machine. */
+const freePort = () =>
+  new Promise<number>((ok, fail) => {
+    const s = createServer();
+    s.once('error', fail);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => ok(port));
+    });
+  });
 
 /**
  * Boot the real daemon on a prepared home; report whether an agent was spawned. With `inspect`, also the safe-restart
@@ -139,7 +151,7 @@ async function bootWith(
 test('a stale restart plan does not suppress auto-resume', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-stale-'));
   try {
-    const r = await bootWith(home, 4407, { at: Date.now() - 2 * 3600_000, projects: [] }, true);
+    const r = await bootWith(home, await freePort(), { at: Date.now() - 2 * 3600_000, projects: [] }, true);
     assert.ok(r.found, `a running project was not resumed because a stale restart plan existed:\n${r.log.slice(-1500)}`);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -149,7 +161,7 @@ test('a stale restart plan does not suppress auto-resume', { timeout: 30_000 }, 
 test('control: no restart plan resumes the running project', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-none-'));
   try {
-    const r = await bootWith(home, 4408, null, true);
+    const r = await bootWith(home, await freePort(), null, true);
     assert.ok(r.found, `control: auto-resume did not run without a plan:\n${r.log.slice(-1500)}`);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -159,7 +171,7 @@ test('control: no restart plan resumes the running project', { timeout: 30_000 }
 test('control: autoResume off leaves the project alone', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-off-'));
   try {
-    const r = await bootWith(home, 4409, { at: Date.now() - 2 * 3600_000, projects: [] }, false);
+    const r = await bootWith(home, await freePort(), { at: Date.now() - 2 * 3600_000, projects: [] }, false);
     assert.equal(r.found, false, 'control: autoResume was off but an agent was started');
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -171,7 +183,7 @@ const entry = (id: string, roles: string[] = []) => ({ id, name: 'boot', wasHeld
 test('a null record in a restart plan does not stop the other projects from resuming', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-nullrec-'));
   try {
-    const r = await bootWith(home, 4410, (id) => ({ at: Date.now(), projects: [null, entry(id)] }), false, { hold: true, inspect: true });
+    const r = await bootWith(home, await freePort(), (id) => ({ at: Date.now(), projects: [null, entry(id)] }), false, { hold: true, inspect: true });
     assert.equal(r.update?.phase, 'idle', `the update stayed in ${r.update?.phase} after a null plan record:\n${r.log.slice(-1500)}`);
     assert.equal(r.update?.done, true);
     assert.equal(r.hold, null, 'the pause the safe restart made was never lifted');
@@ -183,7 +195,7 @@ test('a null record in a restart plan does not stop the other projects from resu
 test('control: a valid restart plan lifts the safe-restart pause', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-validplan-'));
   try {
-    const r = await bootWith(home, 4411, (id) => ({ at: Date.now(), projects: [entry(id)] }), false, { hold: true, inspect: true });
+    const r = await bootWith(home, await freePort(), (id) => ({ at: Date.now(), projects: [entry(id)] }), false, { hold: true, inspect: true });
     assert.equal(r.update?.phase, 'idle');
     assert.equal(r.update?.detail, translate('en', 'Güncelleme tamamlandı ({n} proje devam ediyor)', { n: 1 }));
     assert.equal(r.hold, null);
@@ -195,7 +207,7 @@ test('control: a valid restart plan lifts the safe-restart pause', { timeout: 30
 test('control: a project that was already paused stays paused after the restart', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-washeld-'));
   try {
-    const r = await bootWith(home, 4412, (id) => ({ at: Date.now(), projects: [{ ...entry(id), wasHeld: true }] }), false, { hold: true, inspect: true });
+    const r = await bootWith(home, await freePort(), (id) => ({ at: Date.now(), projects: [{ ...entry(id), wasHeld: true }] }), false, { hold: true, inspect: true });
     assert.equal(r.update?.phase, 'idle');
     assert.ok(r.hold, 'a pause the user made before the restart was lifted');
   } finally {
@@ -207,7 +219,7 @@ test('the restart done note counts only the projects that were resumed', { timeo
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-count-'));
   try {
     const plan = (id: string) => ({ at: Date.now(), projects: [entry('project-deleted-meanwhile'), entry(id)] });
-    const r = await bootWith(home, 4413, plan, false, { hold: true, inspect: true });
+    const r = await bootWith(home, await freePort(), plan, false, { hold: true, inspect: true });
     assert.equal(r.update?.phase, 'idle');
     assert.equal(r.update?.detail, translate('en', 'Güncelleme tamamlandı ({n} proje devam ediyor)', { n: 1 }), 'a project that failed to resume was counted as resuming');
     assert.equal(r.hold, null);
@@ -219,7 +231,7 @@ test('the restart done note counts only the projects that were resumed', { timeo
 test('a restart plan made only of malformed records still falls back to auto-resume', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-allnull-'));
   try {
-    const r = await bootWith(home, 4414, { at: Date.now(), projects: [null, 'x', { name: 'no id' }] }, true);
+    const r = await bootWith(home, await freePort(), { at: Date.now(), projects: [null, 'x', { name: 'no id' }] }, true);
     assert.ok(r.found, `a plan with no usable record suppressed auto-resume:\n${r.log.slice(-1500)}`);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -229,7 +241,7 @@ test('a restart plan made only of malformed records still falls back to auto-res
 test('control: an intentionally empty restart plan still takes precedence over auto-resume', { timeout: 30_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'sd-boot-emptyplan-'));
   try {
-    const r = await bootWith(home, 4415, { at: Date.now(), projects: [] }, true, { inspect: true });
+    const r = await bootWith(home, await freePort(), { at: Date.now(), projects: [] }, true, { inspect: true });
     assert.equal(r.found, false, 'a valid empty plan (nothing was running) let auto-resume start the project');
     assert.equal(r.update?.phase, 'idle');
     assert.equal(r.update?.done, true);
