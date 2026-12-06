@@ -11,7 +11,7 @@ process.env.SELFDRIVE_PORT = '4391';
 
 after(() => rmSync(home, { recursive: true, force: true }));
 
-const { projects, tasks } = await import('../../server/db.ts');
+const { projects, tasks, chat } = await import('../../server/db.ts');
 
 const project = projects.create('Probe', join(tmpdir(), 'sd-db-project'), {});
 
@@ -35,6 +35,20 @@ test('task update refuses an unknown priority', () => {
   assert.equal(good?.priority, 'high', 'valid priority is still accepted');
 
   assert.throws(() => tasks.update(task.id, { priority: 'bogus' }, 'probe'), /bad priority/);
+});
+
+test('chat upsert keeps the supplied timestamp so updated items sort in time order', () => {
+  const p = projects.create('Chat timestamps', join(tmpdir(), 'sd-db-chat-ts'), {} as any);
+  const item = (id: string, text: string, ts: number) => ({ id, role: 'manager', kind: 'agent', text, ts, status: 'ok' }) as any;
+  chat.upsert(p.id, item('updated-later', 'old', 100));
+  chat.upsert(p.id, item('control', 'control', 150));
+  chat.upsert(p.id, item('updated-later', 'new', 200));
+
+  assert.deepEqual(
+    chat.list(p.id, 'manager').map((x) => [x.id, x.text, x.ts]),
+    [['control', 'control', 150], ['updated-later', 'new', 200]],
+    'the re-upserted item must move to its new timestamp, not stay at its original position',
+  );
 });
 
 test('legacy project settings receive a config for every agent role', () => {

@@ -569,7 +569,7 @@ export const chat = {
   upsert(projectId: string, item: ChatItem) {
     db.prepare(
       `INSERT INTO chat (id, project_id, role, item, ts) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET item = excluded.item`,
+       ON CONFLICT(id) DO UPDATE SET item = excluded.item, ts = excluded.ts`,
     ).run(item.id, projectId, item.role, JSON.stringify(item), item.ts);
   },
 };
