@@ -92,7 +92,9 @@ export function claudeSessions(cwd: string): SessionInfo[] {
     } catch {
       continue;
     }
-    if (st.size < 200) continue;
+    // A real session can be just one short prompt and reply. The content checks below decide whether
+    // the transcript has anything to show; only an empty file is useless.
+    if (st.size === 0) continue;
     // Files can be hundreds of MB: read only the head (first prompt) and the tail (latest title / prompt).
     let firstPrompt: string | null = null;
     for (const l of lines(readSlice(path, 'head', 512 * 1024))) {
