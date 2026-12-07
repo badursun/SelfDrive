@@ -78,6 +78,8 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 say "$(L "Reading release information" "Sürüm bilgisi alınıyor")"
 curl -fsSL "$FROM/manifest.env" -o "$TMP/manifest.env" || die "$(L "could not get the manifest" "manifest alınamadı"): $FROM"
 get() { grep "^$1=" "$TMP/manifest.env" | head -n 1 | cut -d= -f2-; }
+# A user-chosen data folder becomes sed replacement text below; escape its metacharacters.
+sedesc() { printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'; }
 VERSION="$(get VERSION)"
 COMMIT="$(get COMMIT)"
 NODE_VERSION="$(get NODE_VERSION)"
@@ -142,7 +144,9 @@ PORT=$PORT
 RUN_USER=$RUN_USER
 OS=$OS
 EOF
-sed -e "s#__SD_HOME__#$SD_HOME#" -e "s#__SD_ENV__#$SD_HOME/install.env#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
+SD_HOME_SED="$(sedesc "$SD_HOME")"
+SD_ENV_SED="$(sedesc "$SD_HOME/install.env")"
+sed -e "s#__SD_HOME__#$SD_HOME_SED#" -e "s#__SD_ENV__#$SD_ENV_SED#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
 chmod 755 "$SD_HOME/bin/selfdrive"
 LINK=""
 ROOT_ENV=""
@@ -151,7 +155,7 @@ if [ "$(id -u)" = 0 ] && [ -z "$NO_SERVICE" ]; then
   # folder; otherwise an agent could rewrite the command and get root the next time it is used.
   ROOT_ENV=/etc/selfdrive/install.env
   install -d -m 755 -o root -g root /usr/local/lib/selfdrive /etc/selfdrive
-  sed -e "s#__SD_HOME__#$SD_HOME#" -e "s#__SD_ENV__#$ROOT_ENV#" "$APP/scripts/selfdrive-cli.sh" >/usr/local/lib/selfdrive/selfdrive.new
+  sed -e "s#__SD_HOME__#$SD_HOME_SED#" -e "s#__SD_ENV__#$(sedesc "$ROOT_ENV")#" "$APP/scripts/selfdrive-cli.sh" >/usr/local/lib/selfdrive/selfdrive.new
   chown root:root /usr/local/lib/selfdrive/selfdrive.new && chmod 755 /usr/local/lib/selfdrive/selfdrive.new
   mv -f /usr/local/lib/selfdrive/selfdrive.new /usr/local/lib/selfdrive/selfdrive
   cp "$SD_HOME/install.env" "$ROOT_ENV.new" && chown root:root "$ROOT_ENV.new" && chmod 644 "$ROOT_ENV.new" && mv -f "$ROOT_ENV.new" "$ROOT_ENV"
