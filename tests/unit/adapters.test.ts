@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -136,4 +137,41 @@ test('permission labels are translated for the interface language', async () => 
 
   assert.notDeepEqual(en, de, 'German permission labels must differ from English');
   assert.notDeepEqual(en, tr, 'Turkish permission labels must differ from English');
+});
+
+test('a relative adapter command resolves from the daemon cwd before spawning in a project', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-adapter-cwd-'));
+  const project = join(dir, 'project');
+  mkdirSync(project, { recursive: true });
+  const fake = join(dir, 'fake-agent');
+  writeFileSync(fake, '#!/bin/sh\nprintf ran > "$MARKER"\nexit 0\n');
+  chmodSync(fake, 0o755);
+  writeFileSync(
+    ADAPTERS_FILE,
+    JSON.stringify([
+      { id: 'absolute-agent', terminal: { command: fake } },
+      { id: 'relative-agent', terminal: { command: './fake-agent' } },
+    ]),
+  );
+  const before = process.cwd();
+  t.after(() => {
+    process.chdir(before);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+
+  const host = {} as any;
+  const config = { adapter: 'custom', permission: 'default', model: null, effort: null } as any;
+  const runAgent = (id: string, marker: string) => {
+    const agent: any = getAdapter(id)!.create('terminal', host, config, '');
+    const result = spawnSync(agent.launch.cmd, agent.launch.args, { cwd: project, env: { ...process.env, MARKER: marker }, encoding: 'utf8' });
+    return { cmd: agent.launch.cmd as string, result };
+  };
+
+  const control = runAgent('absolute-agent', join(dir, 'absolute-ran'));
+  assert.equal(control.result.status, 0, `control: absolute adapter runs from project cwd (${control.result.error?.message ?? control.result.stderr})`);
+
+  const target = runAgent('relative-agent', join(dir, 'relative-ran'));
+  assert.equal(target.result.status, 0, `relative adapter command must run from project cwd (${target.result.error?.message ?? target.result.stderr})`);
+  assert.equal(target.cmd, fake, 'resolveBin must return an absolute path for an explicit relative command');
 });

@@ -3,7 +3,7 @@ import { browserMcp } from '../browserMcp.ts';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ADAPTERS_FILE, HOOK_DIR } from '../config.ts';
 import { TOOLS_BIN } from '../tools.ts';
@@ -48,7 +48,7 @@ export function resolveBin(command: string): string | null {
     try {
       if (statSync(command).isFile()) {
         accessSync(command, constants.X_OK);
-        return command;
+        return resolve(command);
       }
     } catch {}
     return null;
