@@ -12,7 +12,7 @@ process.env.SELFDRIVE_PORT = '4391';
 
 after(() => rmSync(home, { recursive: true, force: true }));
 
-const { projects, tasks, chat, globalSettings } = await import('../../server/db.ts');
+const { projects, tasks, chat, globalSettings, kv } = await import('../../server/db.ts');
 
 const project = projects.create('Probe', join(tmpdir(), 'sd-db-project'), {});
 
@@ -68,6 +68,20 @@ test('legacy project settings receive a config for every agent role', () => {
     assert.ok(loaded.settings.agents[role], `${role} config must be filled`);
     assert.ok(loaded.settings.agents[role].adapter, `${role} config must have an adapter`);
   }
+});
+
+test('removing a project clears picked session keys as well as keys ending in its id', () => {
+  const p = projects.create('KV cleanup', join(tmpdir(), 'sd-db-kv-cleanup'), {} as any);
+  const pointsKey = `points:${p.id}`;
+  const pickedKey = `picked:${p.id}:manager`;
+  kv.set(pointsKey, [{ taskId: 1 }]);
+  kv.set(pickedKey, 'stale-session');
+  assert.equal(kv.get(pickedKey), 'stale-session', 'control: picked session was stored');
+
+  projects.remove(p.id);
+
+  assert.equal(kv.get(pointsKey), null, 'control: a key ending with the project id is cleared');
+  assert.equal(kv.get(pickedKey), null, 'a picked session key belongs to the removed project too');
 });
 
 test('malformed global settings fall back to defaults instead of crashing', () => {

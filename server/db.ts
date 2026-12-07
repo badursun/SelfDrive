@@ -256,7 +256,7 @@ export const projects = {
     // Relational rows cascade, but kv keys are plain text: clear this project's namespace too.
     // Otherwise importing the same project id later inherits stale reports, points and branch snapshots.
     for (const row of db.prepare('SELECT key FROM kv').all() as Row[])
-      if (String(row.key).endsWith(`:${id}`)) db.prepare('DELETE FROM kv WHERE key = ?').run(row.key);
+      if (String(row.key).endsWith(`:${id}`) || String(row.key).startsWith(`picked:${id}:`)) db.prepare('DELETE FROM kv WHERE key = ?').run(row.key);
     db.prepare('DELETE FROM projects WHERE id = ?').run(id);
   },
   setPlanning(id: string, planning: Project['planning']) {
