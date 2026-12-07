@@ -56,6 +56,71 @@ test('deleting a held project cancels its auto-resume timer', async () => {
   }
 });
 
+test('a settings restart deferred at turn end waits through a pause and runs on resume', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  const deferredSettings = (instructions = '') => ({
+    ...settings(),
+    agents: {
+      manager: { adapter: 'missing-adapter-proof', model: null, effort: null, permission: 'auto' },
+      developer: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+      auditor: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+    },
+    instructions: { manager: instructions, developer: '', auditor: '' },
+  });
+  const fakeAgent = () => ({
+    state: 'working',
+    canSteer: true,
+    approvals: new Map(),
+    pid: () => 999999,
+    send: async () => {},
+    stop: async () => {},
+    status: () => ({}),
+  });
+  const setup = async (name: string) => {
+    const p = db.projects.create(name, join(home, name), deferredSettings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.scheduleDrive = () => {};
+    rt.agents.manager = fakeAgent();
+    await rt.updateSettings(deferredSettings('changed while working'));
+    assert.equal(rt.pendingRestart.manager, true, 'setup: changing settings while working defers the restart');
+    await rt.onTurnEnd('manager', { lastMessage: null, reason: 'test' });
+    rt.agents.manager.state = 'idle';
+    return rt;
+  };
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+  };
+  const restartAttempts = (id: string) => db.events.list(id).filter((e) => /unknown adapter|not installed/.test(e.text)).length;
+
+  try {
+    const control = await setup('restart-control');
+    const beforeControl = restartAttempts(control.project.id);
+    mock.timers.tick(1600);
+    await settle();
+    assert.ok(restartAttempts(control.project.id) > beforeControl, 'control: an unpaused project restarts after the deferred timer');
+
+    const target = await setup('restart-paused');
+    await target.hold(false, { reason: 'user' });
+    assert.equal(target.project.hold?.state, 'paused', 'setup: the target is paused before the deferred timer fires');
+    const beforeTarget = restartAttempts(target.project.id);
+    mock.timers.tick(1600);
+    await settle();
+    assert.equal(restartAttempts(target.project.id), beforeTarget, 'a paused project must not restart behind the user');
+    assert.equal(target.pendingRestart.manager, true, 'the deferred restart stays pending while paused');
+
+    await target.unhold('user');
+    await settle();
+    assert.ok(restartAttempts(target.project.id) > beforeTarget, 'resume applies the deferred settings restart');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+    mock.timers.reset();
+  }
+});
+
 test('a user message steered into a working manager suppresses the stall alert', async () => {
   const ids: string[] = [];
   const fakeAgent = (state: string) => ({ state, canSteer: true, send: async () => {}, stop: async () => {} });

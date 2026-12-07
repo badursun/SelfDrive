@@ -280,6 +280,9 @@ export class ProjectRuntime {
     // A retry is a future wake-up for this very agent. Leaving it armed would start a stopped agent again
     // (or queue a dead role's message) when the backoff expires.
     this.clearRetry(role);
+    // Same for a settings restart deferred until this turn ends: a pause (or any other stop) must cancel it,
+    // otherwise the timer resumes an agent the user just stopped. The next start already uses the new settings.
+    this.pendingRestart[role] = false;
     // An audit whose auditor is gone has no owner. Releasing it here is what keeps drive() and the stall
     // check from waiting for a verdict that can never arrive (`verifying.size` gates both) — the same rule
     // the auditor-off settings path states. Before the early return, so a crash-then-stop still releases it.
@@ -642,6 +645,12 @@ export class ProjectRuntime {
     this.driveStreak = 0;
     this.event('project', `resumed ${by === 'auto' ? 'automatically' : 'by the user'} after ${ago(h.since)}`);
     for (const r of h.interrupted) if (this.agents[r]) this.post({ sender: 'system', recipient: r, kind: 'system', text: RESUME_TEXT });
+    // A settings restart that matured while the project was held must reach the agent before it takes new work.
+    for (const r of ROLES) {
+      if (!this.pendingRestart[r]) continue;
+      if (this.agents[r]) await this.restartAgent(r).catch((e: any) => this.event('error', `${r}: ${e.message}`));
+      else this.pendingRestart[r] = false;
+    }
     for (const r of ROLES) void this.pump(r);
     for (const [taskId, claim] of this.deferredVerify.splice(0)) void this.verifyPipeline(taskId, claim);
     this.scheduleHeartbeat();
@@ -840,6 +849,12 @@ export class ProjectRuntime {
     if (returning || restartPending) {
       if (restartPending) this.event('agent', `${role}: turn ended, restarting with the new settings`);
       setTimeout(async () => {
+        // A pause must not start an agent behind the user's back. Keep the flag for resume, when
+        // unhold() applies the new settings before normal delivery work.
+        if (this.project.hold) {
+          this.broadcastStatus(role);
+          return;
+        }
         // tryReturn restarts the role itself when it can go back to the primary; only restart
         // separately when no return happened or the primary was still blocked.
         if (returning) await this.tryReturn(role);
