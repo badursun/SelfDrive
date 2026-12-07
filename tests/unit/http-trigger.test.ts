@@ -72,6 +72,15 @@ test('HTTP trigger creation applies the same regex guard as the MCP tool', async
     assert.equal(dangerous.status, 400, `a dangerous regex must be refused (status ${dangerous.status}, body ${body})`);
     assert.match(body, /nested repetition|repetition/i, 'the HTTP error must match the MCP guard');
     assert.equal(db.triggers.list(project.id).some((t) => t.match === '(a+)+$'), false, 'the dangerous regex must not be stored');
+
+    const emptyMessage = await fetch(`${base}/api/projects/${project.id}/triggers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-selfdrive': '1', cookie },
+      body: JSON.stringify({ event: 'developer_turn_end', target: 'developer', message: '' }),
+    });
+    const emptyBody = await emptyMessage.text();
+    assert.equal(emptyMessage.status, 400, `an empty message must be refused like the MCP tool (status ${emptyMessage.status}, body ${emptyBody})`);
+    assert.equal(db.triggers.list(project.id).some((t) => t.message === ''), false, 'an empty message must not be stored');
   } finally {
     child.kill('SIGTERM');
     await Promise.race([new Promise((r) => child.once('exit', r)), wait(2000)]);

@@ -1033,6 +1033,7 @@ api.post(
     const rt = runtime(pid(req));
     const { event, match, target, message } = req.body ?? {};
     if (!TRIGGER_EVENTS.includes(event)) throw new Error('bad event');
+    if (typeof message !== 'string' || !message.length) throw new Error('message required');
     validateTriggerMatch(match);
     const t = db.triggers.create(rt.project.id, { event, match: match || null, target: role(target), message }, 'user');
     rt.broadcastTriggers();
