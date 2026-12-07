@@ -285,3 +285,33 @@ test('a real Claude prompt starting with "<" is not hidden from the session list
   assert.ok(ids.includes('html-session'), 'a prompt starting with "<" is real user text, not a synthetic tag');
   assert.ok(!ids.includes('synthetic-session'), 'an injected local-command caveat is still skipped');
 });
+
+test('prompts larger than the transcript slices stay readable', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-claude-slice-'));
+  const home = join(root, 'home');
+  const project = join(root, 'project');
+  mkdirSync(home);
+  mkdirSync(project);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+  const dir = join(home, '.claude', 'projects', project.replace(/[^a-zA-Z0-9]/g, '-'));
+  mkdirSync(dir, { recursive: true });
+  const user = (text: string) => JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text }] } });
+  const assistant = (text: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  const write = (id: string, first: string, last: string) =>
+    writeFileSync(join(dir, `${id}.jsonl`), `${user(first)}\n${assistant('reply')}\n${user(last)}\n`);
+
+  write('control', 'first prompt', 'last prompt');
+  write('long-prompts', `first prompt ${'x'.repeat(600 * 1024)}`, `last prompt ${'y'.repeat(600 * 1024)}`);
+  const { claudeSessions } = await import('../../server/sessionList.ts');
+  const byId = new Map(claudeSessions(project).map((s) => [s.id, s]));
+
+  assert.equal(byId.get('control')?.firstPrompt, 'first prompt', 'control: a short first prompt is read');
+  assert.equal(byId.get('control')?.lastPrompt, 'last prompt', 'control: a short final prompt is read');
+  assert.ok(byId.get('long-prompts')?.firstPrompt?.startsWith('first prompt'), 'a first prompt larger than the head slice is read');
+  assert.ok(byId.get('long-prompts')?.lastPrompt?.startsWith('last prompt'), 'a final prompt larger than the tail slice is read');
+});

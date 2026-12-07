@@ -20,15 +20,50 @@ export interface SessionInfo {
   openElsewhere?: boolean;
 }
 
+/** A prompt line can be larger than the preferred slice; allow one bounded extra window to find its newline. */
+const MAX_SLICE_BYTES = 4 * 1024 * 1024;
+
+function readAt(fd: number, position: number, length: number): Buffer {
+  const buf = Buffer.alloc(length);
+  let read = 0;
+  while (read < length) {
+    const n = readSync(fd, buf, read, length - read, position + read);
+    if (n <= 0) break;
+    read += n;
+  }
+  return buf.subarray(0, read);
+}
+
 function readSlice(path: string, from: 'head' | 'tail', bytes: number): string {
   let fd: number | null = null;
   try {
     const size = statSync(path).size;
+    const max = Math.max(bytes, MAX_SLICE_BYTES);
     fd = openSync(path, 'r');
-    const len = Math.min(bytes, size);
-    const buf = Buffer.alloc(len);
-    readSync(fd, buf, 0, len, from === 'head' ? 0 : size - len);
-    return buf.toString('utf8');
+    if (from === 'head') {
+      let end = Math.min(size, bytes);
+      if (end < size) {
+        const probeEnd = Math.min(size, max);
+        const probe = readAt(fd, end, probeEnd - end);
+        const nl = probe.indexOf(0x0a);
+        end = nl >= 0 ? end + nl + 1 : probeEnd;
+      }
+      return readAt(fd, 0, end).toString('utf8');
+    }
+    let start = Math.max(0, size - bytes);
+    if (start > 0) {
+      const scan = Math.min(start, Math.max(0, max - bytes));
+      if (scan > 0) {
+        const probe = readAt(fd, start - scan, scan);
+        for (let i = probe.length - 1; i >= 0; i--) {
+          if (probe[i] === 0x0a) {
+            start = start - scan + i + 1;
+            break;
+          }
+        }
+      }
+    }
+    return readAt(fd, start, Math.min(size - start, max)).toString('utf8');
   } catch {
     return '';
   } finally {
