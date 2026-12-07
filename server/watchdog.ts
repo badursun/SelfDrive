@@ -157,6 +157,9 @@ async function tick() {
     if (memoryHeld.size && calmSince && Date.now() - calmSince > 3 * 60_000) {
       for (const id of [...memoryHeld]) {
         memoryHeld.delete(id);
+        // A project deleted while memory-held has no runtime to release; skipping it must not abort
+        // recovery for the other projects that are still paused.
+        if (!db.projects.get(id)) continue;
         const rt = runtime(id);
         if (rt.project.hold?.reason === 'memory') {
           await rt.unhold('auto');

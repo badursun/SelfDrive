@@ -62,6 +62,7 @@ const fire = async (kind: 'metrics' | 'watchdog') => {
 
 test('memory-pause recovery needs a continuous three-minute normal-pressure window', async () => {
   let repo = '';
+  const extraRepos: string[] = [];
   try {
     const db = await import('../../server/db.ts');
     const orchestrator = await import('../../server/orchestrator.ts');
@@ -135,6 +136,39 @@ test('memory-pause recovery needs a continuous three-minute normal-pressure wind
       assert.equal(unholdCalls, before + 1, 'a full continuous normal window must still resume the project');
     }
     assert.equal(holdCalls, 3);
+
+    // A project deleted while memory-held must not abort recovery of the others.
+    await orchestrator.disposeRuntime(rt.project.id);
+    db.projects.remove(rt.project.id);
+    const makeHeld = (name: string) => {
+      const path = mkdtempSync(join(tmpdir(), `sd-watchdog-${name}-`));
+      extraRepos.push(path);
+      const p = db.projects.create(name, path, {});
+      const held = orchestrator.runtime(p.id);
+      const calls = { hold: 0, unhold: 0 };
+      held.isActive = () => true;
+      held.hold = async () => {
+        calls.hold++;
+        held.project.hold = { state: 'paused', since: Date.now(), interrupted: [], reason: 'memory', resumeAt: null, note: null };
+      };
+      held.unhold = async () => {
+        calls.unhold++;
+        held.project.hold = null;
+      };
+      return { p, calls };
+    };
+    // The deleted project is remembered first, so recovery reaches it before the survivor.
+    const doomed = makeHeld('doomed');
+    const survivor = makeHeld('survivor');
+    await sample(4, 1_000);
+    await sample(4, 16_000);
+    assert.equal(doomed.calls.hold, 1, 'control: the project to delete was memory-held');
+    assert.equal(survivor.calls.hold, 1, 'control: the survivor was memory-held');
+    await orchestrator.disposeRuntime(doomed.p.id);
+    db.projects.remove(doomed.p.id);
+    await sample(1, 1_000);
+    await sample(1, 3 * 60_000 + 1_000);
+    assert.equal(survivor.calls.unhold, 1, 'FAIL: deleting one memory-held project must not prevent another from recovering');
   } finally {
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
@@ -143,5 +177,6 @@ test('memory-pause recovery needs a continuous three-minute normal-pressure wind
     syncBuiltinESMExports();
     rmSync(home, { recursive: true, force: true });
     if (repo) rmSync(repo, { recursive: true, force: true });
+    for (const path of extraRepos) rmSync(path, { recursive: true, force: true });
   }
 });
