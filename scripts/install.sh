@@ -84,6 +84,8 @@ sedesc() { printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'; }
 jsonesc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 # Values placed in a generated shell command must survive as data, including single quotes.
 shellquote() { printf "'"; printf '%s' "$1" | sed "s/'/'\\\\''/g"; printf "'"; }
+# Values placed in the launchd plist are XML text: escape their metacharacters.
+xmlesc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 VERSION="$(get VERSION)"
 COMMIT="$(get COMMIT)"
 NODE_VERSION="$(get NODE_VERSION)"
@@ -187,27 +189,30 @@ elif [ "$OS" = Darwin ]; then
   launchctl bootout "gui/$(id -u)/dev.selfdrive.daemon" 2>/dev/null || true
   if up; then die "$(L "127.0.0.1:$PORT is in use (another SelfDrive may be running). Choose another port with SELFDRIVE_PORT." "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver.")"; fi
   mkdir -p "$(dirname "$PLIST")"
+  SD_HOME_XML="$(xmlesc "$SD_HOME")"
+  PORT_XML="$(xmlesc "$PORT")"
+  RUN_PATH_XML="$(xmlesc "$RUN_PATH")"
   cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.selfdrive.daemon</string>
   <key>ProgramArguments</key><array>
-    <string>$SD_HOME/runtime/node/bin/node</string>
-    <string>$SD_HOME/app/current/node_modules/tsx/dist/cli.mjs</string>
-    <string>$SD_HOME/app/current/server/index.ts</string>
+    <string>$SD_HOME_XML/runtime/node/bin/node</string>
+    <string>$SD_HOME_XML/app/current/node_modules/tsx/dist/cli.mjs</string>
+    <string>$SD_HOME_XML/app/current/server/index.ts</string>
   </array>
-  <key>WorkingDirectory</key><string>$SD_HOME/app/current</string>
+  <key>WorkingDirectory</key><string>$SD_HOME_XML/app/current</string>
   <key>EnvironmentVariables</key><dict>
     <key>NODE_ENV</key><string>production</string>
-    <key>SELFDRIVE_HOME</key><string>$SD_HOME</string>
-    <key>SELFDRIVE_PORT</key><string>$PORT</string>
-    <key>PATH</key><string>$RUN_PATH</string>
+    <key>SELFDRIVE_HOME</key><string>$SD_HOME_XML</string>
+    <key>SELFDRIVE_PORT</key><string>$PORT_XML</string>
+    <key>PATH</key><string>$RUN_PATH_XML</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>$SD_HOME/daemon.log</string>
-  <key>StandardErrorPath</key><string>$SD_HOME/daemon.log</string>
+  <key>StandardOutPath</key><string>$SD_HOME_XML/daemon.log</string>
+  <key>StandardErrorPath</key><string>$SD_HOME_XML/daemon.log</string>
 </dict></plist>
 EOF
   launchctl bootstrap "gui/$(id -u)" "$PLIST"

@@ -245,3 +245,82 @@ test('installer handles a quoted SELFDRIVE_HOME in its launch command', async (t
   const target = await install("home'data");
   assert.equal(target.status, 0, `a quoted data folder must install; got ${target.status}\n${target.stderr}`);
 });
+
+test('installer escapes XML metacharacters in the launchd plist', async (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) return t.skip('launchd install test needs a normal user');
+  const base = mkdtempSync(join(tmpdir(), 'sd-installer-plist-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+
+  const bin = join(base, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const fakeUname = join(bin, 'uname');
+  writeFileSync(fakeUname, '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) exec /usr/bin/uname "$@" ;; esac\n');
+  chmodSync(fakeUname, 0o755);
+  const fakeLaunchctl = join(bin, 'launchctl');
+  writeFileSync(fakeLaunchctl, '#!/bin/sh\nexit 0\n');
+  chmodSync(fakeLaunchctl, 0o755);
+
+  const release = join(base, 'release');
+  const stage = join(release, 'stage', 'selfdrive', 'scripts');
+  mkdirSync(stage, { recursive: true });
+  writeFileSync(join(stage, 'selfdrive-cli.sh'), readFileSync(join(installer, '..', 'selfdrive-cli.sh')));
+  execFileSync('tar', ['-czf', join(release, 'bundle.tar.gz'), '-C', join(release, 'stage'), 'selfdrive']);
+  const sha = createHash('sha256').update(readFileSync(join(release, 'bundle.tar.gz'))).digest('hex');
+  writeFileSync(
+    join(release, 'manifest.env'),
+    `VERSION=1.0.0\nCOMMIT=abc123\nNODE_VERSION=24.0.0\nBUNDLE_darwin_FILE=bundle.tar.gz\nBUNDLE_darwin_SHA=${sha}\nNODE_darwin_arm64_FILE=node.tar.gz\nNODE_darwin_arm64_URL=file:///unused\nNODE_darwin_arm64_SHA=${sha}\n`,
+  );
+
+  let statusCalls = 0;
+  const server = createServer((req, res) => {
+    if (req.url === '/api/auth/status') {
+      statusCalls++;
+      if (statusCalls === 1) return res.writeHead(503).end();
+      return res.writeHead(200, { 'content-type': 'application/json' }).end('{"configured":true}');
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+
+  const install = (label: string) =>
+    new Promise<string>((ok, fail) => {
+      const home = join(base, label);
+      const nodeBin = join(home, 'runtime', 'node-v24.0.0', 'bin');
+      mkdirSync(nodeBin, { recursive: true });
+      writeFileSync(join(nodeBin, 'node'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      statusCalls = 0;
+      const env = {
+        ...process.env,
+        HOME: base,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        SELFDRIVE_HOME: home,
+        SELFDRIVE_FROM: `file://${release}`,
+        SELFDRIVE_PORT: String(port),
+        SELFDRIVE_NO_SERVICE: '',
+      };
+      const child = spawn('sh', [installer], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => (out += d));
+      const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+      child.once('close', (code) => {
+        clearTimeout(timer);
+        if (code !== 0) return fail(new Error(`installer failed (${code}): ${out.slice(-1200)}`));
+        ok(readFileSync(join(base, 'Library', 'LaunchAgents', 'dev.selfdrive.daemon.plist'), 'utf8'));
+      });
+    });
+
+  const controlHome = join(base, 'plain-plist');
+  const control = await install('plain-plist');
+  assert.ok(control.includes(`<string>${controlHome}</string>`), 'control: a plain path appears unchanged in the plist');
+
+  const target = await install('plist&<data');
+  const escaped = join(base, 'plist&amp;&lt;data');
+  assert.ok(target.includes(`<string>${escaped}</string>`), 'XML metacharacters in SELFDRIVE_HOME must be escaped');
+  assert.equal(target.includes(`<string>${join(base, 'plist&<data')}</string>`), false, 'raw XML metacharacters must not reach the plist');
+});
