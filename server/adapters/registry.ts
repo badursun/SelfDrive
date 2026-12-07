@@ -362,7 +362,8 @@ function loadCustom(): AdapterDef[] {
         create(view, host, config, bin) {
           if (view === 'chat' && s.acp) return new AcpAgent(host, config, resolveBin(s.acp.command) ?? bin, s.acp.args ?? []);
           const t = s.terminal!;
-          const args = (t.args ?? []).flatMap((a) => (a.includes('{model}') ? (config.model ? [a.replace('{model}', config.model)] : []) : [a]));
+          const model = config.model;
+          const args = (t.args ?? []).flatMap((a) => (a.includes('{model}') ? (model ? [a.replaceAll('{model}', () => model)] : []) : [a]));
           return new PtyAgent(host, config, { cmd: resolveBin(t.command) ?? t.command, args, completion: 'quiet', quietMs: t.quietMs });
         },
       } satisfies AdapterDef;

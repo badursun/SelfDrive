@@ -199,3 +199,25 @@ test('a relative adapter command resolves from the daemon cwd before spawning in
   assert.equal(target.result.status, 0, `relative adapter command must run from project cwd (${target.result.error?.message ?? target.result.stderr})`);
   assert.equal(target.cmd, fake, 'resolveBin must return an absolute path for an explicit relative command');
 });
+
+test('every model placeholder in a custom terminal adapter argument is replaced literally', () => {
+  writeFileSync(
+    ADAPTERS_FILE,
+    JSON.stringify([
+      {
+        id: 'model-template',
+        terminal: { command: '/bin/sh', args: ['--model={model}', '--head={model}--tail={model}', '--plain'] },
+      },
+    ]),
+  );
+  try {
+    const host = {} as any;
+    const launchArgs = (model: string | null): string[] =>
+      (getAdapter('model-template')!.create('terminal', host, { adapter: 'custom', permission: 'default', model, effort: null } as any, '/bin/sh') as any).launch.args;
+    assert.deepEqual(launchArgs('MODEL-X'), ['--model=MODEL-X', '--head=MODEL-X--tail=MODEL-X', '--plain']);
+    assert.deepEqual(launchArgs('MODEL$&X'), ['--model=MODEL$&X', '--head=MODEL$&X--tail=MODEL$&X', '--plain'], 'a model id must be inserted literally');
+    assert.deepEqual(launchArgs(null), ['--plain'], 'control: args needing a model are dropped when none is set');
+  } finally {
+    writeFileSync(ADAPTERS_FILE, '[]');
+  }
+});
