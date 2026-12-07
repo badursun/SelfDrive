@@ -157,9 +157,24 @@ function tomlStringArray(raw: string): string[] | null {
 function userCodexNotify(): string[] {
   try {
     const text = readFileSync(join(homedir(), '.codex', 'config.toml'), 'utf8');
-    const m = text.match(/^notify\s*=\s*(\[[^\]]*\])/m);
-    if (!m) return [];
-    return tomlStringArray(m[1]) ?? [];
+    const m = text.match(/^notify\s*=\s*\[/m);
+    if (!m || m.index === undefined) return [];
+    // Find the array's real end: a quoted command or path may legitimately contain ']'.
+    const open = m.index + m[0].length - 1;
+    let quote: '"' | "'" | null = null;
+    let escaped = false;
+    for (let i = open + 1; i < text.length; i++) {
+      const c = text[i];
+      if (quote === '"') {
+        if (escaped) escaped = false;
+        else if (c === '\\') escaped = true;
+        else if (c === '"') quote = null;
+      } else if (quote === "'") {
+        if (c === "'") quote = null;
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === ']') return tomlStringArray(text.slice(open, i + 1)) ?? [];
+    }
+    return [];
   } catch {
     return [];
   }

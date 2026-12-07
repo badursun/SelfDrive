@@ -63,6 +63,11 @@ test('Codex chains a user notify written with TOML literal strings', () => {
     assert.ok(control.some((a) => a.startsWith('notify=') && a.includes('/tmp/user-notify.mjs')), 'double-quoted control should chain the user notify');
     const target = args("notify = ['node', '/tmp/user-notify.mjs']");
     assert.ok(target.some((a) => a.startsWith('notify=') && a.includes('/tmp/user-notify.mjs')), 'single-quoted TOML literal notify should chain the user notify');
+    const bracket = args('notify = ["node", "/tmp/has ] bracket/notify.sh"]');
+    assert.ok(
+      bracket.some((a) => a.startsWith('notify=') && a.includes('/tmp/has ] bracket/notify.sh')),
+      'a quoted TOML string containing ] must still be chained',
+    );
   } finally {
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
