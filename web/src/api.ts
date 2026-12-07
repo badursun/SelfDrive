@@ -68,18 +68,27 @@ const statusListeners = new Set<(up: boolean) => void>();
 let ws: WebSocket | null = null;
 let retry = 0;
 let stopped = false;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+const clearReconnect = () => {
+  if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+};
 
 export function disconnect() {
   stopped = true;
+  clearReconnect();
   ws?.close();
 }
 
 export function reconnect() {
   stopped = false;
+  clearReconnect();
   connect();
 }
 
 export function connect() {
+  if (stopped) return;
+  clearReconnect();
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   if (ws && ws.readyState <= WebSocket.OPEN) return;
   ws = new WebSocket(`${proto}://${location.host}${machine ? `/m/${encodeURIComponent(machine)}` : ''}/ws`);
@@ -93,7 +102,11 @@ export function connect() {
   };
   ws.onclose = () => {
     statusListeners.forEach((l) => l(false));
-    if (!stopped) setTimeout(connect, Math.min(5000, 500 * 2 ** retry++));
+    if (!stopped)
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, Math.min(5000, 500 * 2 ** retry++));
   };
 }
 
