@@ -538,15 +538,25 @@ export const kv = {
 if (!db.prepare("SELECT 1 FROM kv WHERE key = 'global'").get() && (db.prepare('SELECT COUNT(*) AS n FROM projects').get() as Row).n > 0)
   db.prepare("INSERT INTO kv (key, value) VALUES ('global', ?)").run(JSON.stringify({ language: 'Turkish', uiLanguage: 'tr' }));
 
+/** A corrupt or non-object global row is no settings at all: callers must get defaults, not a daemon crash. */
+function storedGlobal(): Record<string, any> {
+  const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
+  if (!r) return {};
+  try {
+    const v = JSON.parse(r.value);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
 export const globalSettings = {
   /** The interface language stored by a browser, or null when nobody chose one yet. */
   storedUiLanguage(): string | null {
-    const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
-    return r ? (JSON.parse(r.value).uiLanguage ?? null) : null;
+    return storedGlobal().uiLanguage ?? null;
   },
   get(): GlobalSettings {
-    const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
-    const v = r ? JSON.parse(r.value) : {};
+    const v = storedGlobal();
     return { ...GLOBAL_DEFAULTS, ...v, watchdog: { ...GLOBAL_DEFAULTS.watchdog, ...(v.watchdog ?? {}) }, report: { ...GLOBAL_DEFAULTS.report, ...(v.report ?? {}) } };
   },
   set(s: GlobalSettings) {
