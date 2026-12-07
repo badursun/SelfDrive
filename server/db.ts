@@ -253,6 +253,10 @@ export const projects = {
     return this.get(id);
   },
   remove(id: string) {
+    // Relational rows cascade, but kv keys are plain text: clear this project's namespace too.
+    // Otherwise importing the same project id later inherits stale reports, points and branch snapshots.
+    for (const row of db.prepare('SELECT key FROM kv').all() as Row[])
+      if (String(row.key).endsWith(`:${id}`)) db.prepare('DELETE FROM kv WHERE key = ?').run(row.key);
     db.prepare('DELETE FROM projects WHERE id = ?').run(id);
   },
   setPlanning(id: string, planning: Project['planning']) {
@@ -534,15 +538,25 @@ export const kv = {
 if (!db.prepare("SELECT 1 FROM kv WHERE key = 'global'").get() && (db.prepare('SELECT COUNT(*) AS n FROM projects').get() as Row).n > 0)
   db.prepare("INSERT INTO kv (key, value) VALUES ('global', ?)").run(JSON.stringify({ language: 'Turkish', uiLanguage: 'tr' }));
 
+/** A corrupt or non-object global row is no settings at all: callers must get defaults, not a daemon crash. */
+function storedGlobal(): Record<string, any> {
+  const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
+  if (!r) return {};
+  try {
+    const v = JSON.parse(r.value);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
 export const globalSettings = {
   /** The interface language stored by a browser, or null when nobody chose one yet. */
   storedUiLanguage(): string | null {
-    const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
-    return r ? (JSON.parse(r.value).uiLanguage ?? null) : null;
+    return storedGlobal().uiLanguage ?? null;
   },
   get(): GlobalSettings {
-    const r = db.prepare("SELECT value FROM kv WHERE key = 'global'").get() as Row | undefined;
-    const v = r ? JSON.parse(r.value) : {};
+    const v = storedGlobal();
     return { ...GLOBAL_DEFAULTS, ...v, watchdog: { ...GLOBAL_DEFAULTS.watchdog, ...(v.watchdog ?? {}) }, report: { ...GLOBAL_DEFAULTS.report, ...(v.report ?? {}) } };
   },
   set(s: GlobalSettings) {
@@ -569,7 +583,7 @@ export const chat = {
   upsert(projectId: string, item: ChatItem) {
     db.prepare(
       `INSERT INTO chat (id, project_id, role, item, ts) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET item = excluded.item`,
+       ON CONFLICT(id) DO UPDATE SET item = excluded.item, ts = excluded.ts`,
     ).run(item.id, projectId, item.role, JSON.stringify(item), item.ts);
   },
 };

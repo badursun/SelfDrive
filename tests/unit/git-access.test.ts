@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 // a throw-away home: keys and ~/.ssh/config are written there, never in the real one
 process.env.HOME = mkdtempSync(join(tmpdir(), 'sd-git-home-'));
-const { githubRepo, grants, rememberGrant, repoKey, revokeGrants } = await import('../../server/gitClone.ts');
+const { githubRepo, grant, grants, rememberGrant, repoKey, revokeGrants } = await import('../../server/gitClone.ts');
 const { normalizeRemote } = await import('../../server/shared.ts');
 
 test('GitHub URLs in every common form are recognised; others are not', () => {
@@ -76,4 +76,30 @@ test('one deploy key can be granted to two peers without losing either grant', a
   assert.equal(existsSync(log), false, 'the shared GitHub key must not be deleted while another peer has it');
   assert.equal(grants('peer-a').length, 0);
   assert.equal(grants('peer-b').length, 1, 'the other peer keeps its grant');
+});
+
+test('grant accepts an ECDSA public key that sshKey can advertise', async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'sd-git-ecdsa-bin-'));
+  const log = join(bin, 'gh.log');
+  const gh = join(bin, 'gh');
+  writeFileSync(
+    gh,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nfor a in "$@"; do [ -f "$a" ] && cat "$a" >> '${log}'; done\nexit 0\n`,
+    { mode: 0o755 },
+  );
+  chmodSync(gh, 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${path ? `:${path}` : ''}`;
+  try {
+    const ed25519 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICONTROLtest@host';
+    const ecdsa = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBTEST';
+    assert.equal((await grant('acme/keys', ed25519, 'control')).added, true, 'control: ed25519 still works');
+    assert.equal((await grant('acme/keys', ecdsa, 'ecdsa')).added, true, 'an ECDSA key from the key list must be grantable');
+    const calls = readFileSync(log, 'utf8');
+    assert.equal(calls.split('\n').filter((l) => l.includes('deploy-key add')).length, 2);
+    assert.match(calls, /ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY/);
+  } finally {
+    process.env.PATH = path ?? '';
+    rmSync(bin, { recursive: true, force: true });
+  }
 });

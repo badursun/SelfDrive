@@ -78,6 +78,14 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 say "$(L "Reading release information" "Sürüm bilgisi alınıyor")"
 curl -fsSL "$FROM/manifest.env" -o "$TMP/manifest.env" || die "$(L "could not get the manifest" "manifest alınamadı"): $FROM"
 get() { grep "^$1=" "$TMP/manifest.env" | head -n 1 | cut -d= -f2-; }
+# A user-chosen data folder becomes sed replacement text below; escape its metacharacters.
+sedesc() { printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'; }
+# A user-chosen machine name becomes JSON text in the pairing body; escape JSON string metacharacters.
+jsonesc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+# Values placed in a generated shell command must survive as data, including single quotes.
+shellquote() { printf "'"; printf '%s' "$1" | sed "s/'/'\\\\''/g"; printf "'"; }
+# Values placed in the launchd plist are XML text: escape their metacharacters.
+xmlesc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 VERSION="$(get VERSION)"
 COMMIT="$(get COMMIT)"
 NODE_VERSION="$(get NODE_VERSION)"
@@ -142,7 +150,9 @@ PORT=$PORT
 RUN_USER=$RUN_USER
 OS=$OS
 EOF
-sed -e "s#__SD_HOME__#$SD_HOME#" -e "s#__SD_ENV__#$SD_HOME/install.env#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
+SD_HOME_SED="$(sedesc "$SD_HOME")"
+SD_ENV_SED="$(sedesc "$SD_HOME/install.env")"
+sed -e "s#__SD_HOME__#$SD_HOME_SED#" -e "s#__SD_ENV__#$SD_ENV_SED#" "$APP/scripts/selfdrive-cli.sh" >"$SD_HOME/bin/selfdrive"
 chmod 755 "$SD_HOME/bin/selfdrive"
 LINK=""
 ROOT_ENV=""
@@ -151,7 +161,7 @@ if [ "$(id -u)" = 0 ] && [ -z "$NO_SERVICE" ]; then
   # folder; otherwise an agent could rewrite the command and get root the next time it is used.
   ROOT_ENV=/etc/selfdrive/install.env
   install -d -m 755 -o root -g root /usr/local/lib/selfdrive /etc/selfdrive
-  sed -e "s#__SD_HOME__#$SD_HOME#" -e "s#__SD_ENV__#$ROOT_ENV#" "$APP/scripts/selfdrive-cli.sh" >/usr/local/lib/selfdrive/selfdrive.new
+  sed -e "s#__SD_HOME__#$SD_HOME_SED#" -e "s#__SD_ENV__#$(sedesc "$ROOT_ENV")#" "$APP/scripts/selfdrive-cli.sh" >/usr/local/lib/selfdrive/selfdrive.new
   chown root:root /usr/local/lib/selfdrive/selfdrive.new && chmod 755 /usr/local/lib/selfdrive/selfdrive.new
   mv -f /usr/local/lib/selfdrive/selfdrive.new /usr/local/lib/selfdrive/selfdrive
   cp "$SD_HOME/install.env" "$ROOT_ENV.new" && chown root:root "$ROOT_ENV.new" && chmod 644 "$ROOT_ENV.new" && mv -f "$ROOT_ENV.new" "$ROOT_ENV"
@@ -179,27 +189,30 @@ elif [ "$OS" = Darwin ]; then
   launchctl bootout "gui/$(id -u)/dev.selfdrive.daemon" 2>/dev/null || true
   if up; then die "$(L "127.0.0.1:$PORT is in use (another SelfDrive may be running). Choose another port with SELFDRIVE_PORT." "127.0.0.1:$PORT kullanımda (başka bir SelfDrive çalışıyor olabilir). SELFDRIVE_PORT ile başka bir port ver.")"; fi
   mkdir -p "$(dirname "$PLIST")"
+  SD_HOME_XML="$(xmlesc "$SD_HOME")"
+  PORT_XML="$(xmlesc "$PORT")"
+  RUN_PATH_XML="$(xmlesc "$RUN_PATH")"
   cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.selfdrive.daemon</string>
   <key>ProgramArguments</key><array>
-    <string>$SD_HOME/runtime/node/bin/node</string>
-    <string>$SD_HOME/app/current/node_modules/tsx/dist/cli.mjs</string>
-    <string>$SD_HOME/app/current/server/index.ts</string>
+    <string>$SD_HOME_XML/runtime/node/bin/node</string>
+    <string>$SD_HOME_XML/app/current/node_modules/tsx/dist/cli.mjs</string>
+    <string>$SD_HOME_XML/app/current/server/index.ts</string>
   </array>
-  <key>WorkingDirectory</key><string>$SD_HOME/app/current</string>
+  <key>WorkingDirectory</key><string>$SD_HOME_XML/app/current</string>
   <key>EnvironmentVariables</key><dict>
     <key>NODE_ENV</key><string>production</string>
-    <key>SELFDRIVE_HOME</key><string>$SD_HOME</string>
-    <key>SELFDRIVE_PORT</key><string>$PORT</string>
-    <key>PATH</key><string>$RUN_PATH</string>
+    <key>SELFDRIVE_HOME</key><string>$SD_HOME_XML</string>
+    <key>SELFDRIVE_PORT</key><string>$PORT_XML</string>
+    <key>PATH</key><string>$RUN_PATH_XML</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>$SD_HOME/daemon.log</string>
-  <key>StandardErrorPath</key><string>$SD_HOME/daemon.log</string>
+  <key>StandardOutPath</key><string>$SD_HOME_XML/daemon.log</string>
+  <key>StandardErrorPath</key><string>$SD_HOME_XML/daemon.log</string>
 </dict></plist>
 EOF
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
@@ -249,7 +262,14 @@ else
   SERVICE=none
   note "$(L "no systemd: starting SelfDrive in the background (it will not start again after a reboot)" "systemd yok: SelfDrive arka planda başlatılıyor (yeniden başlatmada kendiliğinden kalkmaz)")"
   if up; then die "$(L "127.0.0.1:$PORT is in use" "127.0.0.1:$PORT kullanımda")"; fi
-  AS "cd '$SD_HOME/app/current' && NODE_ENV=production SELFDRIVE_HOME='$SD_HOME' SELFDRIVE_PORT='$PORT' PATH='$RUN_PATH' nohup $EXEC >>'$SD_HOME/daemon.log' 2>&1 &"
+  Q_HOME="$(shellquote "$SD_HOME")"
+  Q_PORT="$(shellquote "$PORT")"
+  Q_RUN_PATH="$(shellquote "$RUN_PATH")"
+  Q_LOG="$(shellquote "$SD_HOME/daemon.log")"
+  Q_NODE="$(shellquote "$SD_HOME/runtime/node/bin/node")"
+  Q_TSX="$(shellquote "$SD_HOME/app/current/node_modules/tsx/dist/cli.mjs")"
+  Q_ENTRY="$(shellquote "$SD_HOME/app/current/server/index.ts")"
+  AS "cd $Q_HOME/app/current && NODE_ENV=production SELFDRIVE_HOME=$Q_HOME SELFDRIVE_PORT=$Q_PORT PATH=$Q_RUN_PATH nohup $Q_NODE $Q_TSX $Q_ENTRY >>$Q_LOG 2>&1 &"
 fi
 echo "SERVICE=$SERVICE" >>"$SD_HOME/install.env"
 if [ "$(id -u)" = 0 ]; then chown selfdrive: "$SD_HOME/install.env"; fi
@@ -275,7 +295,7 @@ if [ -z "$NO_SERVICE" ]; then
     i=0
     while [ ! -s "$SD_HOME/local-token" ] && [ $i -lt 20 ]; do i=$((i + 1)); sleep 1; done
     TOKEN="$(cat "$SD_HOME/local-token")"
-    BODY="{\"url\":\"$PAIR_URL\",\"code\":\"$PAIR_CODE\"${NAME:+,\"name\":\"$NAME\"}}"
+    BODY="{\"url\":\"$PAIR_URL\",\"code\":\"$PAIR_CODE\"${NAME:+,\"name\":\"$(jsonesc "$NAME")\"}}"
     # no -f: on an error the body says why
     OUT="$(curl -sS -m 30 -X POST "http://127.0.0.1:$PORT/api/local/mesh/setup" -H "x-selfdrive-local: $TOKEN" -H 'content-type: application/json' -d "$BODY" 2>&1 || true)"
     PAIRED="$(printf '%s' "$OUT" | sed -n 's/.*"paired":"\([^"]*\)".*/\1/p')"

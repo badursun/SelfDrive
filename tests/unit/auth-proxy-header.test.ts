@@ -103,14 +103,20 @@ test('an empty proxy header is still a proxy header for local-only trust boundar
         version: '0.2.3',
       },
     });
-    assert.equal(result.status, 200, `control: pairing ${id} must be accepted with a fresh one-time code`);
-    return mesh.peers().find((p) => p.id === id)?.url ?? null;
+    return { result, code };
   };
 
-  const directPair = await pair('direct-peer', {});
-  assert.equal(directPair, 'http://127.0.0.1:4399', 'control: a genuinely local peer may use a loopback callback');
-  const proxiedPair = await pair('proxied-peer', { 'x-forwarded-for': '203.0.113.7' });
-  assert.equal(proxiedPair, null, 'control: a relayed peer must not keep a loopback callback');
-  const emptyHeaderPair = await pair('empty-header-peer', { 'x-forwarded-for': '' });
-  assert.equal(emptyHeaderPair, null, 'FAIL: an empty forwarded header let a relayed peer keep a loopback callback');
+  const direct = await pair('direct-peer', {});
+  assert.equal(direct.result.status, 200, 'control: a genuinely local peer may use a loopback callback');
+  assert.equal(mesh.peers().find((p) => p.id === 'direct-peer')?.url, 'http://127.0.0.1:4399');
+
+  for (const [id, headers] of [
+    ['proxied-peer', { 'x-forwarded-for': '203.0.113.7' }],
+    ['empty-header-peer', { 'x-forwarded-for': '' }],
+  ] as const) {
+    const { result, code } = await pair(id, headers);
+    assert.equal(result.status, 400, `FAIL: relayed ${id} with a loopback callback was accepted`);
+    assert.equal(mesh.codeView()?.code, code, 'a refused pairing must not consume the one-time code');
+    assert.equal(mesh.peers().some((p) => p.id === id), false, 'a refused pairing must not store a peer');
+  }
 });

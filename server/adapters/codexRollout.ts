@@ -28,6 +28,8 @@ export class CodexRolloutWatcher {
   private subIds = new Set<string>();
   private calls = new Map<string, { name: string; detail: string }>();
   private mainId: string | null;
+  /** Date folder of a resumed session found outside today/yesterday; searched once, then reused. */
+  private knownDir: string | null = null;
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -61,7 +63,43 @@ export class CodexRolloutWatcher {
       const p = join(SESSIONS, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
       if (existsSync(p)) out.push(p);
     }
+    // A resumed session keeps the date folder it started in, which may be years old. Locate it once.
+    if (this.knownDir && existsSync(this.knownDir)) {
+      if (!out.includes(this.knownDir)) out.push(this.knownDir);
+    } else if (this.opts.knownId) {
+      const found = this.findKnownDir(this.opts.knownId);
+      if (found) {
+        this.knownDir = found;
+        if (!out.includes(found)) out.push(found);
+      }
+    }
     return out;
+  }
+
+  private findKnownDir(id: string): string | null {
+    if (!existsSync(SESSIONS)) return null;
+    const hit: { dir: string | null } = { dir: null };
+    const walk = (dir: string, depth: number) => {
+      if (hit.dir || depth > 3) return;
+      let names: string[];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        if (hit.dir) return;
+        const full = join(dir, name);
+        if (depth < 3) {
+          if (/^\d{4}$/.test(name) || /^\d{2}$/.test(name)) walk(full, depth + 1);
+        } else if (name.startsWith('rollout-') && name.includes(id) && name.endsWith('.jsonl')) {
+          hit.dir = dir;
+          return;
+        }
+      }
+    };
+    walk(SESSIONS, 0);
+    return hit.dir;
   }
 
   private scan() {

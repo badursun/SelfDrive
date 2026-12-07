@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -32,4 +32,25 @@ test('a session left in Claude\'s background daemon is stopped before it is resu
   assert.deepEqual(claudeSessionArgs(host('bg-1111', bg), 'new'), ['--resume', 'bg-1111']);
   assert.match(bg.join('\n'), /still running in the background/);
   assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n'), ['stop fg-2222', 'stop bg-1111']);
+});
+
+test('a SelfDrive-managed Claude CLI stops a background session without being on PATH', () => {
+  const managedDir = join(process.env.SELFDRIVE_HOME!, 'tools', 'bin');
+  mkdirSync(managedDir, { recursive: true });
+  const managed = join(managedDir, 'claude');
+  const managedCalls = join(root, 'managed-calls');
+  writeFileSync(managed, `#!/bin/sh\necho "$@" >> '${managedCalls}'\nexit 1\n`, { mode: 0o755 });
+  chmodSync(managed, 0o755);
+  const emptyPath = mkdtempSync(join(tmpdir(), 'sd-no-claude-'));
+  const previousPath = process.env.PATH;
+  process.env.PATH = emptyPath;
+  try {
+    const events: string[] = [];
+    assert.deepEqual(claudeSessionArgs(host('bg-1111', events), 'new'), ['--resume', 'bg-1111']);
+    assert.equal(readFileSync(managedCalls, 'utf8').trim(), 'stop bg-1111', 'the managed CLI must stop the background session');
+  } finally {
+    process.env.PATH = previousPath;
+    rmSync(managed, { force: true });
+    rmSync(emptyPath, { recursive: true, force: true });
+  }
 });

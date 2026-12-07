@@ -3,7 +3,7 @@ import { browserMcp } from '../browserMcp.ts';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ADAPTERS_FILE, HOOK_DIR } from '../config.ts';
 import { TOOLS_BIN } from '../tools.ts';
@@ -48,7 +48,7 @@ export function resolveBin(command: string): string | null {
     try {
       if (statSync(command).isFile()) {
         accessSync(command, constants.X_OK);
-        return command;
+        return resolve(command);
       }
     } catch {}
     return null;
@@ -108,6 +108,39 @@ const claude: AdapterDef = {
   },
 };
 
+/** Decode one TOML basic string. JSON.parse covers most escapes but rejects TOML's eight-digit \U escape. */
+function tomlBasicString(raw: string): string | null {
+  if (raw.length < 2 || raw[0] !== '"' || raw[raw.length - 1] !== '"') return null;
+  let out = '';
+  for (let i = 1; i < raw.length - 1; i++) {
+    const c = raw[i];
+    if (c === '\n' || c === '\r') return null;
+    if (c !== '\\') {
+      out += c;
+      continue;
+    }
+    const e = raw[++i];
+    if (e === undefined) return null;
+    if (e === 'b') out += '\b';
+    else if (e === 't') out += '\t';
+    else if (e === 'n') out += '\n';
+    else if (e === 'f') out += '\f';
+    else if (e === 'r') out += '\r';
+    else if (e === '"') out += '"';
+    else if (e === '\\') out += '\\';
+    else if (e === 'u' || e === 'U') {
+      const digits = e === 'u' ? 4 : 8;
+      const hex = raw.slice(i + 1, i + 1 + digits);
+      if (!new RegExp(`^[0-9a-fA-F]{${digits}}$`).test(hex)) return null;
+      const cp = parseInt(hex, 16);
+      if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return null;
+      out += String.fromCodePoint(cp);
+      i += digits;
+    } else return null;
+  }
+  return out;
+}
+
 /** Parse a TOML array of strings: both basic (") and literal (') strings are valid config.toml. */
 function tomlStringArray(raw: string): string[] | null {
   const src = raw.trim();
@@ -137,11 +170,8 @@ function tomlStringArray(raw: string): string[] | null {
         else if (ch === '"') break;
       }
       if (i >= body.length) return null;
-      try {
-        value = JSON.parse(body.slice(start, i + 1));
-      } catch {
-        return null;
-      }
+      value = tomlBasicString(body.slice(start, i + 1));
+      if (value === null) return null;
       i++;
     } else return null;
     if (typeof value !== 'string') return null;
@@ -157,9 +187,24 @@ function tomlStringArray(raw: string): string[] | null {
 function userCodexNotify(): string[] {
   try {
     const text = readFileSync(join(homedir(), '.codex', 'config.toml'), 'utf8');
-    const m = text.match(/^notify\s*=\s*(\[[^\]]*\])/m);
-    if (!m) return [];
-    return tomlStringArray(m[1]) ?? [];
+    const m = text.match(/^notify\s*=\s*\[/m);
+    if (!m || m.index === undefined) return [];
+    // Find the array's real end: a quoted command or path may legitimately contain ']'.
+    const open = m.index + m[0].length - 1;
+    let quote: '"' | "'" | null = null;
+    let escaped = false;
+    for (let i = open + 1; i < text.length; i++) {
+      const c = text[i];
+      if (quote === '"') {
+        if (escaped) escaped = false;
+        else if (c === '\\') escaped = true;
+        else if (c === '"') quote = null;
+      } else if (quote === "'") {
+        if (c === "'") quote = null;
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === ']') return tomlStringArray(text.slice(open, i + 1)) ?? [];
+    }
+    return [];
   } catch {
     return [];
   }
@@ -309,7 +354,10 @@ function loadCustom(): AdapterDef[] {
         efforts: [],
         custom: true,
         async models() {
-          return (s.models ?? []).map((id) => ({ id, label: id }));
+          // Hand-written adapters.json can put any JSON value here. A malformed optional field must not take
+          // down /adapters (which builds every adapter's model list), so keep only usable string ids.
+          const ids = Array.isArray(s.models) ? s.models.filter((id): id is string => typeof id === 'string') : [];
+          return ids.map((id) => ({ id, label: id }));
         },
         create(view, host, config, bin) {
           if (view === 'chat' && s.acp) return new AcpAgent(host, config, resolveBin(s.acp.command) ?? bin, s.acp.args ?? []);

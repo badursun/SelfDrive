@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 
 // db.ts opens the database at import time, so this test owns its home.
@@ -11,7 +12,7 @@ process.env.SELFDRIVE_PORT = '4391';
 
 after(() => rmSync(home, { recursive: true, force: true }));
 
-const { projects, tasks } = await import('../../server/db.ts');
+const { projects, tasks, chat, globalSettings } = await import('../../server/db.ts');
 
 const project = projects.create('Probe', join(tmpdir(), 'sd-db-project'), {});
 
@@ -37,6 +38,20 @@ test('task update refuses an unknown priority', () => {
   assert.throws(() => tasks.update(task.id, { priority: 'bogus' }, 'probe'), /bad priority/);
 });
 
+test('chat upsert keeps the supplied timestamp so updated items sort in time order', () => {
+  const p = projects.create('Chat timestamps', join(tmpdir(), 'sd-db-chat-ts'), {} as any);
+  const item = (id: string, text: string, ts: number) => ({ id, role: 'manager', kind: 'agent', text, ts, status: 'ok' }) as any;
+  chat.upsert(p.id, item('updated-later', 'old', 100));
+  chat.upsert(p.id, item('control', 'control', 150));
+  chat.upsert(p.id, item('updated-later', 'new', 200));
+
+  assert.deepEqual(
+    chat.list(p.id, 'manager').map((x) => [x.id, x.text, x.ts]),
+    [['control', 'control', 150], ['updated-later', 'new', 200]],
+    'the re-upserted item must move to its new timestamp, not stay at its original position',
+  );
+});
+
 test('legacy project settings receive a config for every agent role', () => {
   const full = projects.create('Full settings', join(tmpdir(), 'sd-db-full'), {
     agents: {
@@ -52,5 +67,28 @@ test('legacy project settings receive a config for every agent role', () => {
   for (const role of ['manager', 'developer', 'auditor'] as const) {
     assert.ok(loaded.settings.agents[role], `${role} config must be filled`);
     assert.ok(loaded.settings.agents[role].adapter, `${role} config must have an adapter`);
+  }
+});
+
+test('malformed global settings fall back to defaults instead of crashing', () => {
+  const raw = new DatabaseSync(join(home, 'selfdrive.db'));
+  const put = (value: string) => raw.prepare(`INSERT INTO kv (key, value) VALUES ('global', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(value);
+  try {
+    put(JSON.stringify({ uiLanguage: 'tr', caffeinate: 'always' }));
+    assert.equal(globalSettings.storedUiLanguage(), 'tr', 'control: a valid row still supplies its stored language');
+    assert.equal(globalSettings.get().caffeinate, 'always', 'control: a valid row still supplies its stored setting');
+
+    put('{"uiLanguage":');
+    assert.equal(globalSettings.storedUiLanguage(), null, 'a corrupt row must not crash the status endpoint');
+    const fallback = globalSettings.get();
+    assert.equal(fallback.uiLanguage, 'en', 'a corrupt row must produce default settings');
+    assert.equal(fallback.caffeinate, 'running', 'a corrupt row must not keep a partial setting');
+    assert.equal(fallback.watchdog.enabled, true, 'a corrupt row must keep the watchdog default');
+
+    put('[]');
+    assert.equal(globalSettings.storedUiLanguage(), null, 'a non-object row is treated as no settings');
+    assert.equal(globalSettings.get().report.time, '08:00', 'a non-object row must produce the daily-report default');
+  } finally {
+    raw.close();
   }
 });

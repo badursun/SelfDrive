@@ -1,9 +1,10 @@
 import { browserMcp } from '../browserMcp.ts';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { HOOK_DIR } from '../config.ts';
+import { TOOLS_BIN } from '../tools.ts';
 import type { AgentHost, AgentRuntime } from '../agents/base.ts';
 import type { AgentConfig, ApprovalOption, PermissionOption } from '../types.ts';
 import { CLAUDE_PLUGIN_DIR } from '../config.ts';
@@ -77,7 +78,16 @@ export function claudeSessionArgs(host: AgentHost, newId: string): string[] {
  * No such session → `claude stop` exits 1 at once; an older CLI without the command fails the same harmless way.
  */
 function releaseBackgroundSession(host: AgentHost, sessionId: string) {
-  const r = spawnSync('claude', ['stop', sessionId], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  // SelfDrive installs agent CLIs into its own tools folder; on a server that binary may not be on PATH.
+  const managed = join(TOOLS_BIN, process.platform === 'win32' ? 'claude.cmd' : 'claude');
+  let bin = 'claude';
+  if (existsSync(managed)) {
+    try {
+      accessSync(managed, constants.X_OK);
+      bin = managed;
+    } catch {}
+  }
+  const r = spawnSync(bin, ['stop', sessionId], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.status === 0) host.onEvent('agent', `${host.role}: Claude session ${sessionId.slice(0, 8)} was still running in the background; stopped it to resume here`);
 }
 

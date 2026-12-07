@@ -60,3 +60,20 @@ test('an import the daemon cannot read back is refused, not half-applied', () =>
   assert.equal(db.importProject(bundle, dest), p.id);
   assert.ok(db.projects.list().some((x) => x.id === p.id), 'control: a usable bundle still imports');
 });
+
+test('removing a project clears its namespaced kv without touching unrelated keys', () => {
+  const p = db.projects.create('Kv cleanup', mkdtempSync(join(tmpdir(), 'sd-kv-src-')), {} as any);
+  const bundle = JSON.parse(JSON.stringify(db.exportProject(p.id))) as db.ProjectBundle;
+  const staleKey = `reports:${p.id}`;
+  const unrelatedKey = `unrelated-${p.id}`;
+  db.kv.set(staleKey, { stale: true });
+  db.kv.set(unrelatedKey, { keep: true });
+
+  db.projects.remove(p.id);
+  assert.equal(db.kv.get(staleKey), null, 'the project namespace must go with the project');
+  assert.deepEqual(db.kv.get(unrelatedKey), { keep: true }, 'control: unrelated kv survives removal');
+
+  const dest = mkdtempSync(join(tmpdir(), 'sd-kv-dest-'));
+  assert.equal(db.importProject(bundle, dest), p.id);
+  assert.equal(db.kv.get(staleKey), null, 'a re-import must not inherit the removed project’s stale kv');
+});

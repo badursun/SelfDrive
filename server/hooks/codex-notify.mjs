@@ -8,7 +8,10 @@ const payload = args[args.length - 1] ?? '{}';
 const chained = args.slice(1, -1);
 if (chained.length) {
   try {
-    spawn(chained[0], [...chained.slice(1), payload], { stdio: 'ignore', detached: true }).unref();
+    const chainedChild = spawn(chained[0], [...chained.slice(1), payload], { stdio: 'ignore', detached: true });
+    // A broken user notify command must not emit an unhandled 'error' and kill this hook before POSTing.
+    chainedChild.on('error', () => {});
+    chainedChild.unref();
   } catch {}
 }
 try {
