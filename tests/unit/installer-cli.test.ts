@@ -161,3 +161,87 @@ test('installer sends a quoted machine name as valid pairing JSON', async (t) =>
   const target = await install('quoted-name', 'Lab "A"');
   assert.equal(JSON.parse(target).name, 'Lab "A"', 'a quoted machine name must be JSON-escaped in the pairing body');
 });
+
+test('installer handles a quoted SELFDRIVE_HOME in its launch command', async (t) => {
+  if (!platform) return t.skip('unsupported platform');
+  const base = mkdtempSync(join(tmpdir(), 'sd-installer-quoted-home-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+
+  const bin = join(base, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const commands = ['sh', 'curl', 'tar', 'gzip', 'uname', 'sha256sum', 'shasum', 'mktemp', 'grep', 'cut', 'tr', 'mkdir', 'rm', 'mv', 'ln', 'readlink', 'cat', 'chmod', 'basename', 'head', 'sleep', 'nohup', 'sed', 'id'];
+  for (const cmd of commands) {
+    const found = (process.env.PATH ?? '').split(':').map((d) => join(d, cmd)).find((p) => {
+      try {
+        return readFileSync(p).length >= 0;
+      } catch {
+        return false;
+      }
+    });
+    if (found) {
+      try {
+        symlinkSync(found, join(bin, cmd));
+      } catch {}
+    }
+  }
+
+  const release = join(base, 'release');
+  const stage = join(release, 'stage', 'selfdrive', 'scripts');
+  mkdirSync(stage, { recursive: true });
+  writeFileSync(join(stage, 'selfdrive-cli.sh'), readFileSync(join(installer, '..', 'selfdrive-cli.sh')));
+  execFileSync('tar', ['-czf', join(release, 'bundle.tar.gz'), '-C', join(release, 'stage'), 'selfdrive']);
+  const sha = createHash('sha256').update(readFileSync(join(release, 'bundle.tar.gz'))).digest('hex');
+  const tk = platform.target.replace(/-/g, '_');
+  writeFileSync(
+    join(release, 'manifest.env'),
+    `VERSION=1.0.0\nCOMMIT=abc123\nNODE_VERSION=24.0.0\nBUNDLE_${tk}_FILE=bundle.tar.gz\nBUNDLE_${tk}_SHA=${sha}\n`,
+  );
+
+  // First status request is the installer's "port in use" check; the launch loop sees the next one as up.
+  let statusCalls = 0;
+  const server = createServer((req, res) => {
+    if (req.url === '/api/auth/status') {
+      statusCalls++;
+      if (statusCalls === 1) return res.writeHead(503).end();
+      return res.writeHead(200, { 'content-type': 'application/json' }).end('{"configured":true}');
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+
+  const install = (label: string) =>
+    new Promise<{ status: number | null; stderr: string }>((ok) => {
+      const home = join(base, label);
+      const nodeBin = join(home, 'runtime', 'node-v24.0.0', 'bin');
+      mkdirSync(nodeBin, { recursive: true });
+      writeFileSync(join(nodeBin, 'node'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      statusCalls = 0;
+      const env = {
+        ...process.env,
+        HOME: base,
+        PATH: bin,
+        SELFDRIVE_HOME: home,
+        SELFDRIVE_FROM: `file://${release}`,
+        SELFDRIVE_PORT: String(port),
+      };
+      for (const k of ['SELFDRIVE_NO_SERVICE', 'SELFDRIVE_PAIR_URL', 'SELFDRIVE_PAIR_CODE', 'SELFDRIVE_NAME']) delete env[k];
+      const child = spawn('sh', [installer], { cwd: root, env, stdio: ['ignore', 'ignore', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', (d) => (stderr += d));
+      const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+      child.once('close', (status) => {
+        clearTimeout(timer);
+        ok({ status, stderr: String(stderr).slice(-2000) });
+      });
+    });
+
+  const control = await install('plain-home');
+  assert.equal(control.status, 0, `control: a plain data folder must install; got ${control.status}\n${control.stderr}`);
+  const target = await install("home'data");
+  assert.equal(target.status, 0, `a quoted data folder must install; got ${target.status}\n${target.stderr}`);
+});

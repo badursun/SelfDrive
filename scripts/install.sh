@@ -82,6 +82,8 @@ get() { grep "^$1=" "$TMP/manifest.env" | head -n 1 | cut -d= -f2-; }
 sedesc() { printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'; }
 # A user-chosen machine name becomes JSON text in the pairing body; escape JSON string metacharacters.
 jsonesc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+# Values placed in a generated shell command must survive as data, including single quotes.
+shellquote() { printf "'"; printf '%s' "$1" | sed "s/'/'\\\\''/g"; printf "'"; }
 VERSION="$(get VERSION)"
 COMMIT="$(get COMMIT)"
 NODE_VERSION="$(get NODE_VERSION)"
@@ -255,7 +257,14 @@ else
   SERVICE=none
   note "$(L "no systemd: starting SelfDrive in the background (it will not start again after a reboot)" "systemd yok: SelfDrive arka planda başlatılıyor (yeniden başlatmada kendiliğinden kalkmaz)")"
   if up; then die "$(L "127.0.0.1:$PORT is in use" "127.0.0.1:$PORT kullanımda")"; fi
-  AS "cd '$SD_HOME/app/current' && NODE_ENV=production SELFDRIVE_HOME='$SD_HOME' SELFDRIVE_PORT='$PORT' PATH='$RUN_PATH' nohup $EXEC >>'$SD_HOME/daemon.log' 2>&1 &"
+  Q_HOME="$(shellquote "$SD_HOME")"
+  Q_PORT="$(shellquote "$PORT")"
+  Q_RUN_PATH="$(shellquote "$RUN_PATH")"
+  Q_LOG="$(shellquote "$SD_HOME/daemon.log")"
+  Q_NODE="$(shellquote "$SD_HOME/runtime/node/bin/node")"
+  Q_TSX="$(shellquote "$SD_HOME/app/current/node_modules/tsx/dist/cli.mjs")"
+  Q_ENTRY="$(shellquote "$SD_HOME/app/current/server/index.ts")"
+  AS "cd $Q_HOME/app/current && NODE_ENV=production SELFDRIVE_HOME=$Q_HOME SELFDRIVE_PORT=$Q_PORT PATH=$Q_RUN_PATH nohup $Q_NODE $Q_TSX $Q_ENTRY >>$Q_LOG 2>&1 &"
 fi
 echo "SERVICE=$SERVICE" >>"$SD_HOME/install.env"
 if [ "$(id -u)" = 0 ]; then chown selfdrive: "$SD_HOME/install.env"; fi
