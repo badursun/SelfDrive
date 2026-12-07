@@ -729,7 +729,16 @@ api.post(
   }),
 );
 // Project reports: any period on demand; the daily ones are stored (last 14).
-api.get('/projects/:id/report', wrap((req) => buildReport(pid(req), Number(req.query.since) || Date.now() - 12 * 3600_000, Number(req.query.until) || Date.now())));
+// An explicit `0` is a real epoch boundary; only an absent or unusable value gets the default window.
+const reportTime = (value: unknown, fallback: number) => {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+};
+api.get(
+  '/projects/:id/report',
+  wrap((req) => buildReport(pid(req), reportTime(req.query.since, Date.now() - 12 * 3600_000), reportTime(req.query.until, Date.now()))),
+);
 api.get('/projects/:id/reports', wrap((req) => storedReports(pid(req)).map(({ id, at, seen, report }) => ({ id, at, seen, done: report.done.length, since: report.since, until: report.until }))));
 api.get('/projects/:id/reports/:rid', wrap((req) => {
   const r = storedReports(pid(req)).find((x) => x.id === String(req.params.rid));
