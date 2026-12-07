@@ -1279,6 +1279,9 @@ wss.on('connection', (ws) => {
 });
 
 bus.on('message', (msg: ServerMessage) => {
+  // A sign-in terminal just finished: the 10-minute inbox cache may still say "not logged in" for a CLI
+  // whose credentials were updated in that terminal. The next inbox read must ask the CLI again.
+  if (msg.type === 'tool-term-exit') loginCache = null;
   const data = JSON.stringify(msg);
   for (const ws of clients) if (ws.readyState === ws.OPEN) ws.send(data);
 });
