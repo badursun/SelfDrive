@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -37,6 +37,24 @@ test('peek reads hints and the start of the README', () => {
   assert.deepEqual(p.markers, ['Node']);
   assert.equal(p.readme?.name, 'README.md');
   assert.match(p.readme?.text ?? '', /hello/);
+});
+
+test('peek counts a symlink to a folder as a folder, like listDir', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-fx-link-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const scanned = join(dir, 'scanned');
+  mkdirSync(scanned, { recursive: true });
+  mkdirSync(join(dir, 'target'));
+  mkdirSync(join(scanned, 'plain'));
+  symlinkSync(join(dir, 'target'), join(scanned, 'link'));
+
+  const entries = listDir(scanned, { hidden: false, projects: new Map() }).entries;
+  assert.equal(entries.find((e) => e.name === 'plain')?.dir, true, 'control: a real folder is a folder');
+  assert.equal(entries.find((e) => e.name === 'link')?.dir, true, 'control: a symlink to a folder is a folder');
+
+  const p = peek(scanned, new Map());
+  assert.equal(p.folders, 2, 'peek must agree with listDir on both folders');
+  assert.equal(p.files, 0, 'a symlinked folder is not a file');
 });
 
 test('new folder: plain names only, never over an existing one', () => {

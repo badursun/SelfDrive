@@ -153,8 +153,8 @@ export function peek(path: string, projects: Map<string, string>) {
   return {
     path: full,
     name: basename(full),
-    folders: visible.filter((d) => d.isDirectory()).length,
-    files: visible.filter((d) => !d.isDirectory()).length,
+    folders: visible.filter((d) => isFolder(full, d)).length,
+    files: visible.filter((d) => !isFolder(full, d)).length,
     empty: names.length === 0,
     git: branch !== null,
     branch,
