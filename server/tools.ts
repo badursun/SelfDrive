@@ -229,10 +229,13 @@ export function startLogin(id: string, bin: string | null, cols = 100, rows = 28
   if (!spec) throw new Error(t('Bu araç için giriş tanımlı değil'));
   if (!bin) throw new Error(t('Önce aracı kur'));
   stopLogin(id);
+  // Same terminal bounds as server/shells.ts and PtyAgent: cols x rows is allocated by node-pty/xterm.
+  const safeCols = Math.min(Math.max(cols, 20), 300);
+  const safeRows = Math.min(Math.max(rows, 5), 100);
   const p = pty.spawn(bin, spec.login, {
     name: 'xterm-256color',
-    cols,
-    rows,
+    cols: safeCols,
+    rows: safeRows,
     cwd: homedir(),
     env: agentEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', PATH: PATH_WITH_TOOLS(), BROWSER: 'echo' }),
   });
