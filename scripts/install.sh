@@ -80,6 +80,8 @@ curl -fsSL "$FROM/manifest.env" -o "$TMP/manifest.env" || die "$(L "could not ge
 get() { grep "^$1=" "$TMP/manifest.env" | head -n 1 | cut -d= -f2-; }
 # A user-chosen data folder becomes sed replacement text below; escape its metacharacters.
 sedesc() { printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'; }
+# A user-chosen machine name becomes JSON text in the pairing body; escape JSON string metacharacters.
+jsonesc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 VERSION="$(get VERSION)"
 COMMIT="$(get COMMIT)"
 NODE_VERSION="$(get NODE_VERSION)"
@@ -279,7 +281,7 @@ if [ -z "$NO_SERVICE" ]; then
     i=0
     while [ ! -s "$SD_HOME/local-token" ] && [ $i -lt 20 ]; do i=$((i + 1)); sleep 1; done
     TOKEN="$(cat "$SD_HOME/local-token")"
-    BODY="{\"url\":\"$PAIR_URL\",\"code\":\"$PAIR_CODE\"${NAME:+,\"name\":\"$NAME\"}}"
+    BODY="{\"url\":\"$PAIR_URL\",\"code\":\"$PAIR_CODE\"${NAME:+,\"name\":\"$(jsonesc "$NAME")\"}}"
     # no -f: on an error the body says why
     OUT="$(curl -sS -m 30 -X POST "http://127.0.0.1:$PORT/api/local/mesh/setup" -H "x-selfdrive-local: $TOKEN" -H 'content-type: application/json' -d "$BODY" 2>&1 || true)"
     PAIRED="$(printf '%s' "$OUT" | sed -n 's/.*"paired":"\([^"]*\)".*/\1/p')"

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -57,4 +58,106 @@ test('installer preserves special characters in SELFDRIVE_HOME', (t) => {
 
   const target = install('home&data');
   assert.equal(target.line, `ENV_FILE="\${ENV_FILE:-${target.home}/install.env}"`, 'an ampersand in SELFDRIVE_HOME must survive CLI generation');
+});
+
+test('installer sends a quoted machine name as valid pairing JSON', async (t) => {
+  if (!platform) return t.skip('unsupported platform');
+  const base = mkdtempSync(join(tmpdir(), 'sd-installer-name-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+
+  // Minimal PATH: no systemctl/systemd service, so the installer starts the fake node in the background.
+  const bin = join(base, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const commands = ['sh', 'curl', 'tar', 'gzip', 'uname', 'mktemp', 'grep', 'cut', 'tr', 'mkdir', 'rm', 'mv', 'ln', 'readlink', 'cat', 'chmod', 'basename', 'head', 'sleep', 'nohup', 'sed', 'id', 'sha256sum', 'shasum'];
+  for (const cmd of commands) {
+    const found = (process.env.PATH ?? '').split(':').map((d) => join(d, cmd)).find((p) => {
+      try {
+        return readFileSync(p).length >= 0;
+      } catch {
+        return false;
+      }
+    });
+    if (found) {
+      try {
+        symlinkSync(found, join(bin, cmd));
+      } catch {}
+    }
+  }
+  if (process.platform === 'darwin') writeFileSync(join(bin, 'launchctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+  const release = join(base, 'release');
+  const stage = join(release, 'stage', 'selfdrive', 'scripts');
+  mkdirSync(stage, { recursive: true });
+  writeFileSync(join(stage, 'selfdrive-cli.sh'), readFileSync(join(installer, '..', 'selfdrive-cli.sh')));
+  execFileSync('tar', ['-czf', join(release, 'bundle.tar.gz'), '-C', join(release, 'stage'), 'selfdrive']);
+  const sha = createHash('sha256').update(readFileSync(join(release, 'bundle.tar.gz'))).digest('hex');
+  const tk = platform.target.replace(/-/g, '_');
+  writeFileSync(
+    join(release, 'manifest.env'),
+    `VERSION=1.0.0\nCOMMIT=abc123\nNODE_VERSION=24.0.0\nBUNDLE_${tk}_FILE=bundle.tar.gz\nBUNDLE_${tk}_SHA=${sha}\n`,
+  );
+
+  const bodies: string[] = [];
+  let readyAt = Infinity;
+  let home = '';
+  const server = createServer((req, res) => {
+    if (req.url === '/api/auth/status' && Date.now() >= readyAt) {
+      try {
+        writeFileSync(join(home, 'local-token'), 'test-token-1234567890');
+      } catch {}
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"configured":true}');
+      return;
+    }
+    if (req.url === '/api/local/mesh/setup' && req.method === 'POST') {
+      let raw = '';
+      req.on('data', (d) => (raw += d));
+      req.on('end', () => {
+        bodies.push(raw);
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true,"paired":"peer"}');
+      });
+      return;
+    }
+    res.writeHead(503).end();
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+
+  const install = async (label: string, name: string): Promise<string> => {
+    home = join(base, label);
+    const nodeBin = join(home, 'runtime', 'node-v24.0.0', 'bin');
+    mkdirSync(nodeBin, { recursive: true });
+    writeFileSync(join(nodeBin, 'node'), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(nodeBin, 'node'), 0o755);
+    bodies.length = 0;
+    readyAt = Date.now() + 1200;
+    const env = {
+      ...process.env,
+      HOME: base,
+      PATH: bin,
+      SELFDRIVE_HOME: home,
+      SELFDRIVE_FROM: `file://${release}`,
+      SELFDRIVE_PORT: String(port),
+      SELFDRIVE_PAIR_URL: `http://127.0.0.1:${port}`,
+      SELFDRIVE_PAIR_CODE: 'ABC-234',
+      SELFDRIVE_NAME: name,
+    };
+    const child = spawn('sh', [installer], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    const code = await new Promise<number | null>((ok) => child.once('close', ok));
+    assert.equal(code, 0, `installer failed: ${out.slice(-800)}`);
+    assert.equal(bodies.length, 1, 'expected one pairing POST');
+    return bodies[0];
+  };
+
+  const control = await install('plain-name', 'Lab A');
+  assert.equal(JSON.parse(control).name, 'Lab A', 'control: a plain machine name arrives intact');
+
+  const target = await install('quoted-name', 'Lab "A"');
+  assert.equal(JSON.parse(target).name, 'Lab "A"', 'a quoted machine name must be JSON-escaped in the pairing body');
 });
