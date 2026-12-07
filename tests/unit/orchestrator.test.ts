@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -53,6 +53,51 @@ test('deleting a held project cancels its auto-resume timer', async () => {
     assert.ok(db.events.list(control.id).length > controlBefore, 'control: live project should write resume events');
   } finally {
     mock.timers.reset();
+  }
+});
+
+test('a disabled auditor cannot be started', async () => {
+  const adapterFile = join(process.env.SELFDRIVE_HOME!, 'adapters.json');
+  const hadAdapterFile = existsSync(adapterFile);
+  const previousAdapters = hadAdapterFile ? readFileSync(adapterFile, 'utf8') : null;
+  mkdirSync(process.env.SELFDRIVE_HOME!, { recursive: true });
+  writeFileSync(adapterFile, JSON.stringify([{ id: 'sleep-adapter', name: 'Sleep', terminal: { command: 'sleep', args: ['30'] }, models: [] }]));
+  const ids: string[] = [];
+  const auditorSettings = (auditor: boolean) => ({
+    ...settings(),
+    agents: {
+      manager: { adapter: 'sleep-adapter', model: null, effort: null, permission: 'auto' },
+      developer: { adapter: 'sleep-adapter', model: null, effort: null, permission: 'auto' },
+      auditor: { adapter: 'sleep-adapter', model: null, effort: null, permission: 'auto' },
+    },
+    auditor,
+  });
+  const make = async (name: string, auditor: boolean) => {
+    const path = join(home, name);
+    mkdirSync(path, { recursive: true });
+    const p = db.projects.create(name, path, auditorSettings(auditor));
+    ids.push(p.id);
+    return runtime(p.id);
+  };
+
+  try {
+    const control = await make('auditor-enabled-control', true);
+    await control.startAgent('auditor');
+    assert.ok(control.agents.auditor, 'control: an enabled auditor starts');
+
+    const target = await make('auditor-disabled-target', false);
+    let refused = false;
+    try {
+      await target.startAgent('auditor');
+    } catch {
+      refused = true;
+    }
+    assert.equal(refused, true, 'a disabled auditor must refuse to start');
+    assert.equal(target.agents.auditor, undefined, 'no auditor process may exist while disabled');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+    if (hadAdapterFile) writeFileSync(adapterFile, previousAdapters!);
+    else if (existsSync(adapterFile)) unlinkSync(adapterFile);
   }
 });
 

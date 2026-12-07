@@ -240,6 +240,9 @@ export class ProjectRuntime {
   }
 
   async startAgent(role: Role) {
+    // A role the project does not use has no adapter, prompt or board authority. The HTTP agent route and
+    // old restart plans must not revive the auditor after the user switched it off.
+    if (role === 'auditor' && !this.settings.auditor) throw new Error(t('bu projede denetçi yok'));
     const existing = this.agents[role];
     if (existing) {
       // The process behind an agent object that stopped or failed is gone. Start (the only button the
