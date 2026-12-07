@@ -14,10 +14,18 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const base = join(ROOT, 'release');
+const versionOf = (dir) => {
+  try {
+    return String(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')).version ?? '');
+  } catch {
+    return '';
+  }
+};
+// The newest version wins even if an older release directory was touched later; mtime only breaks version ties.
 const dirs = readdirSync(base)
   .map((d) => join(base, d))
   .filter((d) => statSync(d).isDirectory())
-  .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  .sort((a, b) => versionOf(b).localeCompare(versionOf(a), undefined, { numeric: true }) || statSync(b).mtimeMs - statSync(a).mtimeMs);
 if (!dirs.length) throw new Error('no release/ bundle: run pnpm release first');
 const dir = dirs[0];
 const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
