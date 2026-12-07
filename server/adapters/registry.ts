@@ -108,6 +108,39 @@ const claude: AdapterDef = {
   },
 };
 
+/** Decode one TOML basic string. JSON.parse covers most escapes but rejects TOML's eight-digit \U escape. */
+function tomlBasicString(raw: string): string | null {
+  if (raw.length < 2 || raw[0] !== '"' || raw[raw.length - 1] !== '"') return null;
+  let out = '';
+  for (let i = 1; i < raw.length - 1; i++) {
+    const c = raw[i];
+    if (c === '\n' || c === '\r') return null;
+    if (c !== '\\') {
+      out += c;
+      continue;
+    }
+    const e = raw[++i];
+    if (e === undefined) return null;
+    if (e === 'b') out += '\b';
+    else if (e === 't') out += '\t';
+    else if (e === 'n') out += '\n';
+    else if (e === 'f') out += '\f';
+    else if (e === 'r') out += '\r';
+    else if (e === '"') out += '"';
+    else if (e === '\\') out += '\\';
+    else if (e === 'u' || e === 'U') {
+      const digits = e === 'u' ? 4 : 8;
+      const hex = raw.slice(i + 1, i + 1 + digits);
+      if (!new RegExp(`^[0-9a-fA-F]{${digits}}$`).test(hex)) return null;
+      const cp = parseInt(hex, 16);
+      if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return null;
+      out += String.fromCodePoint(cp);
+      i += digits;
+    } else return null;
+  }
+  return out;
+}
+
 /** Parse a TOML array of strings: both basic (") and literal (') strings are valid config.toml. */
 function tomlStringArray(raw: string): string[] | null {
   const src = raw.trim();
@@ -137,11 +170,8 @@ function tomlStringArray(raw: string): string[] | null {
         else if (ch === '"') break;
       }
       if (i >= body.length) return null;
-      try {
-        value = JSON.parse(body.slice(start, i + 1));
-      } catch {
-        return null;
-      }
+      value = tomlBasicString(body.slice(start, i + 1));
+      if (value === null) return null;
       i++;
     } else return null;
     if (typeof value !== 'string') return null;

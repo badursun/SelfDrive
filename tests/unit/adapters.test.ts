@@ -69,6 +69,11 @@ test('Codex chains a user notify written with TOML literal strings', () => {
       bracket.some((a) => a.startsWith('notify=') && a.includes('/tmp/has ] bracket/notify.sh')),
       'a quoted TOML string containing ] must still be chained',
     );
+    const unicode = args('notify = ["node", "/tmp/emoji-\\U0001F600/notify.sh"]');
+    assert.ok(
+      unicode.some((a) => a.startsWith('notify=') && a.includes('/tmp/emoji-😀/notify.sh')),
+      'a valid eight-digit TOML unicode escape must be decoded and chained',
+    );
   } finally {
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
