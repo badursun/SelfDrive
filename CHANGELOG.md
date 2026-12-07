@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5
+
+- **The background-command fix of 0.2.4 now really ends the turn:** Claude Code runs a helper agent right after a turn
+  ends, and its stop event was taken as the developer resuming, so a dev server left in the background still kept the
+  developer "working" for hours. Only the main agent's own activity counts now. The timeline says when a turn is held
+  open, by what, and when it ends.
+
 ## 0.2.4
 
 - **What agents leave behind is tracked:** a process an agent started that outlives the script or agent that ran it
