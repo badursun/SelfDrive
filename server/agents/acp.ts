@@ -5,6 +5,7 @@ import type { AgentConfig } from '../types.ts';
 import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
 import { AgentRuntime, chatItem, itemId, type AgentHost } from './base.ts';
 import { readSkill } from '../config.ts';
+import { projectTmpEnv } from '../tmpfiles.ts';
 
 /**
  * Any agent that speaks the Agent Client Protocol (opencode acp, gemini --experimental-acp,
@@ -34,7 +35,7 @@ export class AcpAgent extends AgentRuntime {
     if (this.rpc) return;
     this.stopping = false;
     this.setState('starting', null);
-    const rpc = new JsonRpcProcess(this.cmd, this.args, { cwd: this.host.project.path, strict: true });
+    const rpc = new JsonRpcProcess(this.cmd, this.args, { cwd: this.host.project.path, env: projectTmpEnv(this.host.project.id), strict: true });
     this.rpc = rpc;
     rpc.on('notification', (m: string, p: any) => m === 'session/update' && this.onUpdate(p?.update));
     rpc.on('request', (r: RpcRequest) => void this.onRequest(r));

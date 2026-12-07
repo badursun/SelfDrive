@@ -406,6 +406,41 @@ export interface AgentProcesses {
   processes: ProcInfo[];
 }
 
+/**
+ * A process an agent started that outlived the process it ran under (a test script that died and left its
+ * browser, a dev server from before a restart). Shown with everything below it summed in.
+ */
+export interface LeftProc {
+  pid: number;
+  role: Role;
+  command: string;
+  kind: ProcInfo['kind'] | 'browser';
+  ageSec: number;
+  /** Since when it has been left behind, ms. */
+  leftAt: number;
+  /** The process and everything under it. */
+  procs: number;
+  cpu: number;
+  memMb: number;
+  ports: number[];
+  /** A left-behind headless browser is stopped by SelfDrive at this time (ms); null = it stays until stopped. */
+  reapAt: number | null;
+}
+
+export interface ProjectTmp {
+  path: string;
+  sizeMb: number;
+  entries: number;
+  stale: number;
+  checkedAt: number;
+}
+
+export interface ProjectProcesses {
+  agents: AgentProcesses[];
+  left: LeftProc[];
+  tmp: ProjectTmp | null;
+}
+
 export interface ModelOption {
   id: string;
   label: string;
@@ -496,7 +531,7 @@ export type ServerMessage =
   | { type: 'usage'; usage: import('./usage.ts').ProviderUsage[] }
   | { type: 'update'; state: { phase: 'idle' | 'pausing' | 'restarting' | 'resuming'; detail: string; waiting: string[]; since: number | null; done?: boolean } }
   | { type: 'attention'; projectId: string; attention: Attention }
-  | { type: 'processes'; projectId: string; agents: AgentProcesses[] }
+  | { type: 'processes'; projectId: string; agents: AgentProcesses[]; left?: LeftProc[]; tmp?: ProjectTmp | null }
   | { type: 'evidence'; projectId: string; evidence: Evidence }
   | { type: 'verifying'; projectId: string; taskId: number; step: string | null };
 

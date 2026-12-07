@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { cpus, homedir, loadavg, totalmem, freemem } from 'node:os';
 import { promisify } from 'node:util';
-import { agentUsage } from './processes.ts';
+import { agentUsage, leftoverSummary } from './processes.ts';
+import * as db from './db.ts';
 
 const run = promisify(execFile);
 const C = { env: { ...process.env, LC_ALL: 'C', LANG: 'C' } };
@@ -33,6 +34,8 @@ export interface MetricsView {
   samples: MetricSample[];
   top: TopProc[];
   disk: { freeGb: number; totalGb: number } | null;
+  /** What agents left behind, per project (processes that outlived their script, big temporary folders). */
+  leftovers?: { projectId: string; name: string; procs: number; memMb: number; tmpMb: number }[];
 }
 
 const KEEP_MS = 30 * 60_000;
@@ -122,5 +125,6 @@ export function startMetrics() {
 }
 
 export function metrics(since = 0): MetricsView {
-  return { cores: cpus().length, samples: samples.filter((s) => s.t > since), top, disk };
+  const leftovers = leftoverSummary().map((x) => ({ ...x, name: db.projects.get(x.projectId)?.name ?? x.projectId }));
+  return { cores: cpus().length, samples: samples.filter((s) => s.t > since), top, disk, leftovers };
 }

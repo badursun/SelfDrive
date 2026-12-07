@@ -4,6 +4,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { AgentConfig } from '../types.ts';
 import { agentEnv } from '../env.ts';
+import { projectTmpEnv } from '../tmpfiles.ts';
 import { AgentRuntime, chatItem, type AgentHost } from './base.ts';
 import { claudeCommonArgs, claudeHookSettings, claudeSessionArgs, handleClaudeSharedHook } from '../adapters/claudeShared.ts';
 
@@ -43,7 +44,7 @@ export class ClaudeStreamAgent extends AgentRuntime {
       JSON.stringify(claudeHookSettings(this.host.hookUrl, { lifecycle: false })),
       ...sessionArgs,
     ];
-    const child = spawn(this.bin, args, { cwd: this.host.project.path, env: agentEnv(), stdio: 'pipe' });
+    const child = spawn(this.bin, args, { cwd: this.host.project.path, env: agentEnv(projectTmpEnv(this.host.project.id)), stdio: 'pipe' });
     this.child = child;
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d: string) => this.onData(d));

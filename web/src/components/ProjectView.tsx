@@ -159,8 +159,18 @@ export function ProjectView({ project }: { project: Project }) {
                       {t('SÜREÇLER')}{' '}
                       {(() => {
                         const n = (st.processes ?? []).reduce((acc, a) => acc + a.processes.filter((p) => p.kind !== 'system').length, 0);
+                        const left = (st.leftBehind ?? []).length;
                         const live = st.agents.manager.tool || st.agents.developer.tool;
-                        return <span className={`count ${live ? 'live' : ''}`}>{n}</span>;
+                        return (
+                          <>
+                            <span className={`count ${live ? 'live' : ''}`}>{n}</span>
+                            {left > 0 && (
+                              <span className="count warn" title={t('Ajanların geride bıraktığı süreçler')}>
+                                +{left}
+                              </span>
+                            )}
+                          </>
+                        );
                       })()}
                     </button>
                     <button className={tab === 'timeline' ? 'active' : ''} onClick={() => openTab('timeline')}>
@@ -186,7 +196,7 @@ export function ProjectView({ project }: { project: Project }) {
                     {tab === 'history' && <KanbanHistory projectId={project.id} tasks={st.tasks} evidence={st.evidence ?? []} awayFrom={away.since} />}
                     {tab === 'messages' && <Comms project={project} messages={st.messages} />}
                     {tab === 'subagents' && <Subagents projectId={project.id} subagents={st.subagents} />}
-                    {tab === 'processes' && <Processes projectId={project.id} data={st.processes ?? []} agents={st.agents} />}
+                    {tab === 'processes' && <Processes projectId={project.id} data={st.processes ?? []} left={st.leftBehind ?? []} tmp={st.tmp ?? null} agents={st.agents} />}
                     {tab === 'timeline' && <Timeline events={st.events} />}
                     {tab === 'triggers' && <Triggers projectId={project.id} triggers={st.triggers} />}
                   </div>

@@ -195,7 +195,7 @@ test('Linux resolves lsof through PATH for Codex locks and process ports', async
   Object.defineProperty(rt.agents, 'developer', { value: fakeAgent, enumerable: true, configurable: true, writable: true });
   await processes.collectProcesses();
   const rows = processes.latestProcesses(project.id);
-  const child = rows.flatMap((a) => a.processes).find((p) => p.pid === 999998);
+  const child = rows.agents.flatMap((a) => a.processes).find((p) => p.pid === 999998);
   assert.ok(child, 'control: the ps tree and process collector are working');
 
   assert.deepEqual(

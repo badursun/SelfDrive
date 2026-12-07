@@ -6,6 +6,7 @@ import { catalog, readSkillFile, skillInfo } from './skills.ts';
 import * as db from './db.ts';
 import * as mail from './mail.ts';
 import { runtime, type ProjectRuntime } from './orchestrator.ts';
+import { cleanTmp, latestProcesses, processOwner, stopLeft } from './processes.ts';
 import { sdBranchLabel, TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
 import { t } from './i18n.ts';
 
@@ -358,6 +359,63 @@ export const TOOLS: ToolDef[] = [
     description: "Take one of your questions off the user's list when it is no longer needed (decided meanwhile, overtaken by events).",
     input: { id: z.number().int(), reason: z.string().min(1) },
     run: ({ id, reason }, c) => c.rt.withdrawUserRequest(id, reason),
+  },
+
+  {
+    name: 'processes',
+    roles: ['manager', 'developer', 'auditor'],
+    description:
+      "What this project's agents are running, what they left behind and how big their temporary folder is. " +
+      'Left behind = a process that outlived the script or agent that started it (a test that died and left its browser, ' +
+      'a dev server from an earlier session). Stop what is no longer needed with stop_process.',
+    input: {},
+    run: (_a, c) => {
+      const { agents, left, tmp } = latestProcesses(c.rt.project.id);
+      const mb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n} MB`);
+      const out: string[] = [];
+      for (const a of agents) {
+        const procs = a.processes.filter((p) => p.kind !== 'system' && p.kind !== 'mcp');
+        out.push(`${a.role}: ${a.rootPid ? `pid ${a.rootPid}, ${procs.length} process(es) under it` : 'not running'}`);
+        for (const p of procs.slice(0, 30))
+          out.push(`  pid ${p.pid} ${p.kind} ${Math.round(p.ageSec / 60)}m ${p.cpu.toFixed(0)}% ${mb(p.memMb)}${p.ports.length ? ` :${p.ports.join(',:')}` : ''} — ${p.command.slice(0, 160)}`);
+      }
+      out.push(left.length ? `Left behind (${left.length}):` : 'Left behind: nothing.');
+      for (const l of left)
+        out.push(
+          `  pid ${l.pid} ${l.kind} from the ${l.role}, left ${Math.round((Date.now() - l.leftAt) / 60_000)}m ago, ${l.procs} process(es), ${mb(l.memMb)}` +
+            `${l.ports.length ? ` :${l.ports.join(',:')}` : ''}${l.reapAt ? ' (SelfDrive stops it within 10 min of being left)' : ''} — ${l.command.slice(0, 160)}`,
+        );
+      if (tmp) out.push(`Temporary folder (TMPDIR) ${tmp.path}: ${mb(tmp.sizeMb)} in ${tmp.entries} item(s); untouched for a day = removed automatically.`);
+      return out.join('\n');
+    },
+  },
+
+  {
+    name: 'stop_process',
+    roles: ['manager', 'developer', 'auditor'],
+    description:
+      "Stop a process this project's agents started (and everything under it): a browser, a dev server, a watcher you no longer need. " +
+      'Not for the agents themselves. Only stop what is done; a preview the user is looking at stays.',
+    input: { pid: z.number().int(), reason: z.string().min(1) },
+    run: ({ pid, reason }, c) => {
+      if (processOwner(pid) !== c.rt.project.id) throw new Error(`pid ${pid} is not a process of this project's agents (see the processes tool)`);
+      if (Object.values(c.rt.agents).some((a) => a?.pid() === pid)) throw new Error('that is an agent itself; agents are not stopped from here');
+      if (!stopLeft(c.rt.project.id, pid)) process.kill(pid, 'SIGTERM');
+      c.rt.event('control', `${c.role} stopped process ${pid}: ${reason}`);
+      return `Stopped pid ${pid}.`;
+    },
+  },
+
+  {
+    name: 'clean_tmp',
+    roles: ['manager', 'developer', 'auditor'],
+    description: "Remove items from this project's temporary folder (TMPDIR) that nothing touched for an hour and no running process uses.",
+    input: {},
+    run: (_a, c) => {
+      const n = cleanTmp(c.rt.project.id, 3600_000);
+      c.rt.event('control', `${c.role} cleared ${n} item(s) from the temporary folder`);
+      return `Removed ${n} item(s).`;
+    },
   },
 
   {

@@ -5,6 +5,7 @@ import * as pty from 'node-pty';
 import xtermHeadless from '@xterm/headless';
 import type { AgentConfig } from '../types.ts';
 import { agentEnv } from '../env.ts';
+import { projectTmpEnv } from '../tmpfiles.ts';
 import { handleClaudeSharedHook } from '../adapters/claudeShared.ts';
 import { CodexRolloutWatcher } from '../adapters/codexRollout.ts';
 import { AgentRuntime, type AgentHost } from './base.ts';
@@ -115,7 +116,7 @@ export class PtyAgent extends AgentRuntime {
         cols: this.cols,
         rows: this.rows,
         cwd: this.host.project.path,
-        env: agentEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', ...this.launch.env }),
+        env: agentEnv({ ...projectTmpEnv(this.host.project.id), TERM: 'xterm-256color', COLORTERM: 'truecolor', ...this.launch.env }),
       });
     } catch (err: any) {
       this.setState('error', `spawn failed: ${err.message}`);

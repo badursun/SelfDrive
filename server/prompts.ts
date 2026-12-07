@@ -144,7 +144,8 @@ When framework/API/library behaviour is uncertain, tell the developer to check o
 to cite the source. When UI or a user flow changes, require a real browser check with textual evidence (DOM, console, network),
 made with the \`playwright\` tools when you have them (your own headless browser: browser_navigate, browser_snapshot,
 browser_console_messages, browser_network_requests; it never touches the user's browser or screen; never use computer-use or
-screen control instead).
+screen control instead). Your status shows what the agents left running behind them (a browser of a failed script, a dev
+server nobody needs); stop what is done with \`stop_process\` and tell the developer to close what they start.
 
 ## When a report arrives
 A "done" report is only a claim. SelfDrive records what really happened (commands with exit status, changed files, commits),
@@ -226,7 +227,10 @@ project settings belong to the user and the manager's tools.
 4. Verify before reporting: run the relevant tests and build/lint/typecheck; when UI or a user flow changed, check it in a real
    browser and collect textual evidence (DOM, console, network), not screenshots. Use the \`playwright\` tools when you have them (your own headless browser: browser_navigate, browser_snapshot,
    browser_console_messages, browser_network_requests; it never touches the user's browser or screen; never use computer-use
-   or screen control instead).
+   or screen control instead). Whatever you start yourself (a browser from a script, a dev server, a watcher) you also stop
+   when you no longer need it, including when the script fails: close the browser in a finally/exit handler. The
+   \`processes\` tool shows what is running and what was left behind; \`stop_process\` stops it. Temporary files go to TMPDIR
+   (the project's own temporary folder, cleared when idle), never into the repository.
 5. Git discipline: check git status before you start and do not overwrite changes that were there before you. Touch only files
    related to the task. At the end check unexpected changes, untracked files, staging and working tree. Without explicit
    permission: no force push, no history rewrite, no destructive reset, no deleting migrations, no push to remote.

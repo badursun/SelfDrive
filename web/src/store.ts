@@ -2,6 +2,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type {
   Evidence,
   AgentProcesses,
+  LeftProc,
+  ProjectTmp,
   Attention,
   AgentMessage,
   GlobalSettings,
@@ -28,6 +30,9 @@ export interface ProjectState {
   subagents: Subagent[];
   attention: Attention[];
   processes?: AgentProcesses[];
+  /** What the agents left behind (outlived the process they ran under). */
+  leftBehind?: LeftProc[];
+  tmp?: ProjectTmp | null;
   evidence: Evidence[];
   verifying: { taskId: number; step: string }[];
   runtime: { autoWakes: number; nextHeartbeat: number | null; pendingForManager: number; currentTask: number | null };
@@ -155,7 +160,7 @@ function reduce(msg: ServerMessage) {
       });
       break;
     case 'processes':
-      patchProject(msg.projectId, (p) => ({ ...p, processes: msg.agents }));
+      patchProject(msg.projectId, (p) => ({ ...p, processes: msg.agents, leftBehind: msg.left ?? [], tmp: msg.tmp ?? p.tmp ?? null }));
       break;
     case 'attention':
       patchProject(msg.projectId, (p) => {

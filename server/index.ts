@@ -18,7 +18,7 @@ import * as docs from './projectDocs.ts';
 import { localApi, localGate, removeLocalFiles, writeLocalFiles } from './localApi.ts';
 import { resumeAfterRestart, safeRestart, updateState } from './safeRestart.ts';
 import { commitImport, createSkill, previewImport, previewUpload, removeSkill, updateSkillMeta } from './skillImport.ts';
-import { latestProcesses, processOwner, startProcessWatch } from './processes.ts';
+import { cleanTmp, latestProcesses, processOwner, startProcessWatch, stopLeft } from './processes.ts';
 import { metrics, startMetrics } from './sysmetrics.ts';
 import { startUsage, usageView } from './usage.ts';
 import { startWatchdog, watchdogState } from './watchdog.ts';
@@ -649,6 +649,7 @@ api.get(
       verifying: rt.verifyingList(),
       attention: db.attention.open(rt.project.id),
       runtime: rt.runtimeInfo(),
+      ...(({ agents, left, tmp }) => ({ processes: agents, leftBehind: left, tmp }))(latestProcesses(rt.project.id)),
     };
   }),
 );
@@ -825,8 +826,28 @@ api.post(
     if (!Number.isInteger(target) || processOwner(target) !== pid(req)) throw new Error(t('bu süreç bu projenin ajanlarına ait değil'));
     const rt = runtime(pid(req));
     if (Object.values(rt.agents).some((a) => a?.pid() === target)) throw new Error(t('ajanın kendisini buradan değil, ajan çubuğundaki Kapat ile durdur'));
-    process.kill(target, req.body?.force ? 'SIGKILL' : 'SIGTERM');
+    // Something left behind goes with everything under it; a process under a live agent alone.
+    if (req.body?.force || !stopLeft(pid(req), target)) process.kill(target, req.body?.force ? 'SIGKILL' : 'SIGTERM');
     rt.event('control', `user stopped process ${target}${req.body?.force ? ' (SIGKILL)' : ''}`);
+  }),
+);
+
+api.post(
+  '/projects/:id/left/stop',
+  wrap((req) => {
+    const n = stopLeft(pid(req));
+    runtime(pid(req)).event('control', `user stopped ${n} process(es) the agents left behind`);
+    return { stopped: n };
+  }),
+);
+
+api.post(
+  '/projects/:id/tmp/clean',
+  wrap((req) => {
+    // From the UI: anything idle for an hour goes (the automatic sweep waits a day).
+    const n = cleanTmp(pid(req), 3600_000);
+    runtime(pid(req)).event('control', `user cleared ${n} item(s) from the agents' temporary folder`);
+    return { removed: n };
   }),
 );
 

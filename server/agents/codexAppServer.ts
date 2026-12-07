@@ -5,6 +5,7 @@ import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
 import { AgentRuntime, chatItem, type AgentHost } from './base.ts';
 import { codexPermission } from '../adapters/codexShared.ts';
 import { SKILL_PATH } from '../config.ts';
+import { projectTmpEnv } from '../tmpfiles.ts';
 import { t } from '../i18n.ts';
 import { browserMcp } from '../browserMcp.ts';
 
@@ -44,7 +45,7 @@ export class CodexAppServerAgent extends AgentRuntime {
     if (this.rpc) return;
     this.stopping = false;
     this.setState('starting', null);
-    const rpc = new JsonRpcProcess(this.bin, ['app-server'], { cwd: this.host.project.path, strict: false });
+    const rpc = new JsonRpcProcess(this.bin, ['app-server'], { cwd: this.host.project.path, env: projectTmpEnv(this.host.project.id), strict: false });
     this.rpc = rpc;
     rpc.on('notification', (m: string, p: any) => this.onNotification(m, p));
     rpc.on('request', (r: RpcRequest) => void this.onRequest(r));

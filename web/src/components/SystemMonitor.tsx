@@ -18,6 +18,7 @@ const SERIES: { id: Series; label: string; color: string; value: (s: MetricSampl
 ];
 
 const gb = (mb: number) => (mb / 1024).toFixed(1);
+const mbOrGb = (mb: number) => (mb >= 1024 ? `${gb(mb)} GB` : `${Math.round(mb)} MB`);
 const clock = (ts: number) => fmtTime(ts, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const pc = (v: number) => t('%{pct}', { pct: Math.round(v) });
 
@@ -97,6 +98,19 @@ export function SystemMonitor({ collapsed = false, onToggle = () => {} }: { coll
           sub={t('{n} süreç (ajanlar ve başlattıkları) · %100 = 1 çekirdek', { n: s.agentsProcs })}
           color="#89d185"
         />
+        {/* What the agents left behind, every project at once: processes that outlived their script, temp files. */}
+        {(data.leftovers ?? []).length > 0 && (
+          <div className="sysmon-left" title={t('Ayrıntı ve durdurma: projenin SÜREÇLER sekmesi')}>
+            <div className="muted small">{t('Ajanların geride bıraktıkları')}</div>
+            {(data.leftovers ?? []).map((x) => (
+              <div key={x.projectId} className="sysmon-left-row">
+                <span className="name">{x.name}</span>
+                {x.procs > 0 && <span>{t('{n} süreç · {size}', { n: x.procs, size: mbOrGb(x.memMb) })}</span>}
+                {x.tmpMb >= 512 && <span className="muted">{t('geçici {size}', { size: mbOrGb(x.tmpMb) })}</span>}
+              </div>
+            ))}
+          </div>
+        )}
         {data.disk && (
           <Gauge
             label="Disk"

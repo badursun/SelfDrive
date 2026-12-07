@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { bus } from './bus.ts';
 import { BASE_URL } from './config.ts';
+import { leftBehind } from './processes.ts';
 import * as db from './db.ts';
 import { chatItem, type AgentHost, type AgentRuntime, type SubagentEvent, type TurnEnd } from './agents/base.ts';
 import { getAdapter, resolveBin } from './adapters/registry.ts';
@@ -1006,6 +1007,14 @@ export class ProjectRuntime {
     if (asks.length) parts.push(`Waiting for the user (their list, answers come as messages): ${asks.map((a) => `#${a.id} ${clip(a.need, 100)}`).join('; ')}`);
     if (mine.length) parts.push(`Messages waiting for you: ${mine.length} (read them with the messages tool)`);
     if (theirs.length) parts.push(`Messages waiting for the ${other(forRole)}: ${theirs.length}`);
+    const left = leftBehind(this.project.id);
+    if (left.length)
+      parts.push(
+        `Left behind by agents (outlived what started them; stop what is done with stop_process): ${left
+          .slice(0, 6)
+          .map((l) => `pid ${l.pid} ${l.kind} from the ${l.role}, ${l.procs} proc, ${l.memMb} MB${l.ports.length ? ` :${l.ports.join(',:')}` : ''}`)
+          .join('; ')}${left.length > 6 ? `; +${left.length - 6} more (processes tool)` : ''}`,
+      );
     if (running.length) parts.push(`Running subagents: ${running.map((s) => `${s.role}'s ${s.agentType} "${clip(s.description || s.prompt, 60)}"`).join('; ')}`);
     parts.push(
       `Mode: autopilot ${this.settings.autopilot ? 'on' : 'off'}${this.settings.fullAuto ? ', FULL-AUTO (user away)' : ''}, heartbeat ${this.settings.heartbeatMin ? `${this.settings.heartbeatMin} min` : 'off'}`,
