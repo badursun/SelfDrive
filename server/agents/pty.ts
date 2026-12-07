@@ -38,6 +38,12 @@ const MAX_BUFFER = 600_000;
 /** Same terminal bounds server/shells.ts and server/tools.ts use: xterm-headless allocates cols x rows cells. */
 const MAX_COLS = 300;
 const MAX_ROWS = 100;
+/**
+ * How long a turn that left only background shell commands running stays open. Claude resumes by itself when one
+ * of them finishes (a backgrounded test run), but a dev server or a watcher never does, and holding the turn for it
+ * would leave the agent "working" forever with every message queued behind it. Mutable for tests.
+ */
+export const BACKGROUND_SHELL_GRACE = { ms: 10 * 60_000 };
 const OPTION_LINE = /^\s*(❯|›|>)?\s*(\d+\.\s*)?(Yes|No)\b/i;
 
 /** Startup questions CLIs ask in the terminal, which we turn into UI cards (title: English, for the event log). */
@@ -71,6 +77,7 @@ export class PtyAgent extends AgentRuntime {
   private pending: string[] = [];
   private quietTimer: NodeJS.Timeout | null = null;
   private dialogTimer: NodeJS.Timeout | null = null;
+  private shellTimer: NodeJS.Timeout | null = null;
   private openDialog: string | null = null;
   private lastInjectAt = 0;
   private stopping = false;
@@ -139,6 +146,7 @@ export class PtyAgent extends AgentRuntime {
       if (this.dialogTimer) clearTimeout(this.dialogTimer);
       this.quietTimer = null;
       this.dialogTimer = null;
+      this.clearShellTimer();
       this.host.onEvent('agent', `${this.host.role} exited (${exitCode})`);
       this.setState(this.stopping || exitCode === 0 ? 'stopped' : 'error', this.stopping ? null : `exit ${exitCode}`);
     });
@@ -243,8 +251,15 @@ export class PtyAgent extends AgentRuntime {
     if (next !== undefined) void this.send(next);
   }
 
+  private clearShellTimer() {
+    if (this.shellTimer) clearTimeout(this.shellTimer);
+    this.shellTimer = null;
+  }
+
   async stop() {
     this.stopping = true;
+    if (this.shellTimer) clearTimeout(this.shellTimer);
+    this.shellTimer = null;
     if (this.quietTimer) clearTimeout(this.quietTimer);
     if (this.dialogTimer) clearTimeout(this.dialogTimer);
     const t = this.term;
@@ -328,6 +343,8 @@ export class PtyAgent extends AgentRuntime {
   }
 
   handleHook(event: string, p: any): unknown {
+    // Anything but the periodic status line means Claude is active again; its next Stop decides about the turn.
+    if (event !== 'StatusLine' && event !== 'Notification') this.clearShellTimer();
     if (this.launch.completion === 'claude-hooks') {
       const shared = handleClaudeSharedHook(this, this.host, event, p, { canDefer: true });
       if (shared !== undefined) return shared;
@@ -362,14 +379,29 @@ export class PtyAgent extends AgentRuntime {
         // so the work is not over and nobody should be told it is.
         // Newer CLIs report their own background list; it is authoritative for the turn. The DB rows are the
         // fallback for older CLIs — and `max` would let a stale row (a missed SubagentStop) pin the turn forever.
-        const bg = Array.isArray(p?.background_tasks) ? p.background_tasks.length : this.host.runningSubagents();
+        const listed: any[] | null = Array.isArray(p?.background_tasks) ? p.background_tasks : null;
+        const shells = listed ? listed.filter((b) => b?.type === 'shell') : [];
+        const bg = listed ? listed.length - shells.length : this.host.runningSubagents();
+        const last = () => (typeof p?.last_assistant_message === 'string' ? p.last_assistant_message : lastAssistantFromTranscript(p?.transcript_path));
         if (bg > 0) {
-          this.setState('working', t('arka planda {n} iş sürüyor', { n: bg }));
+          this.setState('working', t('arka planda {n} iş sürüyor', { n: bg + shells.length }));
           break;
         }
-        const last = typeof p?.last_assistant_message === 'string' ? p.last_assistant_message : lastAssistantFromTranscript(p?.transcript_path);
+        if (shells.length) {
+          // Only shell commands left: wait a while for one to finish and wake Claude, then call the turn over.
+          this.setState('working', t('arka planda {n} iş sürüyor', { n: shells.length }));
+          const what = shells.map((b) => String(b?.description || b?.command || b?.id || 'shell').slice(0, 80)).join('; ');
+          this.shellTimer = setTimeout(() => {
+            this.shellTimer = null;
+            if (this.state !== 'working') return;
+            this.host.onEvent('agent', `${this.host.role}: turn over; background command(s) left running: ${what}`);
+            this.becomeIdle();
+            this.host.onTurnEnd({ lastMessage: last(), reason: 'stop hook (background commands left running)' });
+          }, BACKGROUND_SHELL_GRACE.ms);
+          break;
+        }
         this.becomeIdle();
-        this.host.onTurnEnd({ lastMessage: last, reason: 'stop hook' });
+        this.host.onTurnEnd({ lastMessage: last(), reason: 'stop hook' });
         break;
       }
       case 'StopFailure': {

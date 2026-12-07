@@ -1082,6 +1082,56 @@ test('a stale subagent row does not override the CLI explicit empty background l
   }
 });
 
+test('background shell commands hold the turn only for a grace period; subagents hold it until they end', async () => {
+  const { PtyAgent, BACKGROUND_SHELL_GRACE } = await import('../../server/agents/pty.ts');
+  const saved = BACKGROUND_SHELL_GRACE.ms;
+  BACKGROUND_SHELL_GRACE.ms = 40;
+  const setup = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    const rt = runtime(p.id) as any;
+    const ends: any[] = [];
+    const host = rt.host('developer');
+    host.onTurnEnd = (info: any) => ends.push(info);
+    const agent = new PtyAgent(host, { adapter: 'claude', model: null, effort: null, permission: 'auto' }, { cmd: '/bin/true', args: [], completion: 'claude-hooks' });
+    rt.agents.developer = agent;
+    return { p, agent, ends };
+  };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const ids: string[] = [];
+  try {
+    const dev = setup('bg-shell-dev-server');
+    ids.push(dev.p.id);
+    const server = { id: 'b1', type: 'shell', status: 'running', description: 'Start the local dev stack', command: 'make dev' };
+    dev.agent.handleHook('Stop', { session_id: 's', background_tasks: [server], last_assistant_message: 'done, dev stack is up' });
+    assert.equal(dev.agent.state, 'working', 'a backgrounded command may still finish and wake Claude');
+    await wait(120);
+    assert.equal(dev.agent.state, 'idle', 'a command that never ends (a dev server) must not pin the turn');
+    assert.equal(dev.ends.length, 1);
+    assert.equal(dev.ends[0].lastMessage, 'done, dev stack is up');
+
+    const resumed = setup('bg-shell-finished');
+    ids.push(resumed.p.id);
+    resumed.agent.handleHook('Stop', { session_id: 's', background_tasks: [{ ...server, command: 'make check' }], last_assistant_message: 'waiting' });
+    resumed.agent.handleHook('PreToolUse', { session_id: 's', tool_name: 'Read', tool_input: {} });
+    await wait(120);
+    assert.equal(resumed.agent.state, 'working', 'Claude woke up when the command finished; its own Stop ends the turn');
+    assert.equal(resumed.ends.length, 0);
+    resumed.agent.handleHook('Stop', { session_id: 's', background_tasks: [], last_assistant_message: 'checks passed' });
+    assert.equal(resumed.agent.state, 'idle');
+    assert.equal(resumed.ends.length, 1);
+
+    const sub = setup('bg-subagent');
+    ids.push(sub.p.id);
+    sub.agent.handleHook('Stop', { session_id: 's', background_tasks: [server, { id: 'a1', type: 'agent', status: 'running' }], last_assistant_message: 'x' });
+    await wait(120);
+    assert.equal(sub.agent.state, 'working', 'a running subagent still holds the turn open');
+    assert.equal(sub.ends.length, 0);
+  } finally {
+    BACKGROUND_SHELL_GRACE.ms = saved;
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
 test('a message is not typed into an open approval dialog', async () => {
   const project = db.projects.create('waiting-steer', mkdtempSync(join(tmpdir(), 'sd-waiting-steer-')), settings());
   const rt = runtime(project.id) as any;
