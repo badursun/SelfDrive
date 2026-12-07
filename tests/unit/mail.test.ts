@@ -233,6 +233,19 @@ test('a mirror keeps an existing thread title but adopts a new thread title', as
   assert.equal(thread(newId)?.branch, 'sd/peer/new', 'control: a thread we do not have takes the peer branch');
 });
 
+test('a mirrored item keeps its full text instead of cutting it', () => {
+  const stamp = Date.now();
+  const controlId = `short-mirror-${stamp}`;
+  receive(projectId, peerId, base(controlId, 'open'), [item('short-mirror-item', controlId, 'message', stamp)]);
+  assert.equal(thread(controlId)?.items.at(-1)?.text, 'message', 'control: a short mirrored item is stored as sent');
+
+  const id = `overlong-mirror-${stamp}`;
+  const long = 'x'.repeat(9000);
+  receive(projectId, peerId, base(id, 'open'), [{ ...item('overlong-mirror-item', id, 'message', stamp + 1), text: long }]);
+  assert.equal(thread(id)?.items.at(-1)?.text.length, 9000, 'the mirrored item must not be truncated to the write-side limit');
+  assert.equal(thread(id)?.items.at(-1)?.text, long, 'all mirrored text must survive the 2xx that marks the batch sent');
+});
+
 test('mailbox search treats SQL wildcard characters as literal user text', (t) => {
   const searchProject = 'literal-search';
   const fixture = new DatabaseSync(join(home, 'selfdrive.db'));
