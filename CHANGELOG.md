@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.4
+
+- **What agents leave behind is tracked:** a process an agent started that outlives the script or agent that ran it
+  (a test that died and left its headless browser, a dev server from before a restart) stays listed with the project
+  and agent it came from, also across a daemon restart. The Processes tab has a "Left behind" section (stop one or
+  all, with everything under them), the sidebar's System section sums it up for every project, and a left-behind
+  headless browser is stopped by itself after 10 minutes. Agents get `processes`, `stop_process` and `clean_tmp`
+  tools, and the manager's status lists what is left behind.
+- **Each project's agents have their own temporary folder** (`TMPDIR` under SelfDrive's data folder): its size is
+  shown, items untouched for a day and not used by a running process are removed, and it can be cleared by hand.
+- **"Waiting for you" list:** the manager's questions for the user sit in the sidebar between Projects and Usage, one
+  blinking line each; click one to answer in place. Only the manager writes to it (developer and auditor ask the
+  manager), up to 10 open at once, and it can withdraw a question that no longer applies. An answer reaches the
+  manager with the question, its reason, the options offered and how long ago it was asked, so a late answer still
+  has its context. The pop-up opens only for approvals now.
+- **An agent no longer stays "working" forever:** a turn that leaves only background shell commands running (a dev
+  server, a watcher) ends after 10 minutes instead of holding every message back; background subagents still hold
+  the turn until they finish.
+- Settings changes that wait for the turn to end are no longer postponed by notes steered into that turn.
+- A Claude session the CLI moved into its background daemon is stopped before SelfDrive resumes it (it used to exit
+  at every start).
+- README in English, Türkçe, Deutsch, Español and Русский.
+- Many robustness fixes contributed by Ersin KOÇ: installer quoting and XML escaping, rollback to the newest previous
+  version, Codex notify parsing and session lookup, Claude transcripts and background sessions, process data and
+  session locks on Linux, sign-in terminal sizes, delivery and pause around approvals, mail mirrors, trigger
+  messages, custom adapter entries, and session loss handling in the interface.
+- Tests pass on macOS as well as Linux.
+
 ## 0.2.3
 
 - **The agents' own browser:** Claude and Codex agents get a headless browser of their own (Playwright MCP, a
