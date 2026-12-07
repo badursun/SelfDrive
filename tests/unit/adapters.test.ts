@@ -11,7 +11,7 @@ process.env.SELFDRIVE_HOME = home;
 process.env.SELFDRIVE_PORT = '4391';
 
 const { ADAPTERS_FILE } = await import('../../server/config.ts');
-const { adapters, getAdapter, resolveBin } = await import('../../server/adapters/registry.ts');
+const { adapters, adapterInfo, getAdapter, resolveBin } = await import('../../server/adapters/registry.ts');
 
 test('a wrong-shape adapters.json is ignored without breaking built-in adapters', () => {
   writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'proof', terminal: { command: '/bin/sh' } }]));
@@ -23,6 +23,24 @@ test('a wrong-shape adapters.json is ignored without breaking built-in adapters'
   const after = adapters();
   assert.ok(after.length >= 3, 'built-in adapters should still load');
   assert.equal(after.some((a) => a.id === 'proof'), false, 'object config must not add an adapter');
+});
+
+test('malformed custom adapter model metadata does not break the adapter list', async () => {
+  const writeSpec = (models: unknown) =>
+    writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'custom-models', name: 'Custom', terminal: { command: '/bin/true' }, models }]));
+  try {
+    writeSpec(['one']);
+    const control = await adapterInfo();
+    assert.deepEqual(control.find((a) => a.id === 'custom-models')?.models.map((m) => m.id), ['one'], 'control: valid model metadata survives');
+
+    writeSpec('not-an-array');
+    const info = await adapterInfo();
+    assert.ok(info.some((a) => a.id === 'claude'), 'built-in adapters must survive malformed custom metadata');
+    assert.ok(info.some((a) => a.id === 'custom-models'), 'a usable adapter must not disappear because models is malformed');
+    assert.deepEqual(info.find((a) => a.id === 'custom-models')?.models, [], 'malformed model metadata falls back to no models');
+  } finally {
+    writeFileSync(ADAPTERS_FILE, '[]');
+  }
 });
 
 test('Codex chains a user notify written with TOML literal strings', () => {

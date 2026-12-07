@@ -354,7 +354,10 @@ function loadCustom(): AdapterDef[] {
         efforts: [],
         custom: true,
         async models() {
-          return (s.models ?? []).map((id) => ({ id, label: id }));
+          // Hand-written adapters.json can put any JSON value here. A malformed optional field must not take
+          // down /adapters (which builds every adapter's model list), so keep only usable string ids.
+          const ids = Array.isArray(s.models) ? s.models.filter((id): id is string => typeof id === 'string') : [];
+          return ids.map((id) => ({ id, label: id }));
         },
         create(view, host, config, bin) {
           if (view === 'chat' && s.acp) return new AcpAgent(host, config, resolveBin(s.acp.command) ?? bin, s.acp.args ?? []);
