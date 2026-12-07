@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -27,7 +27,7 @@ test('a wrong-shape adapters.json is ignored without breaking built-in adapters'
 
 test('malformed custom adapter model metadata does not break the adapter list', async () => {
   const writeSpec = (models: unknown) =>
-    writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'custom-models', name: 'Custom', terminal: { command: '/bin/true' }, models }]));
+    writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'custom-models', name: 'Custom', terminal: { command: '/bin/sh' }, models }]));
   try {
     writeSpec(['one']);
     const control = await adapterInfo();
@@ -163,7 +163,8 @@ test('permission labels are translated for the interface language', async () => 
 });
 
 test('a relative adapter command resolves from the daemon cwd before spawning in a project', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'sd-adapter-cwd-'));
+  // realpath: macOS tmpdir() is under /var, a link to /private/var, and resolve() from the cwd yields the latter.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sd-adapter-cwd-')));
   const project = join(dir, 'project');
   mkdirSync(project, { recursive: true });
   const fake = join(dir, 'fake-agent');

@@ -68,7 +68,7 @@ test('installer sends a quoted machine name as valid pairing JSON', async (t) =>
   // Minimal PATH: no systemctl/systemd service, so the installer starts the fake node in the background.
   const bin = join(base, 'bin');
   mkdirSync(bin, { recursive: true });
-  const commands = ['sh', 'curl', 'tar', 'gzip', 'uname', 'mktemp', 'grep', 'cut', 'tr', 'mkdir', 'rm', 'mv', 'ln', 'readlink', 'cat', 'chmod', 'basename', 'head', 'sleep', 'nohup', 'sed', 'id', 'sha256sum', 'shasum'];
+  const commands = ['sh', 'curl', 'tar', 'gzip', 'uname', 'mktemp', 'grep', 'cut', 'tr', 'mkdir', 'rm', 'mv', 'ln', 'readlink', 'cat', 'chmod', 'basename', 'dirname', 'head', 'sleep', 'nohup', 'sed', 'id', 'sha256sum', 'shasum'];
   for (const cmd of commands) {
     const found = (process.env.PATH ?? '').split(':').map((d) => join(d, cmd)).find((p) => {
       try {
@@ -169,7 +169,7 @@ test('installer handles a quoted SELFDRIVE_HOME in its launch command', async (t
 
   const bin = join(base, 'bin');
   mkdirSync(bin, { recursive: true });
-  const commands = ['sh', 'curl', 'tar', 'gzip', 'uname', 'sha256sum', 'shasum', 'mktemp', 'grep', 'cut', 'tr', 'mkdir', 'rm', 'mv', 'ln', 'readlink', 'cat', 'chmod', 'basename', 'head', 'sleep', 'nohup', 'sed', 'id'];
+  const commands = ['sh', 'curl', 'tar', 'gzip', 'uname', 'sha256sum', 'shasum', 'mktemp', 'grep', 'cut', 'tr', 'mkdir', 'rm', 'mv', 'ln', 'readlink', 'cat', 'chmod', 'basename', 'dirname', 'head', 'sleep', 'nohup', 'sed', 'id'];
   for (const cmd of commands) {
     const found = (process.env.PATH ?? '').split(':').map((d) => join(d, cmd)).find((p) => {
       try {
@@ -184,6 +184,8 @@ test('installer handles a quoted SELFDRIVE_HOME in its launch command', async (t
       } catch {}
     }
   }
+  // macOS installs a launchd agent; a stub keeps the test from touching the real one.
+  if (process.platform === 'darwin') writeFileSync(join(bin, 'launchctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 
   const release = join(base, 'release');
   const stage = join(release, 'stage', 'selfdrive', 'scripts');
