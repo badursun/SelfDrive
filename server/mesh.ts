@@ -128,7 +128,7 @@ export function checkUrl(raw: string, via: Via): string {
 
 const run = promisify(execFile);
 const TS_BINS = ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/usr/bin/tailscale'];
-let tsBin: string | null | undefined;
+let tsBin: string | undefined;
 
 export interface TailscaleState {
   installed: boolean;
@@ -139,7 +139,7 @@ export interface TailscaleState {
 }
 
 async function tailscaleJson(): Promise<any | null> {
-  const bins = tsBin === undefined ? TS_BINS : tsBin ? [tsBin] : [];
+  const bins = tsBin ? [tsBin] : TS_BINS;
   for (const b of bins) {
     try {
       const { stdout } = await run(b, ['status', '--json'], { timeout: 5000 });
@@ -155,7 +155,7 @@ async function tailscaleJson(): Promise<any | null> {
       }
     }
   }
-  tsBin = null;
+  tsBin = undefined;
   return null;
 }
 
