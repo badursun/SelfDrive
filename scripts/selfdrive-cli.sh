@@ -97,8 +97,11 @@ case "${1:-status}" in
     ;;
   rollback)
     CUR="$(readlink "$SD_HOME/app/current")"
-    OTHER="$(for d in "$SD_HOME"/app/*; do [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$CUR" ] && echo "$d"; done | tail -n 1)"
+    # Directory names are <version>-<commit>; sort the numeric version components, never the whole path
+    # lexicographically (0.2.9 would otherwise "win" over 0.2.10 after a double-digit release).
+    OTHER="$(for d in "$SD_HOME"/app/*; do [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$CUR" ] && basename "$d"; done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
     [ -n "$OTHER" ] || { L "no previous version to go back to" "geri dönülecek önceki sürüm yok"; echo; exit 1; }
+    OTHER="$SD_HOME/app/$OTHER"
     ln -sfn "$OTHER" "$SD_HOME/app/current"
     echo "$(L "back to the previous version" "önceki sürüme dönüldü"): $(basename "$OTHER")"
     [ "${2:-}" = --no-restart ] || "$0" restart
