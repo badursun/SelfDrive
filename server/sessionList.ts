@@ -248,7 +248,7 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
       .prepare(
         `SELECT id, name, title, first_user_message, preview, updated_at_ms, updated_at, archived, originator, rollout_path
            FROM threads
-          WHERE cwd = ? AND agent_role IS NULL AND source NOT LIKE '{"subagent"%'
+          WHERE cwd = ? AND agent_role IS NULL AND COALESCE(source, '') NOT LIKE '{"subagent"%'
           ORDER BY COALESCE(updated_at_ms, updated_at * 1000) DESC LIMIT 300`,
       )
       .all(cwd) as any[];
@@ -258,7 +258,7 @@ function codexSessionsFromState(cwd: string): SessionInfo[] | null {
         .prepare(
           `SELECT id, name, title, first_user_message, preview, updated_at_ms, updated_at, archived, originator, rollout_path
              FROM threads
-            WHERE cwd != ? AND agent_role IS NULL AND source NOT LIKE '{"subagent"%'
+            WHERE cwd != ? AND agent_role IS NULL AND COALESCE(source, '') NOT LIKE '{"subagent"%'
               AND COALESCE(updated_at_ms, updated_at * 1000) > ?
             ORDER BY COALESCE(updated_at_ms, updated_at * 1000) DESC LIMIT 200`,
         )

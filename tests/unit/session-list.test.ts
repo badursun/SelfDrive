@@ -259,6 +259,41 @@ test('Codex threads without an originator have no origin label', async (t) => {
   assert.ok(origin === null || origin === undefined, `a thread with no originator must have no origin label, got ${JSON.stringify(origin)}`);
 });
 
+test('a Codex thread with no source is listed, while a subagent source stays hidden', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sd-codex-source-'));
+  const home = join(root, 'home');
+  mkdirSync(home);
+  t.after(() => {
+    if (ORIGINAL_HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = ORIGINAL_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+  process.env.HOME = home;
+  const cwd = '/codex-source-project';
+  const codex = join(home, '.codex');
+  mkdirSync(codex, { recursive: true });
+  const db = new DatabaseSync(join(codex, 'state_5.sqlite'));
+  db.exec(`CREATE TABLE threads (
+    id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT, preview TEXT,
+    updated_at_ms INTEGER, updated_at INTEGER, archived INTEGER, originator TEXT, rollout_path TEXT,
+    cwd TEXT, agent_role TEXT, source TEXT
+  )`);
+  const insert = db.prepare(`INSERT INTO threads
+    (id, name, title, first_user_message, preview, updated_at_ms, updated_at, archived, originator, rollout_path, cwd, agent_role, source)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const row = (id: string, source: string | null) => insert.run(id, id, null, 'first', 'last', Date.now(), null, 0, null, null, cwd, null, source);
+  row('ordinary-source', '{}');
+  row('null-source', null);
+  row('subagent-source', '{"subagent":true}');
+  db.close();
+
+  const { codexSessions } = await import('../../server/sessionList.ts');
+  const ids = codexSessions(cwd).map((s) => s.id);
+  assert.ok(ids.includes('ordinary-source'), 'control: an ordinary source must stay visible');
+  assert.ok(ids.includes('null-source'), 'a thread with no source must not be filtered out as a subagent');
+  assert.ok(!ids.includes('subagent-source'), 'control: subagent threads must stay hidden');
+});
+
 test('a real Claude prompt starting with "<" is not hidden from the session list', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'sd-claude-lt-'));
   const home = join(root, 'home');
