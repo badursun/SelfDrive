@@ -1104,6 +1104,10 @@ test('background shell commands hold the turn only for a grace period; subagents
     const server = { id: 'b1', type: 'shell', status: 'running', description: 'Start the local dev stack', command: 'make dev' };
     dev.agent.handleHook('Stop', { session_id: 's', background_tasks: [server], last_assistant_message: 'done, dev stack is up' });
     assert.equal(dev.agent.state, 'working', 'a backgrounded command may still finish and wake Claude');
+    // Claude Code runs a helper agent right after a turn ends; its SubagentStop is not the main agent resuming.
+    dev.agent.handleHook('SubagentStart', { session_id: 's', agent_id: 'h1', agent_type: 'helper' });
+    dev.agent.handleHook('SubagentStop', { session_id: 's', agent_id: 'h1', agent_type: 'helper' });
+    dev.agent.handleHook('PreToolUse', { session_id: 's', agent_id: 'h1', tool_name: 'Read', tool_input: {} });
     await wait(120);
     assert.equal(dev.agent.state, 'idle', 'a command that never ends (a dev server) must not pin the turn');
     assert.equal(dev.ends.length, 1);

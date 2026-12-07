@@ -44,7 +44,8 @@ const MAX_ROWS = 100;
  * of them finishes (a backgrounded test run), but a dev server or a watcher never does, and holding the turn for it
  * would leave the agent "working" forever with every message queued behind it. Mutable for tests.
  */
-export const BACKGROUND_SHELL_GRACE = { ms: 10 * 60_000 };
+const RESUMES_TURN = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'PreCompact', 'Stop', 'StopFailure']);
+export const BACKGROUND_SHELL_GRACE = { ms: Number(process.env.SELFDRIVE_BG_SHELL_GRACE_MS) || 10 * 60_000 };
 const OPTION_LINE = /^\s*(❯|›|>)?\s*(\d+\.\s*)?(Yes|No)\b/i;
 
 /** Startup questions CLIs ask in the terminal, which we turn into UI cards (title: English, for the event log). */
@@ -344,8 +345,13 @@ export class PtyAgent extends AgentRuntime {
   }
 
   handleHook(event: string, p: any): unknown {
-    // Anything but the periodic status line means Claude is active again; its next Stop decides about the turn.
-    if (event !== 'StatusLine' && event !== 'Notification') this.clearShellTimer();
+    // Claude is active again only when the main agent takes a turn or a tool; its next Stop decides about the turn.
+    // Not SubagentStart/SubagentStop: Claude Code runs a helper agent right after a turn ends (seen 2 s after Stop),
+    // and a subagent's own tool calls carry agent_id.
+    if (this.shellTimer && RESUMES_TURN.has(event) && !p?.agent_id) {
+      this.clearShellTimer();
+      if (event !== 'Stop') this.host.onEvent('agent', `${this.host.role}: Claude is active again (${event}); its next Stop decides about the turn`);
+    }
     if (this.launch.completion === 'claude-hooks') {
       const shared = handleClaudeSharedHook(this, this.host, event, p, { canDefer: true });
       if (shared !== undefined) return shared;
@@ -384,14 +390,17 @@ export class PtyAgent extends AgentRuntime {
         const shells = listed ? listed.filter((b) => b?.type === 'shell') : [];
         const bg = listed ? listed.length - shells.length : this.host.runningSubagents();
         const last = () => (typeof p?.last_assistant_message === 'string' ? p.last_assistant_message : lastAssistantFromTranscript(p?.transcript_path));
+        const kinds = (listed ?? []).map((b) => `${b?.type ?? '?'} "${String(b?.description || b?.command || b?.id || '').slice(0, 60)}"`).join('; ');
         if (bg > 0) {
           this.setState('working', t('arka planda {n} iş sürüyor', { n: bg + shells.length }));
+          this.host.onEvent('agent', `${this.host.role}: turn held open by background work: ${kinds || `${bg} running subagent(s)`}`);
           break;
         }
         if (shells.length) {
           // Only shell commands left: wait a while for one to finish and wake Claude, then call the turn over.
           this.setState('working', t('arka planda {n} iş sürüyor', { n: shells.length }));
           const what = shells.map((b) => String(b?.description || b?.command || b?.id || 'shell').slice(0, 80)).join('; ');
+          this.host.onEvent('agent', `${this.host.role}: only background commands left (${what}); the turn ends in ${Math.round(BACKGROUND_SHELL_GRACE.ms / 60_000)} min unless Claude resumes`);
           this.shellTimer = setTimeout(() => {
             this.shellTimer = null;
             if (this.state !== 'working') return;
