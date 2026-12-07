@@ -202,6 +202,37 @@ test('a mirror with more than 200 items is stored in full', async () => {
   assert.ok(t?.items.some((i) => i.id === `cap-${stamp}-200`), 'the last item of a 201-item mirror must not be cut');
 });
 
+test('a mirror keeps an existing thread title but adopts a new thread title', async () => {
+  const stamp = Date.now();
+  const local = await write(projectId, {
+    from: 'user',
+    toRole: 'manager',
+    kind: 'message',
+    subject: 'Local subject',
+    branch: 'sd/local/original',
+    text: 'local message',
+  });
+  const existingId = local.thread.id;
+  receive(
+    projectId,
+    peerId,
+    { ...base(existingId, 'open'), subject: 'Peer subject', branch: 'sd/peer/renamed', updatedAt: stamp + 1 },
+    [item(`subject-${stamp}`, existingId, 'message', stamp + 2)],
+  );
+  assert.equal(thread(existingId)?.subject, 'Local subject', 'a peer mirror must not rename an existing thread');
+  assert.equal(thread(existingId)?.branch, 'sd/local/original', 'a peer mirror must not re-point an existing thread');
+
+  const newId = `new-thread-${stamp}`;
+  receive(
+    projectId,
+    peerId,
+    { ...base(newId, 'open'), subject: 'Peer new subject', branch: 'sd/peer/new', updatedAt: stamp + 3 },
+    [item(`new-${stamp}`, newId, 'message', stamp + 4)],
+  );
+  assert.equal(thread(newId)?.subject, 'Peer new subject', 'control: a thread we do not have takes the peer subject');
+  assert.equal(thread(newId)?.branch, 'sd/peer/new', 'control: a thread we do not have takes the peer branch');
+});
+
 test('mailbox search treats SQL wildcard characters as literal user text', (t) => {
   const searchProject = 'literal-search';
   const fixture = new DatabaseSync(join(home, 'selfdrive.db'));

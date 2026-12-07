@@ -301,8 +301,8 @@ export function receive(projectId: string, peerId: string, t: Thread, items: Ite
     saveItem(it, projectId);
     if (it.toRole) deliver?.(projectId, merged, it);
   }
-  // their thread fields (subject, branch) win for a thread we did not have
-  saveThread({ ...merged, subject: t.subject, branch: t.branch ?? merged.branch });
+  // A thread we already have keeps its local subject/branch; a new one starts from the peer's copy.
+  saveThread(merged);
   bus.send({ type: 'mail', projectId });
 }
 
