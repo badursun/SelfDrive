@@ -74,6 +74,8 @@ export abstract class AgentRuntime {
   detail: string | null = null;
   context: ContextUsage | null = null;
   approvals = new Map<string, Approval & { resolve: (optionId: string) => void; reject: (error: unknown) => void }>();
+  /** State before the first open approval, so overlapping requests restore the same state. */
+  private approvalBase: AgentState | null = null;
   /** True when send() may be called while the agent is working (it steers the running turn). */
   abstract readonly canSteer: boolean;
   abstract readonly transport: string;
@@ -153,10 +155,18 @@ export abstract class AgentRuntime {
       }
     }
     this.host.onEvent('approval', `${this.host.role}: waiting for approval: ${a.title}`);
-    const prev = this.state;
+    // Overlapping requests (two tool permissions, a dialog behind a permission) share the state from before the
+    // first one. Capturing `this.state` per request would make the last one restore "waiting" and leave the agent
+    // marked working when it was idle or starting beforehand.
+    const prev = this.approvals.size ? (this.approvalBase ?? this.state) : this.state;
+    if (!this.approvals.size) this.approvalBase = prev;
     return new Promise((resolve, reject) => {
       const settle = () => {
-        if (this.state === 'waiting' && this.approvals.size === 0) this.setState(prev === 'waiting' ? 'working' : prev, null);
+        if (this.state === 'waiting' && this.approvals.size === 0) {
+          const restore = this.approvalBase ?? prev;
+          this.approvalBase = null;
+          this.setState(restore === 'waiting' ? 'working' : restore, null);
+        }
       };
       this.approvals.set(a.id, {
         ...a,

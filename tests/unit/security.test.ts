@@ -259,3 +259,45 @@ test('an approval can only be resolved with an option that was offered', async (
   assert.equal(target.resolveApproval('target', 'deny'), true, 'the offered option still resolves afterwards');
   assert.equal(await pending, 'deny');
 });
+
+test('overlapping approvals restore the state from before the first one', async () => {
+  const { AgentRuntime } = await import('../../server/agents/base.ts');
+  class Probe extends (AgentRuntime as any) {
+    canSteer = false;
+    transport = 'test';
+  }
+  const host = { role: 'manager', autoApprove: false, livePermission: 'auto', onStatus() {}, onEvent() {} };
+  const agent = () => new (Probe as any)(host, {});
+  const ask = (id: string) => ({
+    id,
+    role: 'manager',
+    title: 'Run command',
+    detail: '',
+    source: 'permission',
+    autoOption: 'allow',
+    readOnlySafe: false,
+    options: [
+      { id: 'allow', label: 'Allow', kind: 'allow' },
+      { id: 'deny', label: 'Deny', kind: 'deny' },
+    ],
+  });
+
+  const control = agent();
+  (control as any).setState('idle', null);
+  const only = control.addApproval(ask('only'));
+  assert.equal(control.state, 'waiting', 'control: an open approval waits');
+  assert.equal(control.resolveApproval('only', 'allow'), true);
+  assert.equal(await only, 'allow');
+  assert.equal(control.state, 'idle', 'control: one approval restores the pre-approval state');
+
+  const target = agent();
+  (target as any).setState('idle', null);
+  const first = target.addApproval(ask('first'));
+  const second = target.addApproval(ask('second'));
+  assert.equal(target.approvals.size, 2, 'setup: both approvals are open');
+  assert.equal(target.resolveApproval('first', 'allow'), true);
+  assert.equal(target.state, 'waiting', 'setup: the second approval is still open');
+  assert.equal(target.resolveApproval('second', 'allow'), true);
+  await Promise.all([first, second]);
+  assert.equal(target.state, 'idle', 'the last overlapping approval must restore the state from before the first');
+});
