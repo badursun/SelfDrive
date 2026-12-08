@@ -1,6 +1,6 @@
 {
   "name": "selfdrive",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "description": "Run Claude Code, Codex and other CLI agents as a manager/developer team on a kanban board, from the browser.",
   "type": "module",

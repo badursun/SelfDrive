@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.7
+
+- **Agents do what you asked:** the manager and the developer no longer turn a request into their own "safer" or
+  fuller version of it (a tunnel request no longer comes back behind a password screen with features cut). Effort
+  follows the size of the job: small operational requests are done directly, tests are written for changed code logic,
+  checks run once. The auditor flags additions nobody asked for instead of missing extras.
+- **Destructive-command guard (Bekçi > Guard):** every shell command of Claude and Codex agents, in any permission mode
+  including bypass, is checked against rules. "Warn" stops a command once and asks the agent to make sure; the identical
+  command run again goes through. "Block" always refuses. Built-in rules (prune, `compose down -v`, DROP/TRUNCATE,
+  FLUSHALL and `push --force` warn by default; `rm -rf`, `reset --hard`, `kill -9`, reboot, firewall, `terraform destroy`,
+  publish… can be switched on) plus your own patterns. Every hit is shown in Bekçi's timeline and the project's events.
+- **Project servers:** record where a project runs (name, aliases, production/staging/test, SSH, folder, deploy steps).
+  Agents turn "deploy to Ahmet" into one server with `server_resolve` and ask instead of guessing when a name fits
+  several or none.
+- **Prompts per project:** each agent has a "Prompt and tools" button that opens its system prompt. The rules can be
+  rewritten for one project (with "back to default" and a notice when SelfDrive's default changes), extra instructions
+  now come right after the rules and win over the defaults, and the generated part is shown read-only.
+- **Bekçi auto push (per project, off by default):** pushes the current branch once N commits wait, so work does not
+  live on one disk only. Never force, pull or merge; skips branches without an upstream and commits that add files that
+  look like secrets.
+- Agents are told who refused a command: SelfDrive's guard, or their own read-only sandbox.
+- More fixes by Ersin KOÇ: hidden symlink targets in docs, UTF-8 in README previews, skill migration paths, Codex
+  commands and MCP calls without exit codes or error fields, split multi-byte output, stale WebSocket and mail events,
+  malformed custom terminal arguments, exact changelog sections in releases.
+
 ## 0.2.6
 
 - **SelfDrive no longer stops itself when an agent fails to start:** stopping a child process whose start had just
