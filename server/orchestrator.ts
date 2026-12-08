@@ -826,6 +826,7 @@ export class ProjectRuntime {
   // ======================= user input =======================
 
   async userMessage(role: Role, text: string) {
+    if (role === 'auditor' && !this.settings.auditor) throw new Error(t('this project has no auditor'));
     this.autoWakes = 0;
     this.driveStreak = 0;
     this.setRunning(true);

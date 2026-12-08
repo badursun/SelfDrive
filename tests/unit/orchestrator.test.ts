@@ -166,6 +166,23 @@ test('a settings restart deferred at turn end waits through a pause and runs on 
   }
 });
 
+test('a user message to a disabled auditor is refused', async () => {
+  const ids: string[] = [];
+  try {
+    const p = db.projects.create('user-message-auditor', join(home, 'user-message-auditor'), settings());
+    ids.push(p.id);
+    const rt = runtime(p.id);
+
+    await rt.userMessage('manager', 'control message');
+    assert.ok(db.messages.pending(p.id, 'manager').some((m) => m.text === 'control message'), 'control: a message to an enabled role is queued');
+
+    await assert.rejects(rt.userMessage('auditor', 'hidden message'), /no auditor/, 'a disabled auditor must refuse a user message');
+    assert.equal(db.messages.pending(p.id, 'auditor').length, 0, 'no message may be queued for a disabled auditor');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
 test('a backup return deferred at turn end waits through a pause and runs on resume', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const ids: string[] = [];
