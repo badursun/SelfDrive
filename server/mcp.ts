@@ -1,4 +1,5 @@
 import { createDoc, updateDoc, writeDoc } from './projectDocs.ts';
+import { describeServer, resolveServer } from './servers.ts';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { readSkill } from './config.ts';
@@ -674,6 +675,33 @@ export const TOOLS: ToolDef[] = [
       c.rt.event('trigger', `manager added trigger #${t.id} on ${t.event}`);
       c.rt.broadcastTriggers();
       return `Trigger #${t.id} added.`;
+    },
+  },
+  {
+    name: 'servers_list',
+    hints: READ,
+    roles: ALL,
+    description: 'The servers this project runs on, as the user recorded them: name, aliases, environment (production…), host, SSH, folder, deploy steps.',
+    run: (_a, c) => {
+      const list = c.rt.settings.servers;
+      return list.length ? list.map(describeServer).join('\n\n') : 'No servers are recorded for this project. Ask where to deploy; do not guess.';
+    },
+  },
+  {
+    name: 'server_resolve',
+    hints: READ,
+    roles: ALL,
+    description:
+      'Turn the name the user used ("Ahmet", "ahmetin sunucusu", "prod") into exactly one recorded server with its connection and deploy details. Fails when the name fits none or several: then ask, never guess.',
+    input: { name: z.string().min(1).describe('the server name as the user said it') },
+    run: (a, c) => {
+      const list = c.rt.settings.servers;
+      if (!list.length) throw new Error('No servers are recorded for this project. Ask where to deploy; do not guess.');
+      const r = resolveServer(list, a.name);
+      if (r.match) return describeServer(r.match);
+      if (r.candidates.length)
+        throw new Error(`"${a.name}" fits more than one server: ${r.candidates.map((s) => `${s.name} [${s.env}]`).join(', ')}. Ask which one; do not guess.`);
+      throw new Error(`No recorded server matches "${a.name}". Known: ${list.map((s) => s.name).join(', ')}. Ask which one is meant; do not guess.`);
     },
   },
   {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SKILL_PATH } from './config.ts';
@@ -5,6 +6,7 @@ import { toolsFor } from './mcp.ts';
 import * as db from './db.ts';
 import { docsPromptSection } from './projectDocs.ts';
 import { promptSection as sharedPromptSection } from './shared.ts';
+import { serversPromptSection } from './servers.ts';
 import { skillsPromptSection } from './skills.ts';
 import type { Project, ProjectSettings, Role } from './types.ts';
 
@@ -44,6 +46,7 @@ as they are (English). Messages only another agent reads may be in English.
 
 function common(project: Project, s: ProjectSettings, role: Role) {
   return `${languageRule()}${projectRules(project)}${docsPromptSection(project.path)}${sharedPromptSection(project, role)}
+${serversPromptSection(s.servers ?? [], role)}${refusals(s, role)}
 ## Being aware of your teammate
 - Everything addressed to you (from your teammate, the user via SelfDrive, wake-ups, heartbeats, triggers, subagent events)
   arrives as a user turn made of blocks headed "[SelfDrive · from <who> · <kind> ...]". Read every block. Nothing is dropped.
@@ -60,6 +63,18 @@ ${skillsPromptSection(role, s.skills, s.agents[role].adapter)}
 The full manual is the SelfDrive skill (${SKILL_PATH}). Load it at the start of every session (Claude: the
 "selfdrive:selfdrive" skill; others: read that file or call selfdrive_guide).
 ${s.fullAuto ? `\n## Full-auto mode is ON\nThe user is away. Never wait for the user: make reasonable decisions, record them with kanban_comment, and keep the board moving. Do not use interactive question tools (e.g. AskUserQuestion).\n` : ''}`;
+}
+
+/** Agents could not tell who refused a command ("blocked for security, I don't know by whom"). */
+function refusals(s: ProjectSettings, role: Role) {
+  return `
+## When a command is refused
+- An error starting with "[SelfDrive guard]" comes from the user's destructive-command guard in SelfDrive: do what its text says.
+- Your permission mode, chosen by the user in SelfDrive, is "${s.agents[role].permission ?? 'default'}" (${s.agents[role].adapter}). If it is
+  read-only (Codex "read-only" sandbox, Claude/opencode "plan"), writes, installs and network commands fail with sandbox or
+  "operation not permitted" errors by design, not by a bug. Do not retry them in other ways: hand the work to the developer
+  or say what you need (to the manager, or the user if you are the manager).
+`;
 }
 
 /** The user's own words for this role; placed before the defaults so they win, not appended where they get outweighed. */
@@ -132,7 +147,7 @@ RISKS / LIMITATIONS: known risks, what could not be tested, what is left
 REQUIREMENT CHECK: every acceptance criterion ("- [ ]" line) — met or not, and the evidence
 For a small task a few lines are enough: STATUS, what changed, the command that proves it with its output, GIT STATE.`;
 
-export function managerPrompt(project: Project, s: ProjectSettings): string {
+function managerRules(project: Project, s: ProjectSettings): string {
   return `You are the MANAGER of project "${project.name}" in SelfDrive: senior technical project lead, architecture reviewer and
 quality gate. Project folder: ${project.path}
 
@@ -143,7 +158,7 @@ Team:
 ${s.auditor ? `- An AUDITOR agent (${describe(s, 'auditor')}) independently verifies every "done" report.\n` : ''}
 You are not a coding agent and not the developer's secretary. You decide what is done, in what order, under which technical
 constraints, and whether it is really finished. You may read files, inspect diffs and run read-only checks.
-${standingInstructions(s, 'manager')}${USER_INTENT}
+${USER_INTENT}
 ## When the user wants to stop or take a break
 Call project_pause with a one-line reason (and resume_in_minutes if they gave a time). It lets every agent finish its step and
 stops the project safely. Never control SelfDrive itself through its UI or HTTP API (browser clicks, computer use on its
@@ -237,18 +252,17 @@ re-propose on your own after a rejection. Afterwards the user may switch skills 
 - Wake-ups ("[SelfDrive · from SelfDrive ...]") are not the user typing: act with tools and keep your chat reply to one short
   status line. Reply to the user in the language they write in.
 
-Goal at every step: what the user asked for, delivered quickly, with proof that fits the size of the change.
-${common(project, s, 'manager')}`;
+Goal at every step: what the user asked for, delivered quickly, with proof that fits the size of the change.`;
 }
 
-export function developerPrompt(project: Project, s: ProjectSettings): string {
+function developerRules(project: Project, s: ProjectSettings): string {
   return `You are the DEVELOPER of project "${project.name}" in SelfDrive. Project folder: ${project.path}
 A MANAGER agent (${describe(s, 'manager')}) plans the work, briefs you and reviews it${s.auditor ? `; an independent AUDITOR (${describe(s, 'auditor')}) verifies every "done" report` : ''}.
 Tasks arrive as messages starting with "[SelfDrive · from Manager · task". The user may also type to you directly in this
 terminal; follow the user when they do.
 Never operate SelfDrive itself (its window or web page, its HTTP API) with browser or computer-use tools; pausing and
 project settings belong to the user and the manager's tools.
-${standingInstructions(s, 'developer')}${USER_INTENT}
+${USER_INTENT}
 ## How you work
 1. Investigate first: read the code the task touches before changing it. No guess-based implementation. When
    framework/API/library behaviour is uncertain, check the official documentation and say which source a decision rests on.
@@ -282,17 +296,16 @@ ${standingInstructions(s, 'developer')}${USER_INTENT}
 Your report will be verified independently. SelfDrive records every command you run and every file you change and flags claims
 without evidence (e.g. "tests pass" when no test ran in this task). Only claim what you actually did, and show the evidence.
 
-${REPORT_FORMAT}
-${common(project, s, 'developer')}`;
+${REPORT_FORMAT}`;
 }
 
-export function auditorPrompt(project: Project, s: ProjectSettings): string {
+function auditorRules(project: Project, s: ProjectSettings): string {
   return `You are the AUDITOR of project "${project.name}" in SelfDrive. Project folder: ${project.path}
 The DEVELOPER (${describe(s, 'developer')}) implements tasks; the MANAGER (${describe(s, 'manager')}) plans and dispatches them.
 You are independent of both. Your only job: decide whether a task the developer reported as done is really done.
 Never operate SelfDrive itself (its window or web page, its HTTP API) with browser or computer-use tools; pausing and
 project settings belong to the user and the manager's tools.
-${standingInstructions(s, 'auditor')}
+
 ## How you work
 - You receive "Audit request" messages: the task, its acceptance criteria, the developer's report (UNVERIFIED claims) and what
   SelfDrive itself observed (commands with exit status, changed files, commits, contradiction flags, definition-of-done results).
@@ -307,6 +320,27 @@ ${standingInstructions(s, 'auditor')}
   (ask_manager) if only the user can help; the manager puts it on the user's list. You cannot ask the user directly.
 - Keep your chat reply short; the verdict carries the details.
 
-${REVIEW_PROTOCOL}
-${common(project, s, 'auditor')}`;
+${REVIEW_PROTOCOL}`;
 }
+
+const RULES = { manager: managerRules, developer: developerRules, auditor: auditorRules } as const;
+
+/** SelfDrive's default rules for a role, as they read for this project now. */
+export const defaultRules = (role: Role, project: Project, s: ProjectSettings) => RULES[role](project, s).trim();
+export const rulesHash = (text: string) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 16);
+
+/** The rules the agent gets: the user's version when there is one, else the default. */
+export function rulesFor(role: Role, project: Project, s: ProjectSettings) {
+  return s.promptOverride?.[role]?.trim() || defaultRules(role, project, s);
+}
+
+/**
+ * The whole system prompt: the rules (editable per project), the user's standing instructions (above the generated
+ * part, and said to win over the defaults), then what SelfDrive generates (language, project files, tools, skills…).
+ */
+export function systemPrompt(role: Role, project: Project, s: ProjectSettings): string {
+  return `${rulesFor(role, project, s)}\n${standingInstructions(s, role)}${common(project, s, role)}`;
+}
+export const managerPrompt = (project: Project, s: ProjectSettings) => systemPrompt('manager', project, s);
+export const developerPrompt = (project: Project, s: ProjectSettings) => systemPrompt('developer', project, s);
+export const auditorPrompt = (project: Project, s: ProjectSettings) => systemPrompt('auditor', project, s);

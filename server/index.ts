@@ -22,6 +22,8 @@ import { cleanTmp, latestProcesses, processOwner, startProcessWatch, stopLeft } 
 import { metrics, startMetrics } from './sysmetrics.ts';
 import { startUsage, usageView } from './usage.ts';
 import { startWatchdog, watchdogState } from './watchdog.ts';
+import { checkCommand, commandOf, guardHits, guardRules, hookDeny } from './guard.ts';
+import { defaultRules, rulesFor, rulesHash } from './prompts.ts';
 import { buildReport, markSeen, startReports, storedReports } from './report.ts';
 import { pointDiff, revertPoint, taskPoints } from './gitpoints.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
@@ -38,7 +40,7 @@ import * as models from './models.ts';
 import * as shared from './shared.ts';
 import * as mail from './mail.ts';
 import { build, selfUpdate, updateJob } from './selfUpdate.ts';
-import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
+import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type GuardAction, type GuardRule, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -94,7 +96,17 @@ app.use((req, res, next) => {
 app.post('/hook/:token/:event', async (req, res) => {
   const who = lookupAgentToken(req.params.token);
   if (!who) return res.status(204).end();
-  const agent = runtime(who.projectId).agents[who.role];
+  const rt = runtime(who.projectId);
+  const agent = rt.agents[who.role];
+  // Destructive-command guard: Claude's PreToolUse (main agent and subagents) and Codex's own PreToolUse hook ("guard").
+  if (req.params.event === 'PreToolUse' || req.params.event === 'guard') {
+    const command = commandOf(req.body?.tool_input);
+    if (command) {
+      const v = checkCommand({ projectId: who.projectId, project: rt.project.name, role: who.role }, command);
+      if (v.decision === 'deny') return res.json(hookDeny(v.reason!));
+    }
+    if (req.params.event === 'guard') return res.status(204).end();
+  }
   try {
     // Some hooks (PermissionRequest) wait for an answer and send it back as the hook's output.
     const out = await agent?.handleHook(req.params.event, req.body);
@@ -231,6 +243,10 @@ function defaultSettings(): ProjectSettings {
     skills: defaultSkills(),
     wipLimit: 1,
     phaseAdvance: 'ask',
+    promptOverride: { manager: '', developer: '', auditor: '' },
+    promptBase: { manager: '', developer: '', auditor: '' },
+    servers: [],
+    autoPush: { enabled: false, every: 5 },
   };
 }
 
@@ -600,9 +616,22 @@ api.post(
 api.patch(
   '/projects/:id',
   wrap(async (req) => {
-    const { name, settings } = req.body as { name?: string; settings?: ProjectSettings };
+    const { name, settings: sent } = req.body as { name?: string; settings?: ProjectSettings };
     if (name) db.projects.update(pid(req), { name });
-    if (settings) {
+    if (sent) {
+      // A client that does not know a newer field (an older peer, an older tab) must not wipe it.
+      const prev = runtime(pid(req)).settings;
+      const settings = { ...prev, ...sent } as ProjectSettings;
+      settings.promptOverride = { ...prev.promptOverride, ...(sent.promptOverride ?? {}) };
+      settings.promptBase = { ...prev.promptBase };
+      for (const r of ROLES) {
+        const text = String(settings.promptOverride[r] ?? '').trim();
+        settings.promptOverride[r] = text;
+        // Remember which default the user's version started from, so the UI can tell when SelfDrive's default moves on.
+        if (!text) settings.promptBase[r] = '';
+        else if (text !== prev.promptOverride[r]?.trim() || !prev.promptBase[r])
+          settings.promptBase[r] = rulesHash(defaultRules(r, runtime(pid(req)).project, settings));
+      }
       for (const r of ROLES) {
         const c = settings.agents[r];
         if (!getAdapter(c.adapter)) throw new Error(`unknown adapter ${c.adapter}`);
@@ -715,6 +744,31 @@ api.post('/projects/:id/planning/cancel', wrap((req) => runtime(pid(req)).planni
 api.post('/system/safe-restart', wrap((req) => void safeRestart({ timeoutMin: Number(req.body?.timeoutMin) || undefined }).catch((e) => console.error('[safe-restart]', e.message))));
 api.get('/system/update', wrap(() => updateState()));
 api.get('/system/watchdog', wrap(() => watchdogState()));
+/** Destructive-command guard: the rules as they apply now (built-ins with the user's choice, then the user's own) and recent hits. */
+api.get('/guard', wrap(() => ({ rules: guardRules(), hits: guardHits().slice(0, 50) })));
+api.put(
+  '/guard',
+  wrap((req) => {
+    const body = req.body as { rules?: Record<string, string>; custom?: any[] };
+    const g = db.globalSettings.get();
+    const ok = (a: unknown): a is GuardAction => a === 'allow' || a === 'warn' || a === 'block';
+    const rules = Object.fromEntries(Object.entries(body.rules ?? g.guard.rules).filter((e): e is [string, GuardAction] => ok(e[1])));
+    const custom = (Array.isArray(body.custom) ? body.custom : g.guard.custom).flatMap((r: any): GuardRule[] => {
+      const pattern = String(r?.pattern ?? '').trim();
+      const label = String(r?.label ?? '').trim() || pattern;
+      if (!pattern) return [];
+      try {
+        new RegExp(pattern, 'i');
+      } catch {
+        throw new Error(t('Geçersiz desen: {pattern}', { pattern }));
+      }
+      return [{ id: String(r.id || `custom-${Math.random().toString(36).slice(2, 9)}`), label: label.slice(0, 120), pattern: pattern.slice(0, 500), action: ok(r.action) ? r.action : 'warn' }];
+    });
+    db.globalSettings.set({ ...g, guard: { rules, custom } });
+    broadcastGlobal();
+    return { rules: guardRules(), hits: guardHits().slice(0, 50) };
+  }),
+);
 // Git checkpoints of closed tasks (server/gitpoints.ts).
 api.get('/projects/:id/points', wrap((req) => taskPoints(pid(req))));
 api.get('/projects/:id/points/:taskId/diff', wrap((req) => pointDiff(pid(req), runtime(pid(req)).project.path, Number(req.params.taskId))));
@@ -881,7 +935,21 @@ api.get(
   wrap((req): AgentBrief => {
     const rt = runtime(pid(req));
     const r = role(String(req.params.role));
-    return { role: r, systemPrompt: rt.systemPrompt(r), skillPath: SKILL_PATH, skill: readSkill(), tools: toolsFor(r), mcpUrl: rt.mcpUrl(r).replace(/[0-9a-f]{20,}/, '<agent-token>') };
+    const s = rt.settings;
+    const def = defaultRules(r, rt.project, s);
+    const overridden = !!s.promptOverride[r]?.trim();
+    return {
+      role: r,
+      systemPrompt: rt.systemPrompt(r),
+      rules: rulesFor(r, rt.project, s),
+      defaultRules: def,
+      overridden,
+      defaultChanged: overridden && !!s.promptBase[r] && s.promptBase[r] !== rulesHash(def),
+      skillPath: SKILL_PATH,
+      skill: readSkill(),
+      tools: toolsFor(r),
+      mcpUrl: rt.mcpUrl(r).replace(/[0-9a-f]{20,}/, '<agent-token>'),
+    };
   }),
 );
 

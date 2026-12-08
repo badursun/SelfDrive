@@ -17,6 +17,7 @@ import type { AdapterInfo, AgentConfig, ModelOption, PermissionOption, View } fr
 import { t } from '../i18n.ts';
 import { CLAUDE_PERMISSIONS, claudeCommonArgs, claudeHookSettings, claudeSessionArgs } from './claudeShared.ts';
 import { CODEX_PERMISSIONS, codexPermission, toml } from './codexShared.ts';
+import { codexGuardArgs, guardEnv } from '../codexGuard.ts';
 
 const run = promisify(execFile);
 
@@ -300,8 +301,9 @@ const codex: AdapterDef = {
       `notify=${toml(['node', join(HOOK_DIR, 'codex-notify.mjs'), `${host.hookUrl}/codex-notify`, ...userCodexNotify()])}`,
       '-c',
       `developer_instructions=${toml(host.systemPrompt)}`,
+      ...codexGuardArgs(),
     );
-    return new PtyAgent(host, config, { cmd: bin, args, completion: 'codex-notify', compactCommand: '/compact', rollout: true });
+    return new PtyAgent(host, config, { cmd: bin, args, env: guardEnv(host.hookUrl), completion: 'codex-notify', compactCommand: '/compact', rollout: true });
   },
 };
 

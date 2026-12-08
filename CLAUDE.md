@@ -18,3 +18,8 @@ Genel bakış ve kullanım: `README.md`. Burada yalnızca kodda kolay görülmey
 - Claude subagent transcript'i: `~/.claude/projects/<slug>/<session>/subagents/agent-<id>.jsonl`.
 - Terminal diyalogları `@xterm/headless` ekran modelinden okunur (`server/agents/pty.ts` DIALOGS).
 - UI: `react-resizable-panels` v4 — `Group/Panel/Separator`; sayı = px, string = yüzde.
+- Yıkıcı komut koruması (`server/guard.ts`): Claude'da `PreToolUse` hook'u (bypass modda da çalışır), Codex'te kendi
+  `PreToolUse` hook'u (`-c hooks.PreToolUse=…`). Codex hook'u yalnızca güvenilirse çalıştırır: `server/codexGuard.ts`
+  `hooks/list`'ten özeti alıp `~/.codex/config.toml` `hooks.state` altına tek kayıt yazar. `-c` ile verilen
+  `hooks.state` yok sayılır; `--dangerously-bypass-hook-trust` repo hook'larını da açtığı için kullanılmaz.
+  Hook komutu sabit (URL ortam değişkeninden), yoksa özet her açılışta değişir.

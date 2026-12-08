@@ -1,13 +1,15 @@
 import { useAlert, useConfirm } from './ui.tsx';
-import { useEffect, useState, type ReactNode } from 'react';
-import type { AgentBrief, GlobalSettings, Project, Role } from '../../../server/types.ts';
+import { useState, type ReactNode } from 'react';
+import type { GlobalSettings, Project, Role } from '../../../server/types.ts';
 import { api, disconnect } from '../api.ts';
 import { useStore } from '../store.ts';
 import { SectionHead } from './SideSection.tsx';
 import { chime, useEffects } from '../flash.tsx';
 import { THEMES, useTheme } from '../theme.ts';
 import { StateDot, STATE_LABEL } from './bits.tsx';
-import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Globe, Lock, Pause, Play, Plus, Power, RefreshCw, type LucideIcon } from 'lucide-react';
+import { AgentPromptModal, roleName } from './AgentPromptModal.tsx';
+import { ServersModal } from './ServersModal.tsx';
+import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Globe, Lock, Pause, Play, Plus, Power, RefreshCw, ScrollText, Server, type LucideIcon } from 'lucide-react';
 import { lang, LANGS, setLang, t, tx, type Lang } from '../i18n.tsx';
 
 export function ProjectsView({
@@ -88,26 +90,15 @@ export function ProjectsView({
 }
 
 export function AgentsView({ project }: { project: Project | null }) {
-  const [role, setRole] = useState<Role>('manager');
-  const [brief, setBrief] = useState<AgentBrief | null>(null);
-  const [tab, setTab] = useState<'prompt' | 'tools' | 'skill'>('tools');
-  const [extra, setExtra] = useState('');
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (!project) return;
-    setExtra(project.settings.instructions[role] ?? '');
-    setSaved(false);
-    void api<AgentBrief>('GET', `/projects/${project.id}/agents/${role}/brief`).then(setBrief).catch(() => setBrief(null));
-  }, [project?.id, role, project?.settings.instructions[role], project?.settings.fullAuto]);
-
+  const [open, setOpen] = useState<Role | null>(null);
+  const [servers, setServers] = useState(false);
+  const adapters = useStore((s) => s.adapters);
   if (!project) return <div className="side-view muted pad">{t('Proje seçin.')}</div>;
-
-  const save = async () => {
-    await api('PATCH', `/projects/${project.id}`, {
-      settings: { ...project.settings, instructions: { ...project.settings.instructions, [role]: extra } },
-    });
-    setSaved(true);
+  const s = project.settings;
+  const permLabel = (r: Role) => {
+    const a = adapters.find((x) => x.id === s.agents[r].adapter);
+    const p = a?.permissions.find((x) => x.id === s.agents[r].permission);
+    return p?.label ?? s.agents[r].permission;
   };
 
   return (
@@ -115,70 +106,49 @@ export function AgentsView({ project }: { project: Project | null }) {
       <div className="side-head">
         <span>{t('AJANLAR · {name}', { name: project.name })}</span>
       </div>
-      <div className="seg">
-        <button className={role === 'manager' ? 'active' : ''} onClick={() => setRole('manager')}>
-          {t('Yönetici')}
-        </button>
-        <button className={role === 'developer' ? 'active' : ''} onClick={() => setRole('developer')}>
-          {t('Yazılımcı')}
-        </button>
-        <button className={role === 'auditor' ? 'active' : ''} onClick={() => setRole('auditor')}>
-          {t('Denetçi')}
-        </button>
-      </div>
-      <div className="pad">
-        <label className="field">
-          {t('Ek talimatlar (sistem promptundaki varsayılan kuralların önüne geçer)')}
-          <textarea rows={5} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={t('ör. Testleri her zaman pnpm test ile çalıştır.')} />
-        </label>
-        <div className="row">
-          <button className="primary" onClick={save} disabled={extra === (project.settings.instructions[role] ?? '')}>
-            {t('Kaydet')}
+      <div className="side-scroll pad agent-rows">
+        {(['manager', 'developer', 'auditor'] as Role[]).map((r) => {
+          const a = s.agents[r];
+          const own = !!s.promptOverride?.[r]?.trim();
+          const extra = !!s.instructions[r]?.trim();
+          return (
+            <div key={r} className="agent-row">
+              <div className="agent-row-main">
+                <b>{roleName(r)}</b>
+                {r === 'auditor' && !s.auditor && <span className="muted small"> · {t('kapalı')}</span>}
+                <div className="muted small">
+                  {a.adapter}
+                  {a.model ? ` · ${a.model}` : ''} · {permLabel(r)}
+                </div>
+                {(own || extra) && (
+                  <div className="agent-row-tags">
+                    {own && <span className="pm-badge own">{t('özel kurallar')}</span>}
+                    {extra && <span className="pm-badge">{t('ek talimat')}</span>}
+                  </div>
+                )}
+              </div>
+              <button className="small" onClick={() => setOpen(r)}>
+                <ScrollText /> {t('Prompt ve araçlar')}
+              </button>
+            </div>
+          );
+        })}
+        <div className="agent-row">
+          <div className="agent-row-main">
+            <b>{t('Sunucular')}</b>
+            <div className="muted small">
+              {s.servers?.length
+                ? s.servers.map((x) => `${x.name}${x.env === 'production' ? ' ●' : ''}`).join(', ')
+                : t('Kayıtlı sunucu yok')}
+            </div>
+          </div>
+          <button className="small" onClick={() => setServers(true)}>
+            <Server /> {t('Düzenle')}
           </button>
-          {saved && <span className="muted small">{t('Kaydedildi; ajan boştaysa aynı oturumla yeniden başlatıldı.')}</span>}
         </div>
       </div>
-      <div className="seg">
-        <button className={tab === 'tools' ? 'active' : ''} onClick={() => setTab('tools')}>
-          {t('MCP araçları')} {brief ? `(${brief.tools.length})` : ''}
-        </button>
-        <button className={tab === 'prompt' ? 'active' : ''} onClick={() => setTab('prompt')}>
-          {t('Sistem promptu')}
-        </button>
-        <button className={tab === 'skill' ? 'active' : ''} onClick={() => setTab('skill')}>
-          {t('Skill')}
-        </button>
-      </div>
-      <div className="side-scroll pad">
-        {!brief && <div className="muted">{t('Yükleniyor…')}</div>}
-        {brief && tab === 'tools' && (
-          <>
-            <div className="muted small">
-              {tx('MCP sunucusu <code>{server}</code> · {url}. Ajanın kendi MCP sunucuları da açık kalır.', { server: 'selfdrive', url: brief.mcpUrl })}
-            </div>
-            <ul className="tool-list">
-              {brief.tools.map((tool) => (
-                <li key={tool.name}>
-                  <code>{tool.name}</code>
-                  <div className="muted small">{tool.description}</div>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {brief && tab === 'prompt' && <pre className="brief">{brief.systemPrompt}</pre>}
-        {brief && tab === 'skill' && (
-          <>
-            <div className="muted small">
-              {tx(
-                "<code>{path}</code> — Claude'a plugin olarak (<code>{plugin}</code>), Codex'e ilk turda skill girdisi olarak, ACP ajanlarına ilk mesajla verilir.",
-                { path: brief.skillPath, plugin: 'selfdrive:selfdrive' },
-              )}
-            </div>
-            <pre className="brief">{brief.skill}</pre>
-          </>
-        )}
-      </div>
+      {open && <AgentPromptModal project={project} role={open} onClose={() => setOpen(null)} />}
+      {servers && <ServersModal project={project} onClose={() => setServers(false)} />}
     </div>
   );
 }

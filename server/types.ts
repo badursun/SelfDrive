@@ -57,6 +57,59 @@ export interface ProjectSettings {
   wipLimit: number;
   /** When a phase (P03…) has no actionable work left: ask the user before starting the next one, or go on. */
   phaseAdvance: 'ask' | 'auto';
+  /**
+   * The user's own version of a role's rules (the part of the system prompt above the generated tool list, language
+   * and project files). Empty = SelfDrive's default. `promptBase` is a hash of the default the user started from, so
+   * the UI can say when SelfDrive's default changed underneath an override.
+   */
+  promptOverride: Record<Role, string>;
+  promptBase: Record<Role, string>;
+  /** Where this project runs (server_resolve picks one by name or alias; agents never guess a target). */
+  servers: ServerTarget[];
+  /** Bekçi pushes the current branch once this many commits are waiting (never force, never pull). */
+  autoPush: { enabled: boolean; every: number };
+}
+
+export interface ServerTarget {
+  id: string;
+  name: string;
+  /** Other names the user may use for it ("Ahmet", "ahmet'in sunucusu"). */
+  aliases: string[];
+  env: 'production' | 'staging' | 'test' | 'other';
+  host: string;
+  user: string;
+  port: number | null;
+  /** Path of the SSH key on this machine; never the key itself. */
+  keyPath: string;
+  /** Folder of the deployment on the server. */
+  path: string;
+  /** How to deploy there (a command or the steps). */
+  deploy: string;
+  notes: string;
+}
+
+/** Bekçi's destructive-command guard (server/guard.ts). */
+export type GuardAction = 'allow' | 'warn' | 'block';
+export interface GuardRule {
+  id: string;
+  label: string;
+  /** A regular expression tested against the command (case-insensitive). */
+  pattern: string;
+  action: GuardAction;
+  /** Built-in rules cannot be deleted, only switched. */
+  builtin?: boolean;
+}
+export interface GuardHit {
+  ts: number;
+  projectId: string;
+  project: string;
+  role: Role;
+  ruleId: string;
+  rule: string;
+  action: GuardAction;
+  /** warned = stopped the first time; passed = the same command came back and was let through; blocked. */
+  outcome: 'warned' | 'passed' | 'blocked';
+  command: string;
 }
 
 export interface SkillView {
@@ -484,6 +537,8 @@ export interface GlobalSettings {
   report: { enabled: boolean; time: string };
   /** The agents' own headless browser (Playwright MCP, server/browserMcp.ts). */
   agentBrowser: boolean;
+  /** Destructive-command guard: the user's choice per rule (built-in ids) plus their own rules. */
+  guard: { rules: Record<string, GuardAction>; custom: GuardRule[] };
 }
 
 export interface ToolInfo {
@@ -494,6 +549,11 @@ export interface ToolInfo {
 export interface AgentBrief {
   role: Role;
   systemPrompt: string;
+  /** The editable rules part: what the agent gets now, SelfDrive's default, and whether that default moved on. */
+  rules: string;
+  defaultRules: string;
+  overridden: boolean;
+  defaultChanged: boolean;
   skillPath: string;
   skill: string;
   tools: ToolInfo[];

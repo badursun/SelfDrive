@@ -1,4 +1,5 @@
 import { classifyCodex } from '../fallback.ts';
+import { codexGuardArgs, guardEnv } from '../codexGuard.ts';
 import { parseResetText, updateCodex } from '../usage.ts';
 import type { AgentConfig } from '../types.ts';
 import { JsonRpcProcess, type RpcRequest } from '../jsonrpc.ts';
@@ -45,7 +46,7 @@ export class CodexAppServerAgent extends AgentRuntime {
     if (this.rpc) return;
     this.stopping = false;
     this.setState('starting', null);
-    const rpc = new JsonRpcProcess(this.bin, ['app-server'], { cwd: this.host.project.path, env: projectTmpEnv(this.host.project.id), strict: false });
+    const rpc = new JsonRpcProcess(this.bin, ['app-server', ...codexGuardArgs()], { cwd: this.host.project.path, env: { ...projectTmpEnv(this.host.project.id), ...guardEnv(this.host.hookUrl) }, strict: false });
     this.rpc = rpc;
     rpc.on('notification', (m: string, p: any) => this.onNotification(m, p));
     rpc.on('request', (r: RpcRequest) => void this.onRequest(r));

@@ -3,6 +3,8 @@ import * as db from './db.ts';
 import { allRuntimes, roleLabel, runtime } from './orchestrator.ts';
 import { locale, t } from './i18n.ts';
 import { metrics } from './sysmetrics.ts';
+import { autoPushProject, type PushResult } from './autoPush.ts';
+import { onGuardHit } from './guard.ts';
 import { usageView } from './usage.ts';
 import { ROLES, type Role } from './types.ts';
 
@@ -43,6 +45,22 @@ const memoryHeld = new Set<string>();
 let pressureSince: number | null = null;
 let calmSince: number | null = null;
 let lastAct = 0;
+let lastPushRun = 0;
+let pushState: ({ project: string } & PushResult)[] = [];
+
+// Every guard hit is shown in Bekçi's timeline and in the project's events.
+onGuardHit((h) => {
+  const text =
+    h.outcome === 'blocked'
+      ? t('{project}: {role} komutu engellendi ({rule}): {command}', { project: h.project, role: roleLabel(h.role), rule: h.rule, command: h.command.slice(0, 160) })
+      : h.outcome === 'warned'
+        ? t('{project}: {role} durduruldu, emin olması istendi ({rule}): {command}', { project: h.project, role: roleLabel(h.role), rule: h.rule, command: h.command.slice(0, 160) })
+        : t('{project}: {role} komutu ikinci kez çalıştırdı, geçti ({rule}): {command}', { project: h.project, role: roleLabel(h.role), rule: h.rule, command: h.command.slice(0, 160) });
+  act(text, h.project);
+  if (db.projects.get(h.projectId)) runtime(h.projectId).event('guard', text);
+  state = { ...state, mood: 'act' };
+  bus.send({ type: 'watchdog', state });
+});
 
 function act(text: string, project?: string) {
   state.actions = [{ ts: Date.now(), text, project }, ...state.actions].slice(0, 60);
@@ -198,6 +216,35 @@ async function tick() {
       ),
     ].join(' · ') || t('limitler rahat'),
   });
+
+  // ---- backup push (per project, opt-in) ----
+  const pushers = db.projects.list().filter((p) => p.settings.autoPush.enabled);
+  if (pushers.length) {
+    if (Date.now() - lastPushRun > 60_000) {
+      lastPushRun = Date.now();
+      pushState = [];
+      for (const p of pushers) {
+        const r = await autoPushProject(p).catch((e) => ({ level: 'alert' as const, text: String(e?.message ?? e), ahead: 0, branch: null }));
+        pushState.push({ project: p.name, ...r });
+        if (r.text) {
+          act(r.text, p.name);
+          runtime(p.id).event(r.level === 'ok' ? 'git' : 'notice', r.text);
+        }
+      }
+    }
+    checks.push({
+      id: 'push',
+      label: t('Otomatik push'),
+      level: pushState.some((x) => x.level === 'alert') ? 'alert' : pushState.some((x) => x.level === 'watch') ? 'watch' : 'ok',
+      detail: pushState
+        .map((x) => {
+          const p = pushers.find((q) => q.name === x.project);
+          if (!x.branch) return t('{project}: takip edilen uzak dal yok, gönderilmiyor', { project: x.project });
+          return t('{project}: {n}/{every} commit bekliyor', { project: x.project, n: x.ahead, every: p?.settings.autoPush.every ?? '?' });
+        })
+        .join(' · '),
+    });
+  }
 
   // ---- waiting on the user ----
   const asks = db.projects.list().flatMap((p) => db.attention.open(p.id).map(() => p.name));

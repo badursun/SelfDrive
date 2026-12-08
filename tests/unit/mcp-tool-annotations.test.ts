@@ -60,6 +60,8 @@ const EXPECTED: Record<string, Kind> = {
   set_heartbeat: 'set',
   trigger_add: 'add',
   trigger_list: 'read',
+  servers_list: 'read',
+  server_resolve: 'read',
   trigger_remove: 'remove',
   report: 'add',
 };

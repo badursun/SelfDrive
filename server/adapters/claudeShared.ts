@@ -105,7 +105,8 @@ export function claudeHookSettings(hookUrl: string, opts: { lifecycle: boolean }
   const hooks: Record<string, unknown> = {
     // Waits for a decision from the UI (or answers at once in full-auto). One day is the ceiling.
     PermissionRequest: hook('PermissionRequest', '*', true, 86400),
-    PreToolUse: hook('PreToolUse', '*'),
+    // Answers with the destructive-command guard's verdict (server/guard.ts), so it waits for the reply.
+    PreToolUse: hook('PreToolUse', '*', true, 15),
     PostToolUse: hook('PostToolUse', '*'),
     SubagentStart: hook('SubagentStart'),
     SubagentStop: hook('SubagentStop'),

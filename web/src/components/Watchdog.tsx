@@ -4,6 +4,7 @@ import type { GlobalSettings } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { useStore } from '../store.ts';
 import { Modal, timeOf } from './bits.tsx';
+import { AutoPushSettings, GuardSettings } from './GuardSettings.tsx';
 import buttonImg from '../assets/denetci-button.png';
 import fullImg from '../assets/denetci-full.png';
 import { t } from '../i18n.tsx';
@@ -103,6 +104,9 @@ export function WatchdogModal({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
+
+        <GuardSettings />
+        <AutoPushSettings />
 
         {cfg && (
           <div className="wd-settings">

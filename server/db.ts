@@ -18,6 +18,7 @@ import {
   type ChatItem,
   type Project,
   type ProjectSettings,
+  type ServerTarget,
   type Role,
   type Task,
   type TaskPriority,
@@ -189,6 +190,32 @@ function normalizeSettings(s: any): ProjectSettings {
     skills: Array.isArray(s.skills) ? s.skills : defaultSkills(),
     wipLimit: typeof s.wipLimit === 'number' ? s.wipLimit : 1,
     phaseAdvance: s.phaseAdvance === 'auto' ? 'auto' : 'ask',
+    promptOverride: { manager: '', developer: '', auditor: '', ...(s.promptOverride ?? {}) },
+    promptBase: { manager: '', developer: '', auditor: '', ...(s.promptBase ?? {}) },
+    servers: Array.isArray(s.servers) ? s.servers.map(normalizeServer).filter((x: ServerTarget | null): x is ServerTarget => !!x) : [],
+    autoPush: {
+      enabled: !!s.autoPush?.enabled,
+      every: Number.isInteger(s.autoPush?.every) && s.autoPush.every > 0 ? s.autoPush.every : 5,
+    },
+  };
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+function normalizeServer(v: any): ServerTarget | null {
+  if (!v || typeof v !== 'object' || !str(v.name)) return null;
+  const port = Number(v.port);
+  return {
+    id: str(v.id) || Math.random().toString(36).slice(2, 10),
+    name: str(v.name),
+    aliases: Array.isArray(v.aliases) ? v.aliases.map(str).filter(Boolean) : [],
+    env: ['production', 'staging', 'test'].includes(v.env) ? v.env : 'other',
+    host: str(v.host),
+    user: str(v.user),
+    port: Number.isInteger(port) && port > 0 && port < 65536 ? port : null,
+    keyPath: str(v.keyPath),
+    path: str(v.path),
+    deploy: typeof v.deploy === 'string' ? v.deploy : '',
+    notes: typeof v.notes === 'string' ? v.notes : '',
   };
 }
 
@@ -516,6 +543,7 @@ const GLOBAL_DEFAULTS: GlobalSettings = {
   watchdog: { enabled: true, toolWarnMin: 20, toolAlertMin: 45, autoKillMin: 90, memoryPause: true },
   report: { enabled: true, time: '08:00' },
   agentBrowser: true,
+  guard: { rules: {}, custom: [] },
 };
 
 /** Small JSON values that survive restarts (usage snapshots, …). */
@@ -557,7 +585,12 @@ export const globalSettings = {
   },
   get(): GlobalSettings {
     const v = storedGlobal();
-    return { ...GLOBAL_DEFAULTS, ...v, watchdog: { ...GLOBAL_DEFAULTS.watchdog, ...(v.watchdog ?? {}) }, report: { ...GLOBAL_DEFAULTS.report, ...(v.report ?? {}) } };
+    return { ...GLOBAL_DEFAULTS, ...v, watchdog: { ...GLOBAL_DEFAULTS.watchdog, ...(v.watchdog ?? {}) }, report: { ...GLOBAL_DEFAULTS.report, ...(v.report ?? {}) },
+      guard: {
+        rules: v.guard?.rules && typeof v.guard.rules === 'object' ? v.guard.rules : {},
+        custom: Array.isArray(v.guard?.custom) ? v.guard.custom : [],
+      },
+    };
   },
   set(s: GlobalSettings) {
     db.prepare("INSERT INTO kv (key, value) VALUES ('global', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(s));

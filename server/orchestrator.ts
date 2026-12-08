@@ -9,6 +9,7 @@ import * as db from './db.ts';
 import { chatItem, type AgentHost, type AgentRuntime, type SubagentEvent, type TurnEnd } from './agents/base.ts';
 import { getAdapter, resolveBin } from './adapters/registry.ts';
 import { auditorPrompt, developerPrompt, managerPrompt } from './prompts.ts';
+import { ensureCodexGuardTrust } from './codexGuard.ts';
 import { parseCodexRollout } from './adapters/codexRollout.ts';
 import { catalog as skillCatalog } from './skills.ts';
 import { guessReset, markLimited } from './usage.ts';
@@ -266,6 +267,8 @@ export class ProjectRuntime {
     this.agents[role] = agent;
     this.setRunning(true);
     this.event('agent', `${role}: starting ${adapter.name}${config.model ? ` (${config.model})` : ''} as ${agent.transport}`);
+    // Codex runs SelfDrive's destructive-command guard hook only once it trusts it (server/codexGuard.ts).
+    if (adapter.id === 'codex') await ensureCodexGuardTrust(bin, (m) => this.event('notice', m));
     await agent.start();
     return agent;
   }
@@ -403,6 +406,8 @@ export class ProjectRuntime {
       const changed =
         !sameLink(running, after[Math.min(this.linkIdx[role], after.length - 1)]) ||
         prev.instructions[role] !== next.instructions[role] ||
+        (prev.promptOverride?.[role] ?? '') !== (next.promptOverride?.[role] ?? '') ||
+        JSON.stringify(prev.servers ?? []) !== JSON.stringify(next.servers ?? []) ||
         prev.fullAuto !== next.fullAuto ||
         JSON.stringify(prev.skills) !== JSON.stringify(next.skills) ||
         prev.auditor !== next.auditor;
