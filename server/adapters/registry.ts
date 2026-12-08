@@ -394,7 +394,10 @@ function loadCustom(): AdapterDef[] {
           if (view === 'chat' && s.acp) return new AcpAgent(host, config, resolveBin(s.acp.command) ?? bin, s.acp.args ?? []);
           const t = s.terminal!;
           const model = config.model;
-          const args = (t.args ?? []).flatMap((a) => (a.includes('{model}') ? (model ? [a.replaceAll('{model}', () => model)] : []) : [a]));
+          // Hand-written adapters.json can put any JSON value here. Only string args can be spawned, and a
+          // malformed entry must not crash agent creation before the CLI has a chance to start.
+          const rawArgs = Array.isArray(t.args) ? t.args.filter((a): a is string => typeof a === 'string') : [];
+          const args = rawArgs.flatMap((a) => (a.includes('{model}') ? (model ? [a.replaceAll('{model}', () => model)] : []) : [a]));
           return new PtyAgent(host, config, { cmd: resolveBin(t.command) ?? t.command, args, completion: 'quiet', quietMs: t.quietMs });
         },
       } satisfies AdapterDef;
