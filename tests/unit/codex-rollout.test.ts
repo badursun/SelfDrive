@@ -106,6 +106,45 @@ test('Codex rollout watcher follows a resumed session from an older date folder'
   assert.deepEqual(contexts, [[10, 100], [20, 100]], 'new lines in the resumed session are tailed');
 });
 
+test('Codex rollout watcher keeps a multi-byte character split across the read boundary', async () => {
+  // The module's sessions root is fixed at import time from this file's `home`: write there, one rollout per
+  // scenario in its own day folder (a leftover file would be followed instead, same cwd).
+  const CHUNK = 4 * 1024 * 1024;
+  const emoji = '😀';
+  const cwd = '/tmp/boundary-project';
+  const lineFor = (pad: number) =>
+    JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'function_call', call_id: 'call-1', name: 'shell', pad: 'x'.repeat(pad), arguments: JSON.stringify({ cmd: `say ${emoji}` }) },
+    });
+  const run = async (split: boolean, daysAgo: number) => {
+    const now = new Date();
+    const folder = new Date(now.getTime() - daysAgo * 86400_000);
+    const dayDir = join(home, '.codex', 'sessions', String(folder.getFullYear()), String(folder.getMonth() + 1).padStart(2, '0'), String(folder.getDate()).padStart(2, '0'));
+    mkdirSync(dayDir, { recursive: true });
+    const meta = JSON.stringify({ type: 'session_meta', payload: { id: `boundary-${split}`, timestamp: now.toISOString(), cwd, source: {} } });
+    const target = CHUNK - 2 - Buffer.byteLength(`${meta}\n`, 'utf8');
+    let pad = 1;
+    pad += target - Buffer.byteLength(lineFor(pad).slice(0, lineFor(pad).indexOf(emoji)), 'utf8');
+    if (!split) pad -= 6; // the whole character stays inside the first read
+    const output = JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', call_id: 'call-1', output: 'done' } });
+    writeFileSync(join(dayDir, 'rollout-only.jsonl'), `${meta}\n${lineFor(pad)}\n${output}\n`);
+    const done: { detail: string }[] = [];
+    const watcher = new CodexRolloutWatcher({ cwd, since: Date.now() - 60_000, knownId: null, onMain() {}, onContext() {}, onSubagent() {}, onToolDone: (t) => done.push(t) });
+    // Two scans: the read that ends inside the line only completes it on the next one.
+    for (let pass = 0; pass < 2; pass++) {
+      watcher.start();
+      watcher.stop();
+    }
+    rmSync(dayDir, { recursive: true, force: true });
+    return done;
+  };
+  const control = await run(false, 0);
+  assert.deepEqual(control.map((x) => x.detail), [`say ${emoji}`], 'control: a whole character inside the read is kept');
+  const split = await run(true, 1);
+  assert.deepEqual(split.map((x) => x.detail), [`say ${emoji}`], 'a character split across two reads must be decoded once, whole, not as U+FFFD');
+});
+
 test('parseCodexRollout marks commands with a non-zero exit as failed', () => {
   const stamp = new Date().toISOString();
   const command = (name: string, output: string) => {

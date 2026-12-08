@@ -172,8 +172,22 @@ export class CodexRolloutWatcher {
       fd = openSync(t.path, 'r');
       const buf = Buffer.alloc(Math.min(size - t.offset, 4 * 1024 * 1024));
       const n = readSync(fd, buf, 0, buf.length, t.offset);
-      t.offset += n;
-      const text = t.partial + buf.subarray(0, n).toString('utf8');
+      const bytes = buf.subarray(0, n);
+      // A read can end inside a multi-byte character. Decoding those bytes now would turn the character into
+      // U+FFFD in this chunk and again in the next, corrupting the line (or making it unparseable). Hold the
+      // incomplete tail back and prepend it to the next read, so it is decoded once, whole.
+      let cut = bytes.length;
+      while (cut > 0 && bytes.length - cut < 3 && (bytes[cut - 1] & 0xc0) === 0x80) cut--;
+      if (cut > 0 && bytes[cut - 1] >= 0xc0) {
+        const need = bytes[cut - 1] >= 0xf0 ? 4 : bytes[cut - 1] >= 0xe0 ? 3 : 2;
+        if (bytes.length - cut + 1 < need) cut--;
+      }
+      const read = bytes.subarray(0, cut);
+      // Nothing decodable (cut 0) is not held back: the offset must move, or the same bytes would be retried forever.
+      const advance = cut > 0 ? cut : bytes.length;
+      // The held-back bytes are read again next time: the offset only advances past what was decoded.
+      t.offset += advance;
+      const text = t.partial + (cut > 0 ? read : bytes).toString('utf8');
       const lines = text.split('\n');
       t.partial = lines.pop() ?? '';
       for (const line of lines) {
