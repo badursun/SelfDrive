@@ -14,6 +14,9 @@ test('Claude: a usage limit with a reset time is a limit, a bare rate_limit/over
   assert.equal(l.kind, 'limit');
   assert.ok(l.resetsAt);
   assert.equal(classifyClaude('rate_limit', 'API Error: 429 Too Many Requests').kind, 'transient');
+  const timedRate = classifyClaude('rate_limit', 'Rate limit exceeded · try again at 3:45 PM');
+  assert.equal(timedRate.kind, 'limit', 'a rate limit with a reset time must wait or fall back');
+  assert.ok(timedRate.resetsAt, 'the reset time must be parsed for the wait');
   assert.equal(classifyClaude('overloaded', 'API Error: 529 overloaded').kind, 'transient');
   assert.equal(classifyClaude('server_error', '').kind, 'transient');
 });

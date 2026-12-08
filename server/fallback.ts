@@ -46,6 +46,12 @@ export function classifyClaude(error: string, text: string): Failure {
   if (e === 'authentication_failed' || e === 'billing_error') return { kind: 'auth', code: e, text: firstLine(text) || e, resetsAt: null };
   const limitLine = text.split('\n').find((l) => LIMIT_TEXT.test(l)) ?? '';
   if (limitLine) return { kind: 'limit', code: e || 'limit', text: limitLine.trim(), resetsAt: parseResetText(limitLine) ?? parseResetText(text) };
+  // Claude also calls a timed quota a rate_limit ("Rate limit exceeded · try again at 3:45 PM"): wait for the
+  // reset/fall back instead of retrying this exhausted CLI. A bare 429 has no reset and stays transient.
+  if (e === 'rate_limit') {
+    const resetLine = text.split('\n').find((l) => parseResetText(l));
+    if (resetLine) return { kind: 'limit', code: e, text: resetLine.trim(), resetsAt: parseResetText(resetLine) };
+  }
   if (e === 'rate_limit' || e === 'overloaded' || e === 'overloaded_error' || e === 'server_error' || e === 'unknown' || !e)
     return { kind: 'transient', code: e || 'unknown', text: firstLine(text) || e || 'API error', resetsAt: null };
   if (e === 'invalid_request' && MODEL_TEXT.test(text)) return { kind: 'task', code: e, text: firstLine(text), resetsAt: null, badModel: true };
