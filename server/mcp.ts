@@ -24,9 +24,32 @@ interface Ctx {
   role: Role;
 }
 
+/**
+ * MCP tool annotations, all four on every tool (hosts warn before destructive calls; some directories reject tools
+ * that leave one out). openWorld = reaches beyond this machine's SelfDrive: only the shared-project mailbox does.
+ */
+type Hints = { readOnly: boolean; destructive: boolean; idempotent: boolean; openWorld: boolean };
+const hint = (readOnly: boolean, destructive: boolean, idempotent: boolean, openWorld: boolean): Hints => ({ readOnly, destructive, idempotent, openWorld });
+/** Reads SelfDrive's own state. */
+const READ = hint(true, false, true, false);
+/** Adds something (a task, comment, message, report); calling twice adds twice. */
+const ADD = hint(false, false, false, false);
+/** Sets a value; the same call again changes nothing. */
+const SET = hint(false, false, true, false);
+/** Overwrites what was there (task fields, a document). */
+const REPLACE = hint(false, true, true, false);
+/** Removes or stops something (a task, a trigger, a process, temporary files, a question). */
+const REMOVE = hint(false, true, true, false);
+/** Cuts the developer's running turn or compacts its context. */
+const INTERRUPT = hint(false, true, false, false);
+/** Writes to the agents of the other machine (shared project). */
+const MAIL_SEND = hint(false, false, false, true);
+const MAIL_CLOSE = hint(false, false, true, true);
+
 interface ToolDef {
   name: string;
   roles: Role[];
+  hints: Hints;
   description: string | ((role: Role) => string);
   input?: z.ZodRawShape;
   run: (args: any, ctx: Ctx) => Promise<string> | string;
@@ -93,18 +116,21 @@ export const TOOLS: ToolDef[] = [
   // ---------------- shared ----------------
   {
     name: 'selfdrive_guide',
+    hints: READ,
     roles: ALL,
     description: 'The SelfDrive operating manual (same as the selfdrive skill): roles, protocol, tools.',
     run: () => readSkill(),
   },
   {
     name: 'project_status',
+    hints: READ,
     roles: ALL,
     description: 'Live snapshot: both agents, the board, messages waiting for you, running subagents.',
     run: (_a, c) => c.rt.snapshot(c.role),
   },
   {
     name: 'kanban_list',
+    hints: READ,
     roles: ALL,
     description: 'List kanban tasks, optionally filtered by status.',
     input: { status: statusEnum.optional() },
@@ -115,6 +141,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'kanban_get',
+    hints: READ,
     roles: ALL,
     description: 'One task with its full description and comment thread.',
     input: { task_id: z.number().int() },
@@ -132,6 +159,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'kanban_create',
+    hints: ADD,
     roles: ['manager', 'developer'],
     description: (r) =>
       r === 'manager'
@@ -154,6 +182,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'kanban_update',
+    hints: REPLACE,
     roles: ['manager', 'developer'],
     description: (r) =>
       r === 'manager'
@@ -188,6 +217,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'kanban_comment',
+    hints: ADD,
     roles: ALL,
     description: 'Add a comment to a task: decisions, findings, review notes. Both agents and the user see it.',
     input: { task_id: z.number().int(), text: z.string().min(1) },
@@ -200,6 +230,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'send_message',
+    hints: ADD,
     roles: ALL,
     description: (r) =>
       `Message the ${r === 'manager' ? 'developer' : 'manager'}. kind: note (FYI; delivered into its running turn or with its next one), question (needs an answer), answer (reply to a question), request (asks it to do something now). ` +
@@ -220,6 +251,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'project_pause',
+    hints: SET,
     roles: ['manager'],
     description:
       'Pause the whole project when the user asks you to stop, pause or take a break: every agent finishes its current step at a safe point and stops; ' +
@@ -239,6 +271,7 @@ export const TOOLS: ToolDef[] = [
   // ---------------- shared project mailbox (several machines) ----------------
   {
     name: 'shared_mail_send',
+    hints: MAIL_SEND,
     roles: ALL,
     description:
       'Shared project only: write to an agent on the OTHER machine (same project, other computer). Threads keep a subject; ' +
@@ -258,6 +291,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'shared_mail_close',
+    hints: MAIL_CLOSE,
     roles: ALL,
     description: 'Shared project only: close a mailbox thread whose subject is done (it moves to the archive on both machines).',
     input: { thread_id: z.string(), note: z.string().optional() },
@@ -268,6 +302,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'shared_mail_list',
+    hints: READ,
     roles: ALL,
     description: 'Shared project only: open mailbox threads (or closed ones with closed=true), newest first, with the last message of each.',
     input: { closed: z.boolean().optional(), thread_id: z.string().optional().describe('give one to read its whole timeline') },
@@ -284,6 +319,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'btw',
+    hints: ADD,
     roles: ALL,
     description: 'Shortcut for send_message(kind="note"): a side note that does not start new work.',
     input: { message: z.string().min(1) },
@@ -291,6 +327,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'messages',
+    hints: READ,
     roles: ALL,
     description: 'Message history between the agents (and from the user/SelfDrive), newest last, with delivery status.',
     input: { limit: z.number().int().min(1).max(200).default(30), only_mine: z.boolean().default(false).describe('only messages to or from you') },
@@ -310,6 +347,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'subagents_list',
+    hints: READ,
     roles: ALL,
     description: 'Subagents spawned by either agent: who spawned them, type, task, status, last activity.',
     run: (_a, c) => {
@@ -325,6 +363,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'subagent_transcript',
+    hints: READ,
     roles: ALL,
     description: 'What a subagent did: its prompt, tool calls and messages.',
     input: { subagent_id: z.string() },
@@ -336,6 +375,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'request_user',
+    hints: ADD,
     roles: ['manager'],
     description:
       'Put a question on the user\'s list ("waiting for your answer"). Only you, the manager, write to it: the developer and the auditor ask you, and you either answer them yourself or, when only the user can decide or unblock it, add it here. ' +
@@ -355,6 +395,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'withdraw_user_request',
+    hints: REMOVE,
     roles: ['manager'],
     description: "Take one of your questions off the user's list when it is no longer needed (decided meanwhile, overtaken by events).",
     input: { id: z.number().int(), reason: z.string().min(1) },
@@ -363,6 +404,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'processes',
+    hints: READ,
     roles: ['manager', 'developer', 'auditor'],
     description:
       "What this project's agents are running, what they left behind and how big their temporary folder is. " +
@@ -392,6 +434,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'stop_process',
+    hints: REMOVE,
     roles: ['manager', 'developer', 'auditor'],
     description:
       "Stop a process this project's agents started (and everything under it): a browser, a dev server, a watcher you no longer need. " +
@@ -408,6 +451,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'clean_tmp',
+    hints: REMOVE,
     roles: ['manager', 'developer', 'auditor'],
     description: "Remove items from this project's temporary folder (TMPDIR) that nothing touched for an hour and no running process uses.",
     input: {},
@@ -420,6 +464,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'verify_task',
+    hints: ADD,
     roles: ['manager', 'auditor'],
     description:
       'Record your verification of a task after a "done" report. Never trust the report: check every claim yourself (diff, tests, running it). ' +
@@ -440,6 +485,7 @@ export const TOOLS: ToolDef[] = [
 
   {
     name: 'skills_list',
+    hints: READ,
     roles: ALL,
     description: 'Skills enabled for this project (id, purpose, when your role must use it). all=true lists the whole bundled library with its on/off state.',
     input: { all: z.boolean().optional() },
@@ -458,6 +504,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'skill_read',
+    hints: READ,
     roles: ALL,
     description: 'Read an enabled skill: its SKILL.md by default, or one of its files (path as listed by skills_list).',
     input: { id: z.string(), path: z.string().optional() },
@@ -475,6 +522,7 @@ export const TOOLS: ToolDef[] = [
   // ---------------- manager ----------------
   {
     name: 'plan_stacks',
+    hints: ADD,
     roles: ['manager'],
     description:
       'Planning mode, stack step only: submit 2-3 technology stack options for the user to choose from in the wizard. One call; then wait.',
@@ -497,6 +545,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'plan_ready',
+    hints: ADD,
     roles: ['manager'],
     description:
       'Planning mode: submit the finished plan for the user\'s review, after the documents are written (doc_write), the phases and tasks are on the board, and the consistency check is done. ' +
@@ -512,6 +561,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'doc_write',
+    hints: REPLACE,
     roles: ['manager'],
     description:
       'Write a project document for the agents (docs/agents/…, listed in CLAUDE.md / AGENTS.md so every CLI reads it). New: give name + content. ' +
@@ -539,6 +589,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'propose_skills',
+    hints: ADD,
     roles: ['manager'],
     description:
       'Ask the user to switch project skills on (or off). Pick from skills_list(all=true) what this project really needs, one reason per skill. ' +
@@ -551,6 +602,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'dispatch_task',
+    hints: ADD,
     roles: ['manager'],
     description:
       'Hand work to the developer. With task_id the task moves to in_progress and the developer is asked to report on it. The developer cannot see your chat: make the instructions self-contained. If it is busy, the message waits for its current turn to end.',
@@ -559,6 +611,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'answer_developer',
+    hints: ADD,
     roles: ['manager'],
     description: "Shortcut for send_message(kind=\"answer\"): answer the developer's question.",
     input: { answer: z.string().min(1) },
@@ -566,6 +619,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'kanban_delete',
+    hints: REMOVE,
     roles: ['manager'],
     description: 'Delete a task.',
     input: { task_id: z.number().int() },
@@ -578,6 +632,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'developer_control',
+    hints: INTERRUPT,
     roles: ['manager'],
     description: "Control the developer's session: interrupt its current turn, or compact its context.",
     input: { action: z.enum(['interrupt', 'compact']) },
@@ -591,6 +646,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'set_heartbeat',
+    hints: SET,
     roles: ['manager'],
     description: 'How often you are woken to check on the project when nothing else happens. 0 turns it off.',
     input: { minutes: z.number().int().min(0).max(24 * 60) },
@@ -602,6 +658,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'trigger_add',
+    hints: ADD,
     roles: ['manager'],
     description:
       'Add a standing automation: when <event> happens (and its text matches the optional regex), <message> is sent to <target>. Example: after each developer report, remind it to run the full test suite.',
@@ -621,6 +678,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'trigger_list',
+    hints: READ,
     roles: ['manager'],
     description: 'List standing automations.',
     run: (_a, c) => {
@@ -632,6 +690,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'trigger_remove',
+    hints: REMOVE,
     roles: ['manager'],
     description: 'Delete a standing automation.',
     input: { trigger_id: z.number().int() },
@@ -647,6 +706,7 @@ export const TOOLS: ToolDef[] = [
   // ---------------- developer ----------------
   {
     name: 'report',
+    hints: ADD,
     roles: ['developer'],
     description:
       'End-of-task report to the manager (also when blocked or stopping partway): what changed, how you verified it, what is left. Then end your turn.',
@@ -658,6 +718,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'ask_manager',
+    hints: ADD,
     roles: ['developer', 'auditor'],
     description:
       'Ask the manager for a decision, or for something only the user can give (credentials, environment, a product decision): the manager answers or puts it on the user\'s list. End your turn after asking; the answer arrives as your next message.',
@@ -689,7 +750,16 @@ export function buildMcpServer(projectId: string, role: Role): McpServer {
     if (!t.roles.includes(role)) continue;
     server.registerTool(
       t.name,
-      { description: typeof t.description === 'function' ? t.description(role) : t.description, inputSchema: t.input },
+      {
+        description: typeof t.description === 'function' ? t.description(role) : t.description,
+        inputSchema: t.input,
+        annotations: {
+          readOnlyHint: t.hints.readOnly,
+          destructiveHint: t.hints.destructive,
+          idempotentHint: t.hints.idempotent,
+          openWorldHint: t.hints.openWorld,
+        },
+      },
       async (args: any) => {
         try {
           return text(await t.run(args ?? {}, ctx()));
