@@ -166,6 +166,68 @@ test('a settings restart deferred at turn end waits through a pause and runs on 
   }
 });
 
+test('a backup return deferred at turn end waits through a pause and runs on resume', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const ids: string[] = [];
+  const deferredReturnSettings = () => ({
+    ...settings(),
+    agents: {
+      manager: { adapter: 'missing-adapter-proof', model: null, effort: null, permission: 'auto' },
+      developer: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+      auditor: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+    },
+  });
+  const fakeAgent = () => ({
+    state: 'idle',
+    canSteer: true,
+    approvals: new Map(),
+    pid: () => 999999,
+    send: async () => {},
+    stop: async () => {},
+    status: () => ({}),
+  });
+  const setup = async (name: string) => {
+    const p = db.projects.create(name, join(home, name), deferredReturnSettings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    rt.agents.manager = fakeAgent();
+    rt.linkIdx.manager = 1;
+    rt.returnAfterTurn.manager = true;
+    await rt.onTurnEnd('manager', { lastMessage: null, reason: 'test' });
+    rt.agents.manager.state = 'idle';
+    return rt;
+  };
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+  };
+
+  try {
+    const control = await setup('return-control');
+    mock.timers.tick(1600);
+    await settle();
+    assert.equal(control.linkIdx.manager, 0, 'control: an unpaused backup returns after the deferred timer');
+
+    const target = await setup('return-paused');
+    await target.hold(false, { reason: 'user' });
+    assert.equal(target.project.hold?.state, 'paused', 'setup: the target is paused before the timer fires');
+    mock.timers.tick(1600);
+    await settle();
+    assert.equal(target.linkIdx.manager, 1, 'a paused project must stay on the backup while held');
+
+    await target.unhold('user');
+    await settle();
+    assert.equal(target.linkIdx.manager, 0, 'resume applies the backup return deferred at a held turn end');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+    mock.timers.reset();
+  }
+});
+
 test('a user message steered into a working manager suppresses the stall alert', async () => {
   const ids: string[] = [];
   const fakeAgent = (state: string) => ({ state, canSteer: true, send: async () => {}, stop: async () => {} });

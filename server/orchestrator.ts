@@ -131,6 +131,8 @@ export class ProjectRuntime {
   private pendingQuestion: string | null = null;
   /** Roles whose settings changed mid-turn; restarted (same session) as soon as they are idle. */
   private pendingRestart: Record<Role, boolean> = ZERO(false);
+  /** Backup returns deferred by a pause at turn end; applied before taking new work on resume. */
+  private pendingReturn: Record<Role, boolean> = ZERO(false);
   private spawnQueue: Record<Role, { description: string; prompt: string; agentType: string }[]> = { manager: [], developer: [], auditor: [] };
   /** Tool calls per agent (most recent last), for the evidence trail. */
   private toolLog: Record<Role, ToolEntry[]> = { manager: [], developer: [], auditor: [] };
@@ -286,6 +288,7 @@ export class ProjectRuntime {
     // Same for a settings restart deferred until this turn ends: a pause (or any other stop) must cancel it,
     // otherwise the timer resumes an agent the user just stopped. The next start already uses the new settings.
     this.pendingRestart[role] = false;
+    this.pendingReturn[role] = false;
     // An audit whose auditor is gone has no owner. Releasing it here is what keeps drive() and the stall
     // check from waiting for a verdict that can never arrive (`verifying.size` gates both) — the same rule
     // the auditor-off settings path states. Before the early return, so a crash-then-stop still releases it.
@@ -648,6 +651,14 @@ export class ProjectRuntime {
     this.driveStreak = 0;
     this.event('project', `resumed ${by === 'auto' ? 'automatically' : 'by the user'} after ${ago(h.since)}`);
     for (const r of h.interrupted) if (this.agents[r]) this.post({ sender: 'system', recipient: r, kind: 'system', text: RESUME_TEXT });
+    // A backup return that matured while held must happen before the agent takes new work. When the
+    // primary is still blocked, tryReturn leaves the backup in place; a settings restart applied below
+    // then uses the link that actually runs.
+    for (const r of ROLES) {
+      if (!this.pendingReturn[r]) continue;
+      this.pendingReturn[r] = false;
+      await this.tryReturn(r);
+    }
     // A settings restart that matured while the project was held must reach the agent before it takes new work.
     for (const r of ROLES) {
       if (!this.pendingRestart[r]) continue;
@@ -855,6 +866,8 @@ export class ProjectRuntime {
         // A pause must not start an agent behind the user's back. Keep the flag for resume, when
         // unhold() applies the new settings before normal delivery work.
         if (this.project.hold) {
+          // The backup must go back to the primary before it takes new work after the pause.
+          if (returning) this.pendingReturn[role] = true;
           this.broadcastStatus(role);
           return;
         }
