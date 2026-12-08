@@ -166,6 +166,63 @@ test('a settings restart deferred at turn end waits through a pause and runs on 
   }
 });
 
+test('a settings change while paused waits for resume', async () => {
+  const ids: string[] = [];
+  const pausedSettings = (instructions = '') => ({
+    ...settings(),
+    agents: {
+      manager: { adapter: 'missing-adapter-proof', model: null, effort: null, permission: 'auto' },
+      developer: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+      auditor: { adapter: 'codex', model: null, effort: null, permission: 'auto' },
+    },
+    instructions: { manager: instructions, developer: '', auditor: '' },
+  });
+  const fakeAgent = (stops: number[]) => ({
+    state: 'idle',
+    canSteer: true,
+    approvals: new Map(),
+    pid: () => 999999,
+    send: async () => {},
+    stop: async () => void stops.push(1),
+    status: () => ({}),
+  });
+  const setup = async (name: string) => {
+    const path = join(home, name);
+    mkdirSync(path, { recursive: true });
+    const p = db.projects.create(name, path, pausedSettings());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.scheduleDrive = () => {};
+    const stops: number[] = [];
+    rt.agents.manager = fakeAgent(stops);
+    return { rt, stops };
+  };
+
+  try {
+    const control = await setup('settings-control');
+    await assert.rejects(
+      control.rt.updateSettings(pausedSettings('changed while unpaused')),
+      /not installed|unknown adapter/i,
+      'control: an unpaused settings change restarts the idle agent immediately',
+    );
+    assert.equal(control.stops.length, 1, 'control: the restart stops the old agent');
+
+    const target = await setup('settings-paused');
+    await target.rt.hold(false, { reason: 'user' });
+    assert.equal(target.rt.project.hold?.state, 'paused', 'setup: the target is paused');
+    await target.rt.updateSettings(pausedSettings('changed while paused'));
+    assert.equal(target.stops.length, 0, 'a paused project must not stop or restart an agent behind the user');
+    assert.equal(target.rt.pendingRestart.manager, true, 'the settings restart must be deferred to resume');
+
+    await target.rt.unhold('user');
+    assert.equal(target.stops.length, 1, 'resume applies the deferred settings restart');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
 test('a user message to a disabled auditor is refused', async () => {
   const ids: string[] = [];
   try {

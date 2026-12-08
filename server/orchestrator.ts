@@ -407,6 +407,14 @@ export class ProjectRuntime {
         JSON.stringify(prev.skills) !== JSON.stringify(next.skills) ||
         prev.auditor !== next.auditor;
       if (!changed || !this.agents[role]) continue;
+      // A paused project is not a place to start new processes: the unhold path applies deferred restarts
+      // before it delivers messages, so the new settings reach the agent at the same safe point.
+      if (this.project.hold) {
+        this.pendingRestart[role] = true;
+        this.event('agent', `${role}: settings changed while paused; it restarts when the project resumes`);
+        this.broadcastStatus(role);
+        continue;
+      }
       // The system prompt is fixed at launch; restart (same session) so the change reaches the agent.
       if (this.agents[role]!.state !== 'working') {
         this.event('agent', `${role}: settings changed, restarting on the same session`);
