@@ -43,6 +43,26 @@ test('malformed custom adapter model metadata does not break the adapter list', 
   }
 });
 
+test('malformed custom adapter permissions do not break the adapter list', async () => {
+  const writeSpec = (permissions: unknown) =>
+    writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'custom-perms', name: 'Custom', terminal: { command: '/bin/sh' }, permissions }]));
+  try {
+    writeSpec([{ id: 'auto', label: 'Auto' }]);
+    const control = await adapterInfo();
+    assert.equal(control.find((a) => a.id === 'custom-perms')?.permissions[0]?.label, 'Auto', 'control: a valid permission survives');
+
+    writeSpec([null]);
+    const info = await adapterInfo();
+    const custom = info.find((a) => a.id === 'custom-perms');
+    assert.ok(custom, 'a usable adapter must not disappear because a permission is malformed');
+    assert.equal(custom.permissions.length, 1, 'a malformed entry must be normalized to a usable default');
+    assert.equal(typeof custom.permissions[0].label, 'string', 'every permission must carry a string label');
+    assert.equal(custom.defaultPermission, custom.permissions[0].id, 'the default must name a surviving permission');
+  } finally {
+    writeFileSync(ADAPTERS_FILE, '[]');
+  }
+});
+
 test('Codex chains a user notify written with TOML literal strings', () => {
   const codexHome = mkdtempSync(join(tmpdir(), 'sd-codex-home-'));
   mkdirSync(join(codexHome, '.codex'), { recursive: true });

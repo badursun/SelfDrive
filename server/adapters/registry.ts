@@ -343,14 +343,19 @@ function loadCustom(): AdapterDef[] {
       const views: View[] = [];
       if (usable(s.acp)) views.push('chat');
       if (usable(s.terminal)) views.push('terminal');
-      const perms = s.permissions?.length ? s.permissions : [{ id: 'default', label: 'Default' }];
+      // Hand-written adapters.json can put any JSON value here. A malformed permission entry must not take
+      // down /adapters (which maps every permission to a label), so keep only usable string id/label pairs.
+      const perms = Array.isArray(s.permissions)
+        ? s.permissions.filter((p): p is NonNullable<CustomAdapterSpec['permissions']>[number] => !!p && typeof p.id === 'string' && typeof p.label === 'string')
+        : [];
+      const usablePerms = perms.length ? perms : [{ id: 'default', label: 'Default' }];
       return {
         id: s.id,
         name: s.name ?? s.id,
         command: usable(s.acp) ? s.acp!.command : s.terminal!.command,
         views,
-        permissions: perms,
-        defaultPermission: perms[0].id,
+        permissions: usablePerms,
+        defaultPermission: usablePerms[0].id,
         efforts: [],
         custom: true,
         async models() {
