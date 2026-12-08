@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.8
+
+- **"New version" banner:** SelfDrive looks for the latest release at start and every 6 hours (Settings > System,
+  on by default). When a newer version is out, or a paired machine is behind, a blue scrolling banner appears at the
+  top. "Remind me later" hides it for a day, "Skip this version" until the next one.
+- **One-click update, without cutting work:** the updates window shows the release notes and updates this machine on
+  your word. The projects are paused at a safe point first, SelfDrive restarts on the new version and the agents
+  continue on the same sessions; if the update fails, they resume right away. An installed SelfDrive downloads the
+  new bundle; one running from source fast-forwards its branch (never touching local commits), installs
+  dependencies when needed and rebuilds the interface.
+- **Update paired machines from here:** "Update" next to a machine that is behind pauses its running projects, has it
+  update itself, waits until it is back on the new build and resumes the projects. Also works with machines on older
+  versions.
+
 ## 0.2.7
 
 - **Agents do what you asked:** the manager and the developer no longer turn a request into their own "safer" or
