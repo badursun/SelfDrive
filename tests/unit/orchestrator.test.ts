@@ -565,6 +565,47 @@ test('settings changes restart the running fallback but not unused backups', asy
   }
 });
 
+test('deleting an unused earlier fallback keeps the active fallback selected', async () => {
+  const ids: string[] = [];
+  const clone = (x: any) => JSON.parse(JSON.stringify(x));
+  const withFallbacks = () => {
+    const s: any = settings();
+    s.agents.manager.fallbacks = [
+      { adapter: 'codex', model: 'unused', effort: null, permission: 'auto' },
+      { adapter: 'codex', model: 'active', effort: null, permission: 'auto' },
+    ];
+    return s;
+  };
+  const make = async (name: string) => {
+    const p = db.projects.create(name, join(home, name), withFallbacks());
+    ids.push(p.id);
+    const rt = runtime(p.id) as any;
+    rt.broadcastStatus = () => {};
+    rt.broadcastRuntime = () => {};
+    rt.pump = async () => {};
+    rt.scheduleDrive = () => {};
+    rt.scheduleHeartbeat = () => {};
+    rt.agents.manager = { state: 'idle', stop: async () => {} };
+    rt.restartAgent = async () => {};
+    rt.linkIdx.manager = 2;
+    return rt;
+  };
+
+  try {
+    const control = await make('fallback-index-control');
+    await control.updateSettings(clone(control.settings));
+    assert.equal(control.linkIdx.manager, 2, 'control: an unchanged chain keeps the active fallback');
+
+    const target = await make('fallback-index-delete');
+    const next = clone(target.settings);
+    next.agents.manager.fallbacks = [next.agents.manager.fallbacks[1]];
+    await target.updateSettings(next);
+    assert.equal(target.linkIdx.manager, 1, 'deleting an unused earlier fallback must keep the active fallback selected');
+  } finally {
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
 test('shared branch notifications show the sd/ prefix once', async () => {
   const p = db.projects.create('branch label', join(home, 'branch-label'), settings());
   try {

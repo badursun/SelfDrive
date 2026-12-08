@@ -388,14 +388,20 @@ export class ProjectRuntime {
       const { fallbacks, ...primary } = s.agents[role];
       return [primary, ...(fallbacks ?? [])].slice(0, MAX_LINKS);
     };
+    const sameLink = (a: { adapter: string; model: string | null; effort: string | null; permission: string }, b: typeof a) =>
+      a.adapter === b.adapter && a.model === b.model && a.effort === b.effort && a.permission === b.permission;
     for (const role of ROLES) {
       // Editing an unused backup does not restart the agent; editing the link that runs now does.
       const before = linksOf(prev, role);
       const after = linksOf(next, role);
       const running = before[Math.min(this.linkIdx[role], before.length - 1)];
-      if (JSON.stringify(before.slice(1)) !== JSON.stringify(after.slice(1)) && this.linkIdx[role] >= after.length) this.linkIdx[role] = 0;
+      // A deleted or inserted earlier fallback shifts positions. Keep the same link selected if it is still
+      // in the chain; only when the active link itself disappeared past the end do we fall back to primary.
+      const stillAt = after.findIndex((l) => sameLink(l, running));
+      if (stillAt >= 0) this.linkIdx[role] = stillAt;
+      else if (this.linkIdx[role] >= after.length) this.linkIdx[role] = 0;
       const changed =
-        JSON.stringify(running) !== JSON.stringify(after[Math.min(this.linkIdx[role], after.length - 1)]) ||
+        !sameLink(running, after[Math.min(this.linkIdx[role], after.length - 1)]) ||
         prev.instructions[role] !== next.instructions[role] ||
         prev.fullAuto !== next.fullAuto ||
         JSON.stringify(prev.skills) !== JSON.stringify(next.skills) ||
