@@ -107,6 +107,11 @@ test('Codex chains a user notify written with TOML literal strings', () => {
       bracket.some((a) => a.startsWith('notify=') && a.includes('/tmp/has ] bracket/notify.sh')),
       'a quoted TOML string containing ] must still be chained',
     );
+    const comment = args('notify = [\n  "node", "/tmp/user-notify.mjs", # a comment with ] in it\n  "/tmp/second-notify.mjs"\n]');
+    assert.ok(
+      comment.some((a) => a.startsWith('notify=') && a.includes('/tmp/user-notify.mjs') && a.includes('/tmp/second-notify.mjs')),
+      'a TOML comment containing ] must not truncate the notify array',
+    );
     const unicode = args('notify = ["node", "/tmp/emoji-\\U0001F600/notify.sh"]');
     assert.ok(
       unicode.some((a) => a.startsWith('notify=') && a.includes('/tmp/emoji-😀/notify.sh')),

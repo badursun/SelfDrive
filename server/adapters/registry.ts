@@ -183,10 +183,36 @@ function tomlStringArray(raw: string): string[] | null {
   return out;
 }
 
+/** TOML comments are not data: a ']' in a comment must not end an array or reach the string-array parser. */
+function stripTomlComments(text: string): string {
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote === '"') {
+      out += c;
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') quote = null;
+    } else if (quote === "'") {
+      out += c;
+      if (c === "'") quote = null;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      out += c;
+    } else if (c === '#') {
+      while (i < text.length && text[i] !== '\n') i++;
+      if (i < text.length) out += '\n';
+    } else out += c;
+  }
+  return out;
+}
+
 /** The user's own `notify` from ~/.codex/config.toml (e.g. Codex Computer Use), so SelfDrive can chain it instead of replacing it. */
 function userCodexNotify(): string[] {
   try {
-    const text = readFileSync(join(homedir(), '.codex', 'config.toml'), 'utf8');
+    const text = stripTomlComments(readFileSync(join(homedir(), '.codex', 'config.toml'), 'utf8'));
     const m = text.match(/^notify\s*=\s*\[/m);
     if (!m || m.index === undefined) return [];
     // Find the array's real end: a quoted command or path may legitimately contain ']'.
