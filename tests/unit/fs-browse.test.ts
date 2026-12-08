@@ -116,3 +116,23 @@ test('peek resolves the branch of a linked git worktree', (t) => {
   assert.equal(head.git, true, 'control: a detached linked worktree is recognised as Git');
   assert.equal(head.branch, detachedHead, 'FAIL: a detached linked worktree HEAD was reported as unknown');
 });
+
+test('README preview does not split a multi-byte character at the byte boundary', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-fx-utf8-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const emoji = '😀';
+  const pad = '汉'; // three bytes per code point: 1332 * 3 = 3996
+  const previewOf = (body: string) => {
+    writeFileSync(join(dir, 'README.md'), body);
+    return peek(dir, new Map()).readme?.text ?? '';
+  };
+
+  const whole = previewOf(`${pad.repeat(1332)}${emoji}\nwhole`);
+  assert.ok(whole.includes(emoji), 'control: a character fully inside the byte window is visible');
+  assert.ok(!whole.includes('\uFFFD'), 'control: no replacement character');
+
+  // x starts at byte 3996; emoji starts at byte 3997 and a 4000-byte read ends inside it.
+  const split = previewOf(`${pad.repeat(1332)}x${emoji}\nsplit`);
+  assert.ok(split.startsWith(`${pad.repeat(1332)}x`), 'the complete preview prefix must stay intact');
+  assert.ok(!split.includes('\uFFFD'), 'an incomplete trailing character must not become U+FFFD');
+});

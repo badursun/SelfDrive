@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, readdirSync, statSync, type Dirent } from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { t } from './i18n.ts';
@@ -112,7 +113,8 @@ function head(file: string, bytes = 4000) {
   try {
     const buf = Buffer.alloc(bytes);
     const n = readSync(fd, buf, 0, bytes, 0);
-    return buf.subarray(0, n).toString('utf8');
+    // write() returns complete characters and keeps an incomplete trailing sequence buffered; end() would emit U+FFFD.
+    return new StringDecoder('utf8').write(buf.subarray(0, n));
   } finally {
     closeSync(fd);
   }
