@@ -164,6 +164,10 @@ function apply(t: Thread, it: Item, fromPeer: boolean, peerNode: string): Thread
   const me = mesh.node().id;
   const other = fromPeer ? me : peerNode; // the side that did not write this item
   const n: Thread = { ...t, updatedAt: Math.max(t.updatedAt, it.ts) };
+  // A mirror can be retried after a newer item (or arrive late from another request). Keep the item as
+  // history, but never let an older peer event undo a newer close/reopen or debt state here. Local writes
+  // keep their existing order: a synthetic reopen is deliberately one millisecond before its own item.
+  if (fromPeer && it.ts < t.updatedAt) return n;
   if (it.kind === 'close') Object.assign(n, { status: 'closed', closedAt: it.ts, closedBy: `${it.fromName} · ${it.fromRole}`, waitingOn: null });
   else if (it.kind === 'reopen') Object.assign(n, { status: 'open', closedAt: null, closedBy: null });
   else if (it.kind === 'request') n.waitingOn = other;
