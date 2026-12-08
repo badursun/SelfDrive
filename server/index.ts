@@ -901,6 +901,7 @@ api.post(
   wrap(async (req) => {
     const rt = runtime(pid(req));
     const r = role(String(req.params.role));
+    if (rt.project.hold) throw new Error('project is held; resume it before picking a session');
     const sessionId = String(req.body?.sessionId ?? '');
     if (!/^[0-9a-f-]{16,}$/i.test(sessionId)) throw new Error('bad session id');
     const adapter = rt.settings.agents[r].adapter;
