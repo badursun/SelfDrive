@@ -18,7 +18,7 @@ const proj = join(process.env.HOME, '.claude', 'projects', 'p');
 mkdirSync(proj, { recursive: true });
 for (const id of ['bg-1111', 'fg-2222']) writeFileSync(join(proj, `${id}.jsonl`), '{}\n');
 
-const { claudeSessionArgs } = await import('../../server/adapters/claudeShared.ts');
+const { claudeSessionArgs, handleClaudeSharedHook } = await import('../../server/adapters/claudeShared.ts');
 
 const host = (sessionId: string, events: string[]) =>
   ({ role: 'developer', session: { sessionId, resumable: true }, onEvent: (_k: string, t: string) => events.push(t), saveSession: () => {} }) as any;
@@ -53,4 +53,26 @@ test('a SelfDrive-managed Claude CLI stops a background session without being on
     rmSync(managed, { force: true });
     rmSync(emptyPath, { recursive: true, force: true });
   }
+});
+
+test('a Claude tool result with a textual nonzero exit code is recorded as failed', () => {
+  const capture = (stdout: string) => {
+    const done: any[] = [];
+    const agent: any = { tool: null, setTool(tool: any) { this.tool = tool; } };
+    const host: any = { role: 'developer', onToolDone: (tool: any) => done.push(tool) };
+    handleClaudeSharedHook(
+      agent,
+      host,
+      'PostToolUse',
+      { tool_name: 'Bash', tool_input: { command: 'pnpm test' }, tool_response: { stdout } },
+      { canDefer: false },
+    );
+    return done.at(-1);
+  };
+
+  const ok = capture('tests passed\nExit code: 0\n');
+  assert.notEqual(ok.ok, false, 'control: a zero exit code must not be recorded as a failure');
+
+  const failed = capture('one test failed\nExit code: 1\n');
+  assert.equal(failed.ok, false, 'a Claude tool result with "Exit code: 1" must be recorded as failed');
 });

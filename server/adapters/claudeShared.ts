@@ -144,7 +144,7 @@ function claudeToolEntry(p: any) {
     if (r.interrupted) ok = false;
     if (typeof r.exitCode === 'number') ok = r.exitCode === 0;
     else if (typeof r.returnCode === 'number') ok = r.returnCode === 0;
-    else if (/^(Error|error:)|command not found|exit code [1-9]|Exit code [1-9]/m.test(output)) ok = false;
+    else if (/^(Error|error:)|command not found|(?:exit(?:ed)?(?: with)? code|exit status)[:\s]+[1-9]/im.test(output)) ok = false;
   } else if (typeof r === 'string') output = r;
   const files = [input.file_path, input.notebook_path].filter((x): x is string => typeof x === 'string');
   return { name: name === 'Bash' ? 'bash' : name, detail: toolDetail(name, input), output: output.slice(-3000), ok, files };
