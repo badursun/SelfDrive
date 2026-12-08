@@ -537,6 +537,8 @@ export interface GlobalSettings {
   report: { enabled: boolean; time: string };
   /** The agents' own headless browser (Playwright MCP, server/browserMcp.ts). */
   agentBrowser: boolean;
+  /** Look for a newer SelfDrive release on GitHub (server/releaseCheck.ts); the update itself always waits for the user. */
+  updateCheck: boolean;
   /** Destructive-command guard: the user's choice per rule (built-in ids) plus their own rules. */
   guard: { rules: Record<string, GuardAction>; custom: GuardRule[] };
 }
@@ -589,6 +591,7 @@ export type ServerMessage =
   | { type: 'report'; projectId: string; id: string; title: string; summary: string }
   | { type: 'watchdog'; state: import('./watchdog.ts').WatchdogState }
   | { type: 'usage'; usage: import('./usage.ts').ProviderUsage[] }
+  | { type: 'release'; view: any }
   | { type: 'update'; state: { phase: 'idle' | 'pausing' | 'restarting' | 'resuming'; detail: string; waiting: string[]; since: number | null; done?: boolean } }
   | { type: 'attention'; projectId: string; attention: Attention }
   | { type: 'processes'; projectId: string; agents: AgentProcesses[]; left?: LeftProc[]; tmp?: ProjectTmp | null }

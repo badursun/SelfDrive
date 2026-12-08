@@ -9,6 +9,7 @@ import { THEMES, useTheme } from '../theme.ts';
 import { StateDot, STATE_LABEL } from './bits.tsx';
 import { AgentPromptModal, roleName } from './AgentPromptModal.tsx';
 import { ServersModal } from './ServersModal.tsx';
+import { ReleaseModal } from './ReleaseBanner.tsx';
 import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Globe, Lock, Pause, Play, Plus, Power, RefreshCw, ScrollText, Server, type LucideIcon } from 'lucide-react';
 import { lang, LANGS, setLang, t, tx, type Lang } from '../i18n.tsx';
 
@@ -284,6 +285,7 @@ export function SettingsView() {
   const global = useStore((s) => s.global);
   const [fx] = useEffects();
   const look = useTheme();
+  const [releaseOpen, setReleaseOpen] = useState(false);
   if (!global) return <div className="side-view muted pad">{t('Yükleniyor…')}</div>;
   const s = global.settings;
   const save = (patch: Partial<GlobalSettings>) => api('PUT', '/global', patch);
@@ -413,6 +415,15 @@ export function SettingsView() {
         </Section>
 
         <Section id="system" icon={RefreshCw} title={t('Sistem')} summary={t('güvenli güncelleme')}>
+          <label className="check">
+            <input type="checkbox" checked={s.updateCheck !== false} onChange={(e) => save({ updateCheck: e.target.checked })} />
+            {t('Yeni SelfDrive sürümlerini kontrol et (6 saatte bir, GitHub)')}
+          </label>
+          <small className="muted">{t('Yeni sürüm çıkınca en üstte bir şerit görünür; güncelleme her zaman senin onayınla yapılır.')}</small>
+          <button className="ghost small" onClick={() => setReleaseOpen(true)}>
+            {t('Güncellemeler')}
+          </button>
+          {releaseOpen && <ReleaseModal onClose={() => setReleaseOpen(false)} />}
           <SafeRestart />
         </Section>
 

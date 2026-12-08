@@ -22,6 +22,7 @@ import { cleanTmp, latestProcesses, processOwner, startProcessWatch, stopLeft } 
 import { metrics, startMetrics } from './sysmetrics.ts';
 import { startUsage, usageView } from './usage.ts';
 import { startWatchdog, watchdogState } from './watchdog.ts';
+import { applySelfUpdate, checkLatest, dismiss, peerSafeUpdate, releaseView, startReleaseCheck } from './releaseCheck.ts';
 import { checkCommand, commandOf, guardHits, guardRules, hookDeny } from './guard.ts';
 import { defaultRules, rulesFor, rulesHash } from './prompts.ts';
 import { buildReport, markSeen, startReports, storedReports } from './report.ts';
@@ -1256,6 +1257,24 @@ api.post(
 );
 api.get('/system/self-update', wrap(() => ({ job: updateJob(), build: build() })));
 
+// A newer SelfDrive release (server/releaseCheck.ts): the banner's data, and updating this or a paired machine.
+api.get('/system/release', wrap(() => releaseView()));
+api.post('/system/release/check', wrap(async (req) => (ownerOnly(req), await checkLatest(), releaseView())));
+api.post(
+  '/system/release/dismiss',
+  wrap((req) => (ownerOnly(req), dismiss((req.body ?? {}).how === 'skip' ? 'skip' : 'later'))),
+);
+api.post(
+  '/system/release/apply',
+  wrap((req) => {
+    ownerOnly(req);
+    // runs for minutes (projects settle first); progress arrives over the WebSocket
+    void applySelfUpdate().catch((e) => console.error('[update]', e.message));
+    return releaseView();
+  }),
+);
+api.post('/mesh/peers/:peer/safe-update', wrap((req) => (ownerOnly(req), peerSafeUpdate(String(req.params.peer)))));
+
 // Terminals on this machine (server/shells.ts): they outlive the dialog; closed only on purpose or when they exit.
 api.get('/shells', wrap(() => shells.list()));
 api.get('/shells/:sid', wrap((req) => shells.get(String(req.params.sid))));
@@ -1349,6 +1368,7 @@ wss.on('connection', (ws) => {
   ws.send(JSON.stringify({ type: 'update', state: updateState() } satisfies ServerMessage));
   ws.send(JSON.stringify({ type: 'usage', usage: usageView() } satisfies ServerMessage));
   ws.send(JSON.stringify({ type: 'watchdog', state: watchdogState() } satisfies ServerMessage));
+  ws.send(JSON.stringify({ type: 'release', view: releaseView() } satisfies ServerMessage));
 });
 
 bus.on('message', (msg: ServerMessage) => {
@@ -1372,6 +1392,7 @@ startProcessWatch();
 startMetrics();
 startUsage();
 startWatchdog();
+startReleaseCheck();
 startReports();
 mesh.startMesh(app, onUpgrade);
 mail.onDeliver((projectId, t, it) => runtime(projectId).deliverMail(t, it));

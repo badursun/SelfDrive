@@ -544,6 +544,7 @@ const GLOBAL_DEFAULTS: GlobalSettings = {
   report: { enabled: true, time: '08:00' },
   agentBrowser: true,
   guard: { rules: {}, custom: [] },
+  updateCheck: true,
 };
 
 /** Small JSON values that survive restarts (usage snapshots, …). */

@@ -9008,3 +9008,112 @@ html[data-theme='light'] .wd-hero-img {
   gap: 6px;
   align-items: center;
 }
+
+/* ---------- release billboard ---------- */
+.release-banner {
+  display: flex;
+  align-items: stretch;
+  background: #1565c0;
+  color: #fff;
+  height: 28px;
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.release-marquee {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.release-track {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: release-scroll 26s linear infinite;
+  line-height: 28px;
+}
+.release-track > span {
+  padding: 0 60px;
+}
+.release-banner:hover .release-track {
+  animation-play-state: paused;
+}
+@keyframes release-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .release-track {
+    animation: none;
+  }
+}
+.release-cta,
+.release-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 0;
+  padding: 0 12px;
+  font-weight: 600;
+}
+.release-cta:hover,
+.release-close:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+.release-cta svg,
+.release-close svg {
+  width: 14px;
+  height: 14px;
+}
+.release-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.release-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.release-row svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+}
+.release-notes {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+}
+.release-link-icon {
+  width: 11px;
+  height: 11px;
+  vertical-align: -1px;
+}
+.release-actions {
+  align-items: center;
+  gap: 8px;
+}

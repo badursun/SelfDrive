@@ -1,3 +1,4 @@
+import type { ReleaseView } from '../../server/releaseCheck.ts';
 import { useEffect, useSyncExternalStore } from 'react';
 import type {
   Evidence,
@@ -44,18 +45,22 @@ interface State {
   adapters: AdapterInfo[];
   global: { settings: GlobalSettings; caffeinated: boolean } | null;
   update: Extract<ServerMessage, { type: 'update' }>['state'] | null;
+  release: ReleaseView | null;
   usage: Extract<ServerMessage, { type: 'usage' }>['usage'];
   watchdog: Extract<ServerMessage, { type: 'watchdog' }>['state'] | null;
   /** A daily report just became ready (banner until opened or closed). */
   reportNotice: Omit<Extract<ServerMessage, { type: 'report' }>, 'type'> | null;
 }
 
-let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null, usage: [], watchdog: null, reportNotice: null };
+let state: State = { projects: [], byId: {}, adapters: [], global: null, update: null, release: null, usage: [], watchdog: null, reportNotice: null };
 const subs = new Set<() => void>();
 const set = (fn: (s: State) => State) => {
   state = fn(state);
   subs.forEach((s) => s());
 };
+
+/** The release banner's data, from a plain GET (the WebSocket sends the same on changes). */
+export const setRelease = (release: ReleaseView) => set((s) => ({ ...s, release }));
 
 export function useStore<T>(sel: (s: State) => T): T {
   return useSyncExternalStore(
@@ -184,6 +189,9 @@ function reduce(msg: ServerMessage) {
       break;
     case 'update':
       set((s) => ({ ...s, update: msg.state }));
+      break;
+    case 'release':
+      set((s) => ({ ...s, release: msg.view as ReleaseView }));
       break;
     case 'global':
       set((s) => ({ ...s, global: { settings: msg.settings, caffeinated: msg.caffeinated } }));

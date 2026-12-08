@@ -17,6 +17,7 @@ import { t } from './i18n.tsx';
 const HEAD = 28;
 import { ScreenFlash } from './flash.tsx';
 import { UpdateOverlay } from './components/UpdateOverlay.tsx';
+import { ReleaseBanner } from './components/ReleaseBanner.tsx';
 import { HelpBook, HelpIcon } from './components/HelpBook.tsx';
 import logo from './assets/selfdrive-vertical-logo.png';
 import { AgentsView, ProjectsView, SettingsView } from './components/Sidebar.tsx';
@@ -211,6 +212,7 @@ export function App() {
 
   return (
     <div className="shell">
+      <ReleaseBanner />
       <div className="workbench">
         <nav className="activity-bar">
           <img className="brand-logo" src={logo} alt="SelfDrive" title="SelfDrive" draggable={false} />

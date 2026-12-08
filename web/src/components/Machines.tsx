@@ -5,6 +5,7 @@ import { TerminalsModal } from './Terminals.tsx';
 import { ToolsModal } from './Tools.tsx';
 import { consumeOpenTools } from './Inbox.tsx';
 import { api, machine, onConnection, switchMachine } from '../api.ts';
+import { useStore } from '../store.ts';
 import { Modal } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
 import { t, tx } from '../i18n.tsx';
@@ -496,46 +497,44 @@ export function MachinesModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** "Güncelle" for an installed paired machine that runs another build than this machine's release. */
+/**
+ * "Güncelle" for an installed paired machine behind the latest release: its running projects are paused at a safe
+ * point, it updates itself, and the projects resume (server/releaseCheck.ts peerSafeUpdate).
+ */
 function PeerUpdate({ peer, onDone }: { peer: PeerView; onDone: () => void }) {
-  const [rel, setRel] = useState<{ version: string; commit: string } | null>(null);
-  const [step, setStep] = useState<string | null>(null);
+  const v = useStore((s) => s.release);
   const [err, setErr] = useState<string | null>(null);
+  const job = v?.peerJobs[peer.id];
+  const behind = v?.peers.find((p) => p.id === peer.id);
   useEffect(() => {
-    void api<{ version: string; commit: string } | null>('GET', '/mesh/release').then(setRel).catch(() => {});
-  }, []);
-  if (!rel || !peer.online || !peer.canReach || !peer.installed || !peer.build || peer.build === rel.commit) return err ? <span className="small warn-text">{err}</span> : null;
-  const go = async () => {
-    setErr(null);
-    try {
-      setStep(t('başlatılıyor'));
-      await api('POST', `/mesh/peers/${peer.id}/update`);
-      // follow its steps, then wait until it is back with the new build
-      for (let i = 0; i < 180; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
-        const st = await api<{ job: { state: string; step: string; error?: string } | null; build: { commit: string | null } }>('GET', `/mesh/peers/${peer.id}/update`).catch(() => null);
-        if (st?.build.commit === rel.commit) {
-          setStep(null);
-          onDone();
-          return;
-        }
-        if (st?.job?.state === 'error') throw new Error(st.job.error ?? t('olmadı'));
-        setStep(st?.job ? st.job.step : t('yeniden başlıyor…'));
-      }
-      throw new Error(t('makine geri gelmedi; {cmd} ile bak', { cmd: 'selfdrive status' }));
-    } catch (e: any) {
-      setStep(null);
-      setErr(e.message);
-    }
-  };
-  return step ? (
-    <span className="small muted">
-      <Loader2 className="spin" /> {step}
-    </span>
-  ) : (
-    <button className="with-icon" onClick={() => void go()} title={t('Çalışan: {from} → {to} (bu makinedeki sürüm paketi)', { from: peer.build, to: rel.commit })}>
-      <Download /> {t('Güncelle')}
-    </button>
+    if (job?.state === 'done') onDone();
+  }, [job?.state]);
+  if (job?.state === 'running')
+    return (
+      <span className="small muted">
+        <Loader2 className="spin" /> {job.step}
+      </span>
+    );
+  if (!behind?.canUpdate || !peer.online) return err || job?.error ? <span className="small warn-text">{err ?? job?.error}</span> : null;
+  const target = v?.newer && v.latest ? v.latest.version : v?.current.version;
+  return (
+    <>
+      {job?.state === 'error' && <span className="small warn-text">{job.error}</span>}
+      <button
+        className="with-icon"
+        onClick={async () => {
+          setErr(null);
+          try {
+            await api('POST', `/mesh/peers/${peer.id}/safe-update`);
+          } catch (e: any) {
+            setErr(e.message);
+          }
+        }}
+        title={t('{from} → {to}; projeleri güvenli noktada duraklatır, güncelleyip devam ettirir', { from: peer.version ?? '?', to: target ?? '?' })}
+      >
+        <Download /> {t('Güncelle')}
+      </button>
+    </>
   );
 }
 

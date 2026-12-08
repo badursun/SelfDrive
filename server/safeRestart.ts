@@ -34,7 +34,11 @@ function set(next: Partial<UpdateState>) {
 }
 export const updateState = () => state;
 
-export async function safeRestart(opts: { timeoutMin?: number } = {}) {
+/**
+ * opts.restart replaces the plain restart (an update that switches the code and exits by itself). If it fails, the
+ * plan is dropped and the projects this call paused are resumed: a failed update must not leave work stopped.
+ */
+export async function safeRestart(opts: { timeoutMin?: number; restart?: () => Promise<void> } = {}) {
   if (state.phase !== 'idle') throw new Error(t('Güvenli güncelleme zaten sürüyor'));
   const live = allRuntimes().filter((rt) => rt.isActive());
   // Only the agents that were actually running come back (a stopped manager stays stopped).
@@ -60,7 +64,22 @@ export async function safeRestart(opts: { timeoutMin?: number } = {}) {
   }
   writeFileSync(PLAN, JSON.stringify({ at: Date.now(), projects: plan }, null, 2));
   set({ phase: 'restarting', detail: t('SelfDrive yeniden başlatılıyor'), waiting: [] });
-  restartProcess();
+  if (!opts.restart) return restartProcess();
+  try {
+    await opts.restart();
+  } catch (e: any) {
+    rmSync(PLAN, { force: true });
+    for (const p of plan) {
+      if (p.wasHeld) continue;
+      try {
+        const rt = runtime(p.id);
+        await rt.resumeRoles(p.roles);
+        await rt.unhold('auto');
+      } catch {}
+    }
+    set({ phase: 'idle', detail: t('Durduruldu: {error}', { error: e.message }), waiting: [] });
+    throw e;
+  }
 }
 
 /** Start a detached helper that waits for this daemon to exit, then runs the same command again; then exit. */
