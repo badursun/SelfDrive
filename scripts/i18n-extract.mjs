@@ -28,6 +28,9 @@ const keys = new Map(); // key -> first place it is used
 const problems = [];
 // t('…') / tx("…") / t(`…`) with a literal first argument; anything else after t( is reported
 const CALL = /(?<![\w.$])(?:t|tx)\(\s*(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.|\$(?!\{))*)`)/g;
+// A backtick message with `${…}` is also non-literal: CALL only matches templates without interpolation, and
+// OTHER only catches calls that do not start with a quote/backtick.
+const DYNAMIC_TEMPLATE = /(?<![\w.$])(?:t|tx)\(\s*`(?:[^`\\]|\\.)*\$\{/g;
 const OTHER = /(?<![\w.$]|function )(?:t|tx)\(\s*(?![\s'"`)])/g;
 const unescape = (body, q) => JSON.parse('"' + body.replace(/\\(['`])/g, '$1').replace(/(?<!\\)"/g, '\\"').replace(/\n/g, '\\n') + '"');
 for (const f of files) {
@@ -45,6 +48,7 @@ for (const f of files) {
     const key = m[1] !== undefined ? unescape(m[1]) : m[2] !== undefined ? unescape(m[2]) : unescape(m[3]);
     if (!keys.has(key)) keys.set(key, `${relative(ROOT, f)}:${line(m.index)}`);
   }
+  for (const m of text.matchAll(DYNAMIC_TEMPLATE)) problems.push(`${relative(ROOT, f)}:${line(m.index)}: message is not a string literal`);
   for (const m of text.matchAll(OTHER)) problems.push(`${relative(ROOT, f)}:${line(m.index)}: message is not a string literal`);
 }
 
