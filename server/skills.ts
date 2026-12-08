@@ -1,5 +1,5 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs';
-import { join, normalize, relative, sep } from 'node:path';
+import { isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { DATA_DIR, ROOT } from './config.ts';
 import type { Role } from './types.ts';
 
@@ -87,14 +87,21 @@ export function migrateUserSkills() {
   if (!mine.length) return 0;
   const u = userCatalog();
   mkdirSync(USER_SKILLS_DIR, { recursive: true });
+  // A hand-edited catalog cannot use migration to copy or delete outside the skill folders.
+  const safeDir = (d: unknown): d is string => {
+    if (typeof d !== 'string' || !d.trim()) return false;
+    const p = normalize(d);
+    return !isAbsolute(p) && p !== '..' && !p.startsWith(`..${sep}`) && !p.includes('\\');
+  };
   for (const s of mine) {
-    for (const d of s.dirs) {
+    const dirs = (Array.isArray(s.dirs) ? s.dirs : []).filter(safeDir);
+    for (const d of dirs) {
       const from = join(SKILLS_DIR, d);
       const to = join(USER_SKILLS_DIR, d);
       if (existsSync(from) && !existsSync(to)) cpSync(from, to, { recursive: true });
       rmSync(from, { recursive: true, force: true });
     }
-    if (!u.skills.some((x) => x.id === s.id)) u.skills.push(s);
+    if (!u.skills.some((x) => x.id === s.id)) u.skills.push({ ...s, dirs });
   }
   saveUserCatalog(u);
   doc.skills = (doc.skills as SkillEntry[]).filter((s) => s.origin !== 'user');
