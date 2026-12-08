@@ -302,7 +302,7 @@ export class CodexAppServerAgent extends AgentRuntime {
             name: 'shell',
             detail: String(item.command ?? ''),
             output: String(item.aggregatedOutput ?? '').slice(-3000),
-            ok: typeof item.exitCode === 'number' ? item.exitCode === 0 : null,
+            ok: typeof item.exitCode === 'number' ? item.exitCode === 0 : item.status === 'failed' ? false : null,
             files: [],
           });
         this.host.onChat(
