@@ -69,8 +69,10 @@ async function listenPorts(pids: number[]): Promise<Map<number, number[]>> {
 function classify(cmd: string): ProcInfo['kind'] {
   const c = cmd.toLowerCase();
   if (/caffeinate|spawn-helper|\/statusline\.mjs|codex-notify\.mjs|curl .*\/hook\//.test(c)) return 'system';
-  if (/\bmcp\b|mcp-server|modelcontextprotocol|node_repl|cua_repl|computer-use/.test(c)) return 'mcp';
+  // The agent binary comes first: Claude/Codex launch arguments mention their MCP servers ("--mcp-config",
+  // "mcp_servers"), but those processes are agents, not MCP servers.
   if (/(^|\/)(claude|codex|opencode)(\s|$)|app-server/.test(c)) return 'agent';
+  if (/\bmcp\b|mcp-server|modelcontextprotocol|node_repl|cua_repl|computer-use/.test(c)) return 'mcp';
   if (/(^|\/)(zsh|bash|sh)\s+-c|(^|\/)(zsh|bash|sh)\s+-lc/.test(c)) return 'shell';
   if (/\b(vite|next|webpack|serve|http\.server|nodemon|tsx watch|uvicorn|gunicorn|rails s|go run|cargo run|docker compose up)\b/.test(c)) return 'server';
   return 'process';

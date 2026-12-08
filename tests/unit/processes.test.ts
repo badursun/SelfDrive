@@ -13,20 +13,21 @@ process.env.SELFDRIVE_PORT = '4391';
 const require = createRequire(import.meta.url);
 const cp = require('node:child_process');
 const calls: string[] = [];
+let psOutput = '';
 const fake: any = (file: string, args: any, opts: any, cb: any) => {
   calls.push(file);
-  cb?.(null, '', '');
+  cb?.(null, file === '/bin/ps' ? psOutput : '', '');
 };
 fake[util.promisify.custom] = async (file: string) => {
   calls.push(file);
-  return { stdout: '', stderr: '' };
+  return { stdout: file === '/bin/ps' ? psOutput : '', stderr: '' };
 };
 cp.execFile = fake;
 syncBuiltinESMExports();
 
 const db = await import('../../server/db.ts');
 const { runtime, disposeRuntime } = await import('../../server/orchestrator.ts');
-const { collectProcesses } = await import('../../server/processes.ts');
+const { collectProcesses, latestProcesses } = await import('../../server/processes.ts');
 
 const settings = {
   heartbeatMin: 0,
@@ -73,6 +74,33 @@ test('the process watch stops polling ps once the last agent stops', async () =>
     await collectProcesses();
     assert.ok(psCalls() > live, 'control: a running agent resumes the poll');
   } finally {
+    await disposeRuntime(project.id);
+  }
+});
+
+test('an agent command that mentions MCP is still classified as an agent', async () => {
+  psOutput = `  PID  PPID     ELAPSED  %CPU   RSS COMMAND
+999990     1       00:00   0.0  1000 /tools/bin/claude --agent-root
+999991     1       00:00   0.0  1000 /tools/bin/codex --agent-root
+999996 999990       00:00   0.0  1000 node control.js
+999997 999991       00:00   0.0  1000 /tools/bin/claude -p --mcp-config '{"mcpServers":{"selfdrive":{"type":"http"}}}' --allowedTools mcp__selfdrive
+`;
+  const project = db.projects.create('proc-kind', mkdtempSync(join(tmpdir(), 'sd-processes-kind-')), settings as any);
+  const rt = runtime(project.id) as any;
+  try {
+    rt.agents.developer = { ...agent(), pid: () => 999990 };
+    rt.agents.manager = { ...agent(), pid: () => 999991 };
+    await collectProcesses();
+
+    delete rt.agents.developer;
+    delete rt.agents.manager;
+    await collectProcesses();
+
+    const left = latestProcesses(project.id).left;
+    assert.equal(left.find((p) => p.pid === 999996)?.kind, 'process', 'control: a plain leftover command stays a process');
+    assert.equal(left.find((p) => p.pid === 999997)?.kind, 'agent', 'the agent binary wins over --mcp-config in its arguments');
+  } finally {
+    psOutput = '';
     await disposeRuntime(project.id);
   }
 });
