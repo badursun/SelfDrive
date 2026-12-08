@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { agentEnv } from './env.ts';
+import { signalChild } from './childSignal.ts';
 
 export interface RpcRequest {
   id: number | string;
@@ -138,9 +139,9 @@ export class JsonRpcProcess extends EventEmitter {
   }
 
   kill() {
-    if (!this.child.killed) this.child.kill('SIGTERM');
+    if (!this.child.killed) signalChild(this.child, 'SIGTERM');
     setTimeout(() => {
-      if (this.child.exitCode === null) this.child.kill('SIGKILL');
+      signalChild(this.child, 'SIGKILL');
     }, 3000).unref();
   }
 }

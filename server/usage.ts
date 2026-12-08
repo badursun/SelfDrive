@@ -4,6 +4,7 @@ import { resolveBin } from './adapters/registry.ts';
 import { bus } from './bus.ts';
 import * as db from './db.ts';
 import { agentEnv } from './env.ts';
+import { signalChild } from './childSignal.ts';
 
 const run = promisify(execFile);
 
@@ -100,11 +101,11 @@ async function pollCodex() {
     const done = () => {
       if (finished) return;
       finished = true;
-      p.kill();
+      signalChild(p);
       // A CLI that ignores (or defers) SIGTERM must not be abandoned: the poll has given up and the next
       // poll is five minutes away, so a server that stays behind leaks one process per cycle.
       const kill = setTimeout(() => {
-        if (p.exitCode === null) p.kill('SIGKILL');
+        signalChild(p, 'SIGKILL');
       }, 3000);
       if (p.exitCode !== null) clearTimeout(kill);
       else p.once('exit', () => clearTimeout(kill));

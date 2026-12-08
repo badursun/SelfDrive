@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DATA_DIR } from './config.ts';
 import { t } from './i18n.ts';
+import { signalChild } from './childSignal.ts';
 
 /**
  * Agent CLIs SelfDrive can install on this machine (and so on any paired machine, through it).
@@ -164,9 +165,9 @@ export function runTool(id: string, action: 'install' | 'uninstall', onDone?: ()
     child.stderr.on('data', push);
     let killTimer: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
-      child.kill('SIGTERM');
+      signalChild(child, 'SIGTERM');
       // A process that ignores SIGTERM must not leave the tool job running forever.
-      killTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+      killTimer = setTimeout(() => signalChild(child, 'SIGKILL'), 5000);
     }, 10 * 60_000);
     child.on('error', (e) => (clearTimeout(timer), clearTimeout(killTimer), finish(false, e.message)));
     child.on('close', (code) => {

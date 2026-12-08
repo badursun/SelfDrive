@@ -3,6 +3,7 @@ import { platform } from 'node:os';
 import { bus } from './bus.ts';
 import * as db from './db.ts';
 import { allRuntimes } from './orchestrator.ts';
+import { signalChild } from './childSignal.ts';
 
 /**
  * macOS sleep prevention with `caffeinate`, so an unattended run keeps going overnight.
@@ -22,7 +23,7 @@ export function updateCaffeinate() {
   const want = s.caffeinate === 'always' || (s.caffeinate === 'running' && allRuntimes().some((rt) => rt.project.running && rt.isActive()));
   const nextFlags = s.caffeinateDisplay ? '-dis' : '-is';
   if (child && (!want || flags !== nextFlags)) {
-    child.kill();
+    signalChild(child);
     child = null;
   }
   if (want && !child) {

@@ -7,6 +7,7 @@ import { agentEnv } from '../env.ts';
 import { projectTmpEnv } from '../tmpfiles.ts';
 import { AgentRuntime, chatItem, type AgentHost } from './base.ts';
 import { claudeCommonArgs, claudeHookSettings, claudeSessionArgs, handleClaudeSharedHook } from '../adapters/claudeShared.ts';
+import { signalChild } from '../childSignal.ts';
 
 /** Claude Code headless (`-p` with stream-json in and out), one long-lived process. Used for chat views. */
 export class ClaudeStreamAgent extends AgentRuntime {
@@ -92,8 +93,8 @@ export class ClaudeStreamAgent extends AgentRuntime {
     const c = this.child;
     if (!c) return this.setState('stopped', null);
     c.stdin.end();
-    c.kill('SIGTERM');
-    setTimeout(() => c.exitCode === null && c.kill('SIGKILL'), 3000).unref();
+    signalChild(c, 'SIGTERM');
+    setTimeout(() => signalChild(c, 'SIGKILL'), 3000).unref();
   }
 
   async send(text: string) {

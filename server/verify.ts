@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import type { CheckResult, Observation } from './types.ts';
 import { agentEnv } from './env.ts';
 import { t } from './i18n.ts';
+import { signalChild } from './childSignal.ts';
 
 const run = promisify(execFile);
 // macOS ships zsh at this path; Linux systems do not, but every supported platform has a POSIX shell.
@@ -206,7 +207,7 @@ export async function runChecks(cwd: string, cmds: string[], onStep: (i: number)
         try {
           if (child.pid) process.kill(-child.pid, signal);
         } catch {}
-        child.kill(signal);
+        signalChild(child, signal);
       };
       let out = '';
       const keep = (d: Buffer) => {

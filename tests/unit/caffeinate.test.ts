@@ -22,7 +22,7 @@ test('a replaced caffeinate process is not cleared by the old process exit', () 
     mock.module('node:os', { namedExports: { ...osExports, platform: () => 'darwin' } });
 
     class FakeChild extends EventEmitter {
-      constructor(args) { super(); this.args = args; this.kills = 0; this.exitCode = null; }
+      constructor(args) { super(); this.args = args; this.kills = 0; this.exitCode = null; this.signalCode = null; this.pid = 40000 + Math.floor(Math.random() * 1000); }
       kill() { this.kills++; return true; }
     }
     const children = [];
