@@ -91,16 +91,21 @@ export function connect() {
   clearReconnect();
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   if (ws && ws.readyState <= WebSocket.OPEN) return;
-  ws = new WebSocket(`${proto}://${location.host}${machine ? `/m/${encodeURIComponent(machine)}` : ''}/ws`);
-  ws.onopen = () => {
+  const socket = new WebSocket(`${proto}://${location.host}${machine ? `/m/${encodeURIComponent(machine)}` : ''}/ws`);
+  ws = socket;
+  socket.onopen = () => {
+    if (ws !== socket) return;
     retry = 0;
     statusListeners.forEach((l) => l(true));
   };
-  ws.onmessage = (e) => {
+  socket.onmessage = (e) => {
+    if (ws !== socket) return;
     const msg = JSON.parse(e.data) as ServerMessage;
     listeners.forEach((l) => l(msg));
   };
-  ws.onclose = () => {
+  socket.onclose = () => {
+    // A close event from an old socket after an explicit reconnect is not a loss of the new connection.
+    if (ws !== socket) return;
     statusListeners.forEach((l) => l(false));
     if (!stopped)
       reconnectTimer = setTimeout(() => {

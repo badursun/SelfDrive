@@ -130,14 +130,43 @@ test('a completed Codex command with no exit code is shown as ok', () => {
   const control = harness();
   control.agent.onNotification('item/completed', { item: command(0) });
   assert.equal(control.chats.at(-1)?.status, 'ok', 'control: zero exit is ok');
+  assert.equal(control.tools.at(-1)?.ok, true, 'control: zero exit is successful verification evidence');
 
   const target = harness();
   target.agent.onNotification('item/completed', { item: command(null) });
   assert.equal(target.chats.at(-1)?.status, 'ok', 'a protocol-valid null exit code on a completed command must not look failed');
+  assert.equal(target.tools.at(-1)?.ok, null, 'a completed command without an exit code remains unknown evidence');
 
   const failed = harness();
   failed.agent.onNotification('item/completed', { item: { ...command(null), status: 'failed' } });
   assert.equal(failed.chats.at(-1)?.status, 'error', 'a failed command with no exit code is still an error');
+  assert.equal(failed.tools.at(-1)?.ok, false, 'a failed command without an exit code must be failed verification evidence');
+});
+
+test('a failed Codex MCP tool call without an error field is failed evidence', () => {
+  const mcp = (status: string, error?: unknown) => ({
+    type: 'mcpToolCall',
+    id: `mcp-${status}`,
+    status,
+    server: 'selfdrive',
+    tool: 'kanban_update',
+    arguments: { task_id: 1, status: 'done' },
+    result: { content: [{ type: 'text', text: 'ok' }] },
+    error,
+  });
+  const control = harness();
+  control.agent.onNotification('item/completed', { item: mcp('completed') });
+  assert.equal(control.chats.at(-1)?.status, 'ok', 'control: a completed MCP call is ok');
+  assert.equal(control.tools.at(-1)?.ok, true, 'control: a completed MCP call is successful evidence');
+
+  const explicit = harness();
+  explicit.agent.onNotification('item/completed', { item: mcp('failed', { message: 'denied' }) });
+  assert.equal(explicit.tools.at(-1)?.ok, false, 'control: an explicit MCP error is failed evidence');
+
+  const target = harness();
+  target.agent.onNotification('item/completed', { item: mcp('failed') });
+  assert.equal(target.chats.at(-1)?.status, 'error', 'a failed MCP call must be shown as an error');
+  assert.equal(target.tools.at(-1)?.ok, false, 'a failed MCP call must be failed verification evidence');
 });
 
 /** The turn-start path: a fake JSON-RPC transport (the real Codex app-server is not installed here). */

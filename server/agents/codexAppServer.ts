@@ -303,7 +303,7 @@ export class CodexAppServerAgent extends AgentRuntime {
             name: 'shell',
             detail: String(item.command ?? ''),
             output: String(item.aggregatedOutput ?? '').slice(-3000),
-            ok: typeof item.exitCode === 'number' ? item.exitCode === 0 : null,
+            ok: typeof item.exitCode === 'number' ? item.exitCode === 0 : item.status === 'failed' ? false : null,
             files: [],
           });
         this.host.onChat(
@@ -324,24 +324,26 @@ export class CodexAppServerAgent extends AgentRuntime {
           }),
         );
         break;
-      case 'mcpToolCall':
+      case 'mcpToolCall': {
         this.setTool(done ? null : { name: `${item.server}.${item.tool}`, detail: '', since: Date.now() });
+        const failed = !!item.error || item.status === 'failed';
         if (done)
           this.host.onToolDone({
             name: `${item.server}.${item.tool}`,
             detail: JSON.stringify(item.arguments ?? {}, null, 1),
             output: mcpResultText(item).slice(0, 3000),
-            ok: !item.error,
+            ok: !failed,
             files: [],
           });
         this.host.onChat(
           chatItem(role, 'tool', done ? mcpResultText(item).slice(0, 3000) : JSON.stringify(item.arguments ?? {}, null, 1), {
             id: item.id,
             title: `${item.server}.${item.tool}`,
-            status: done ? (item.error ? 'error' : 'ok') : 'running',
+            status: done ? (failed ? 'error' : 'ok') : 'running',
           }),
         );
         break;
+      }
       case 'webSearch':
         if (done) this.host.onChat(chatItem(role, 'tool', item.query ?? '', { id: item.id, title: 'web search', status: 'ok' }));
         break;

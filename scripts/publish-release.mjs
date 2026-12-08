@@ -33,7 +33,7 @@ const tag = `v${m.version}`;
 const files = ['install.sh', 'manifest.json', 'manifest.env', 'SHA256SUMS', ...Object.values(m.bundles).map((b) => b.file)].map((f) => join(dir, f));
 // the release notes: this version's section of CHANGELOG.md
 const log = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
-const sec = log.split(/^## /m).find((s) => s.startsWith(m.version));
+const sec = log.split(/^## /m).find((s) => s.split(/\r?\n/, 1)[0].trim() === m.version);
 const notes = join(tmpdir(), `selfdrive-notes-${m.version}.md`);
 writeFileSync(notes, sec ? sec.slice(sec.indexOf('\n') + 1).trim() + '\n' : `SelfDrive ${m.version}\n`);
 const full = execFileSync('git', ['-C', ROOT, 'rev-parse', m.commit], { encoding: 'utf8' }).trim();

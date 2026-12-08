@@ -77,6 +77,10 @@ test('hidden repo files cannot be linked or read as project documents', () => {
   mkdirSync(join(repo, 'docs', 'agents'), { recursive: true });
   writeFileSync(join(repo, 'docs', 'agents', 'index.json'), JSON.stringify({ docs: [{ path: '.git/config', title: 'x', when: '', mandatory: false }] }));
   assert.throws(() => readDoc(repo, '.git/config'), /gizli|hidden/i, 'hidden file must not be readable');
+
+  // A visible link to a hidden file is still a hidden file, not a document.
+  symlinkSync(join(repo, '.git', 'config'), join(repo, 'docs', 'agents', 'leak.md'));
+  assert.throws(() => linkDoc(repo, 'docs/agents/leak.md'), /gizli|hidden/i, 'hidden symlink target must not be linkable');
 });
 
 test('first-run setup needs the one-time code from the data folder', async () => {

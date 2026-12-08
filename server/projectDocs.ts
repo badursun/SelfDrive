@@ -1,5 +1,5 @@
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeSync } from 'node:fs';
-import { basename, dirname, extname, join, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import { t } from './i18n.ts';
 
 /**
@@ -43,6 +43,8 @@ function inside(root: string, rel: string): string {
   while (!existsSync(probe)) probe = dirname(probe);
   const real = realpathSync(probe);
   if (real !== realRoot && !real.startsWith(realRoot + sep)) throw new Error(t('proje dışında: {path}', { path: rel }));
+  // A visible path can be a link to a hidden file inside the project; hidden files are repo code, not documents.
+  if (hidden(posix(relative(realRoot, real)))) throw new Error(t('gizli klasöre/dosyaya yazılmaz: {path}', { path: rel }));
   return full;
 }
 

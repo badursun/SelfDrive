@@ -117,6 +117,10 @@ test('a write into a closed thread reopens it on both machines', async (t) => {
   peerDb.close();
 
   // Re-create the peer's older closed state, then apply exactly the captured mirror.
+  // The peer has its own thread row too: without clearing the local copy, this old close would be a stale retry.
+  const peerDbReset = new DatabaseSync(join(home, 'selfdrive.db'));
+  peerDbReset.prepare('DELETE FROM mail_threads WHERE id = ?').run(targetId);
+  peerDbReset.close();
   receive(projectId, peerId, base(targetId, 'closed'), [item('t3', targetId, 'close', 300)]);
   assert.equal(thread(targetId)?.status, 'closed');
   receive(projectId, peerId, mirror.thread, mirror.items);
@@ -244,6 +248,23 @@ test('a mirrored item keeps its full text instead of cutting it', () => {
   receive(projectId, peerId, base(id, 'open'), [{ ...item('overlong-mirror-item', id, 'message', stamp + 1), text: long }]);
   assert.equal(thread(id)?.items.at(-1)?.text.length, 9000, 'the mirrored item must not be truncated to the write-side limit');
   assert.equal(thread(id)?.items.at(-1)?.text, long, 'all mirrored text must survive the 2xx that marks the batch sent');
+});
+
+test('a replayed stale close does not undo a newer mirrored reopen', () => {
+  const stamp = Date.now();
+  const controlId = `stale-close-control-${stamp}`;
+  const targetId = `stale-close-target-${stamp}`;
+
+  receive(projectId, peerId, base(controlId, 'open'), [item(`${controlId}-m`, controlId, 'message', 100)]);
+  receive(projectId, peerId, base(controlId, 'open'), [item(`${controlId}-r`, controlId, 'reopen', 200)]);
+  receive(projectId, peerId, base(controlId, 'closed'), [item(`${controlId}-c`, controlId, 'close', 250)]);
+  assert.equal(thread(controlId)?.status, 'closed', 'control: a newer close still closes the thread');
+
+  receive(projectId, peerId, base(targetId, 'open'), [item(`${targetId}-m`, targetId, 'message', 100)]);
+  receive(projectId, peerId, base(targetId, 'open'), [item(`${targetId}-r`, targetId, 'reopen', 200)]);
+  receive(projectId, peerId, base(targetId, 'closed'), [item(`${targetId}-c`, targetId, 'close', 150)]);
+  assert.equal(thread(targetId)?.status, 'open', 'a replayed older close must not undo the newer reopen');
+  assert.ok(thread(targetId)?.items.some((i) => i.id === `${targetId}-c`), 'the stale item is still kept as history');
 });
 
 test('mailbox search treats SQL wildcard characters as literal user text', (t) => {

@@ -63,6 +63,28 @@ test('malformed custom adapter permissions do not break the adapter list', async
   }
 });
 
+test('malformed custom adapter args do not break agent creation', () => {
+  const writeSpec = (args: unknown) =>
+    writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'custom-args', name: 'Custom', terminal: { command: '/bin/true', args }, models: [] }]));
+  const host = { project: { id: 'p', path: '/tmp' }, role: 'manager' };
+  const config = { adapter: 'custom-args', model: null, effort: null, permission: 'auto' };
+  try {
+    writeSpec(['--ok']);
+    const control = getAdapter('custom-args');
+    assert.ok(control, 'control: valid custom adapter is loaded');
+    assert.deepEqual((control!.create('terminal', host as any, config, '/bin/true') as any).launch.args, ['--ok'], 'control: valid string args survive');
+
+    writeSpec([null, '--keep', 7]);
+    const target = getAdapter('custom-args');
+    assert.ok(target, 'a usable adapter must not disappear because an arg is malformed');
+    let agent: any;
+    assert.doesNotThrow(() => (agent = target!.create('terminal', host as any, config, '/bin/true')), 'malformed args must not crash agent creation');
+    assert.deepEqual(agent.launch.args, ['--keep'], 'only string args are passed to the child process');
+  } finally {
+    writeFileSync(ADAPTERS_FILE, '[]');
+  }
+});
+
 test('Codex chains a user notify written with TOML literal strings', () => {
   const codexHome = mkdtempSync(join(tmpdir(), 'sd-codex-home-'));
   mkdirSync(join(codexHome, '.codex'), { recursive: true });
