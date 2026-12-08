@@ -128,7 +128,7 @@ export function AgentsView({ project }: { project: Project | null }) {
       </div>
       <div className="pad">
         <label className="field">
-          {t('Ek talimatlar (sistem promptuna eklenir)')}
+          {t('Ek talimatlar (sistem promptundaki varsayılan kuralların önüne geçer)')}
           <textarea rows={5} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={t('ör. Testleri her zaman pnpm test ile çalıştır.')} />
         </label>
         <div className="row">
