@@ -729,7 +729,9 @@ export class ProjectRuntime {
   private async pumpOnce(role: Role) {
     let pending = db.messages.pending(this.project.id, role);
     // Paused: only the user's own words and the pause notice itself get through; the rest waits for resume.
-    if (this.project.hold) pending = pending.filter((m) => m.sender === 'user' || isPauseNotice(m));
+    // A generated wake is posted with sender 'user' so it can start a stopped agent, but its kind is 'system':
+    // wake-ups are held during a pause, unlike a message the user actually wrote.
+    if (this.project.hold) pending = pending.filter((m) => (m.sender === 'user' && m.kind !== 'system') || isPauseNotice(m));
     if (!pending.length) return;
     const agent = this.agents[role];
     const fromUser = pending.some((m) => m.sender === 'user' && m.wake);
