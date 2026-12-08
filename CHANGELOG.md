@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.6
+
+- **SelfDrive no longer stops itself when an agent fails to start:** stopping a child process whose start had just
+  failed (a Codex agent whose project folder was gone) sent SIGTERM to SelfDrive's whole process group, the daemon
+  included. Children are now signalled only when they really run.
+- **MCP tool annotations:** every SelfDrive tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and
+  `openWorldHint`, so MCP hosts can warn before a destructive call.
+- Many fixes contributed by Ersin KOÇ: pauses and resumes (settings restarts, backup returns and wake-ups wait for
+  the resume; manual starts and session picks are refused while held), a disabled auditor can be neither started nor
+  messaged, timed Claude rate limits, Codex notify comments, textual non-zero tool exit codes, custom adapter
+  placeholders and permissions, overlapping approvals, mail metadata and full text, sign-in state after login,
+  WebSocket reconnects, symlinked folders, and cleanup when a project is removed.
+
 ## 0.2.5
 
 - **The background-command fix of 0.2.4 now really ends the turn:** Claude Code runs a helper agent right after a turn
