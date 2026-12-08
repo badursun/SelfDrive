@@ -961,6 +961,10 @@ api.post(
     const rt = runtime(pid(req));
     const r = role(String(req.params.role));
     const action = String(req.params.action);
+    // A user pause means no agent work or new agent process until resume. Stop/interrupt/messages still go
+    // through so the user can settle a held project; only lifecycle actions that start an agent are refused.
+    if (rt.project.hold && (action === 'start' || action === 'restart' || action === 'new-session'))
+      throw new Error(t('Proje duraklatıldı; ajan ancak devam ettirdikten sonra başlatılabilir'));
     switch (action) {
       case 'start':
         await rt.startAgent(r);
