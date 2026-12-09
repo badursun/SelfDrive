@@ -125,7 +125,7 @@ function DiffView({ projectId, point, onClose }: { projectId: string; point: Tas
     api<{ stat: string; diff: string; truncated: boolean }>('GET', `/projects/${projectId}/points/${point.taskId}/diff`).then(setD, () => setD({ stat: '', diff: t('(okunamadı)'), truncated: false }));
   }, [point.taskId]);
   return (
-    <Modal title={t('#{id} {title} · değişiklikler', { id: point.taskId, title: point.title })} onClose={onClose} wide>
+    <Modal title={t('#{id} değişiklikleri', { id: point.taskId })} subtitle={point.title} icon={<GitCommitHorizontal />} size="xl" onClose={onClose}>
       {!d ? (
         <div className="muted">{t('Yükleniyor…')}</div>
       ) : (

@@ -107,7 +107,7 @@ export function SharedProjectModal({ project, onClose }: { project: Project; onC
   const linked = (c: Candidate) => s?.links.some((l) => l.peerId === c.peerId && l.peerProjectId === c.projectId);
 
   return (
-    <Modal title={t('Ortak proje · {name}', { name: project.name })} onClose={onClose} wide>
+    <Modal title={t('Ortak proje')} subtitle={project.name} icon={<GitMerge />} size="lg" onClose={onClose}>
       <div className="shared">
         <p className="small muted shared-intro">
           {tx(

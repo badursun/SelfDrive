@@ -4,7 +4,7 @@ import type { PlanningState, Project } from '../../../server/types.ts';
 import { phaseOf } from '../../../server/phases.ts';
 import { api } from '../api.ts';
 import { useStore } from '../store.ts';
-import { Markdown, Modal } from './bits.tsx';
+import { Markdown, Modal, ModalFooter } from './bits.tsx';
 import { useAlert, useConfirm } from './ui.tsx';
 import { t, tx } from '../i18n.tsx';
 
@@ -64,7 +64,7 @@ export function PlanningWizard({ project, onClose }: { project: Project; onClose
   };
 
   return (
-    <Modal title={t('Projelendirme · {project}', { project: project.name })} onClose={onClose} wide>
+    <Modal title={t('Projelendirme')} subtitle={project.name} icon={<Wand2 />} size="lg" onClose={onClose}>
       <div className="pw">
         <ol className="pw-steps">
           {STEPS.map((s, i) => (
@@ -96,12 +96,12 @@ export function PlanningWizard({ project, onClose }: { project: Project; onClose
             <label className="check">
               <input type="checkbox" checked={brief.existingCode} onChange={(e) => setBrief({ ...brief, existingCode: e.target.checked })} /> {t('Bu klasörde mevcut kod var (yönetici önce onu okusun)')}
             </label>
-            <div className="row end">
+            <ModalFooter>
               <button onClick={cancel}>{t('Vazgeç')}</button>
               <button className="primary" disabled={!brief.goal.trim()} onClick={() => setLocal('stack')}>
                 {t('Devam')}
               </button>
-            </div>
+            </ModalFooter>
           </div>
         )}
 
@@ -171,19 +171,23 @@ export function PlanningWizard({ project, onClose }: { project: Project; onClose
                 ))}
               </div>
             )}
-            <div className="row end">
-              {!stage && <button onClick={() => setLocal('brief')}>{t('Geri')}</button>}
-              {stackMode === 'ai' && !!p?.stackOptions.length && (
-                <button className="ghost" disabled={busy || stage === 'stacks'} onClick={() => call('stacks', { brief })}>
-                  {t('Yeniden öner')}
-                </button>
-              )}
-              <span className="spacer" />
+            <ModalFooter
+              start={
+                <>
+                  {!stage && <button onClick={() => setLocal('brief')}>{t('Geri')}</button>}
+                  {stackMode === 'ai' && !!p?.stackOptions.length && (
+                    <button className="ghost" disabled={busy || stage === 'stacks'} onClick={() => call('stacks', { brief })}>
+                      {t('Yeniden öner')}
+                    </button>
+                  )}
+                </>
+              }
+            >
               <button onClick={cancel}>{t('Vazgeç')}</button>
               <button className="primary with-icon" disabled={busy || !stackText()} onClick={() => call('start', { brief, stack: stackText() })}>
                 <Wand2 /> {t('Planlamayı başlat')}
               </button>
-            </div>
+            </ModalFooter>
           </div>
         )}
 
@@ -211,24 +215,22 @@ export function PlanningWizard({ project, onClose }: { project: Project; onClose
                     <textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder={t('ör. E-posta yerine Slack bildirimi olsun; mobil görünümü ilk faza al.')} />
                   </label>
                 </div>
-                <div className="row end">
-                  <button onClick={cancel}>{t('Kapat')}</button>
-                  <span className="spacer" />
+                <ModalFooter start={<button onClick={cancel}>{t('Kapat')}</button>}>
                   <button disabled={busy || !feedback.trim()} onClick={() => call('revise', { feedback }).then(() => setFeedback(''))}>
                     {t('Değişiklik iste')}
                   </button>
                   <button className="primary with-icon" disabled={busy} onClick={() => call('accept')}>
                     <CheckCircle2 /> {t('Kabul et ve başlat')}
                   </button>
-                </div>
+                </ModalFooter>
               </>
             )}
             {stage === 'accepted' && (
-              <div className="row end">
+              <ModalFooter>
                 <button className="primary" onClick={onClose}>
                   {t('Kapat')}
                 </button>
-              </div>
+              </ModalFooter>
             )}
           </div>
         )}

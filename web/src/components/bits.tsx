@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { createPortal } from 'react-dom';
 import type { AgentState } from '../../../server/types.ts';
 import { X } from 'lucide-react';
 import { fmtTime, t } from '../i18n.tsx';
@@ -19,23 +18,8 @@ export function StateDot({ state, title }: { state: AgentState; title?: string }
   return <span className={`dot s-${state}`} title={`${title ? title + ': ' : ''}${STATE_LABEL[state]}`} />;
 }
 
-/** Rendered into document.body: a modal opened from inside a panel must never be clipped by that panel. */
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  return createPortal(
-    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'wide' : ''}`}>
-        <div className="modal-head">
-          <h3>{title}</h3>
-          <button className="ghost icon" onClick={onClose} title={t('Kapat')}>
-            <X />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>,
-    document.body,
-  );
-}
+/** The dialog window (components/Modal.tsx), kept importable from here. */
+export { Modal, ModalFooter, type ModalProps, type ModalSize } from './Modal.tsx';
 
 export const timeOf = (ts: number) => fmtTime(ts, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 

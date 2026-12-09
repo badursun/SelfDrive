@@ -55,7 +55,7 @@ export function ReportView({
   };
 
   return (
-    <Modal title={r ? `${r.projectName} · ${dt(r.since)} → ${hm(r.until)}` : t('Rapor')} onClose={onClose} wide>
+    <Modal title={r ? t('{project} raporu', { project: r.projectName }) : t('Rapor')} subtitle={r ? `${dt(r.since)} → ${hm(r.until)}` : undefined} icon={<Layers />} size="lg" onClose={onClose}>
       {!r && !err && (
         <div className="muted">
           <Loader2 className="spin" /> {t('Hazırlanıyor…')}

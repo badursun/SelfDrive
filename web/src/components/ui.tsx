@@ -59,26 +59,36 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       <AlertDialog.Root open={!!opts} onOpenChange={(o) => !o && close(false)}>
         <AlertDialog.Portal>
-          <AlertDialog.Overlay className="ad-overlay" />
-          <AlertDialog.Content className="ad-content">
+          {/* the same window as components/Modal.tsx (dlg-*), as an alert dialog: it waits for an answer */}
+          <AlertDialog.Overlay className="dlg-overlay ad-layer" />
+          <AlertDialog.Content className={`dlg dlg-sm ad-layer${opts?.destructive ? ' dlg-danger' : ''}`} {...(opts?.description ? {} : { 'aria-describedby': undefined })}>
             {opts && (
               <>
-                <div className="ad-head">
-                  {opts.destructive ? <TriangleAlert className="ad-icon danger" /> : <Info className="ad-icon" />}
-                  <AlertDialog.Title className="ad-title">{opts.title}</AlertDialog.Title>
+                <div className="dlg-head">
+                  <span className="dlg-icon">{opts.destructive ? <TriangleAlert /> : <Info />}</span>
+                  <div className="dlg-titles">
+                    <AlertDialog.Title className="dlg-title">{opts.title}</AlertDialog.Title>
+                  </div>
                 </div>
-                {opts.description && <AlertDialog.Description className="ad-desc">{opts.description}</AlertDialog.Description>}
-                <div className="ad-actions">
-                  {!opts.alertOnly && (
-                    <AlertDialog.Cancel asChild>
-                      <button className="ad-btn">{opts.cancelLabel ?? t('Vazgeç')}</button>
-                    </AlertDialog.Cancel>
-                  )}
-                  <AlertDialog.Action asChild>
-                    <button className={`ad-btn ${opts.destructive ? 'destructive' : 'primary'}`} onClick={() => close(true)} autoFocus={!opts.destructive}>
-                      {opts.confirmLabel ?? (opts.alertOnly ? t('Tamam') : t('Onayla'))}
-                    </button>
-                  </AlertDialog.Action>
+                {opts.description && (
+                  <div className="dlg-body">
+                    <AlertDialog.Description className="ad-desc">{opts.description}</AlertDialog.Description>
+                  </div>
+                )}
+                <div className="dlg-foot">
+                  <div className="dlg-foot-start" />
+                  <div className="dlg-foot-end">
+                    {!opts.alertOnly && (
+                      <AlertDialog.Cancel asChild>
+                        <button>{opts.cancelLabel ?? t('Vazgeç')}</button>
+                      </AlertDialog.Cancel>
+                    )}
+                    <AlertDialog.Action asChild>
+                      <button className={opts.destructive ? 'danger-solid' : 'primary'} onClick={() => close(true)} autoFocus={!opts.destructive}>
+                        {opts.confirmLabel ?? (opts.alertOnly ? t('Tamam') : t('Onayla'))}
+                      </button>
+                    </AlertDialog.Action>
+                  </div>
                 </div>
               </>
             )}

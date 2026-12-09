@@ -3,7 +3,7 @@ import { CheckCircle2, Download, ExternalLink, Loader2, RefreshCw, X } from 'luc
 import type { ReleaseView } from '../../../server/releaseCheck.ts';
 import { api } from '../api.ts';
 import { setRelease, useStore } from '../store.ts';
-import { Markdown, Modal } from './bits.tsx';
+import { Markdown, Modal, ModalFooter } from './bits.tsx';
 import { t } from '../i18n.tsx';
 
 /** The headline the billboard scrolls: this machine first, then the paired machines that are behind. */
@@ -70,7 +70,7 @@ export function ReleaseModal({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Modal title={t('SelfDrive güncellemeleri')} onClose={onClose} wide>
+    <Modal title={t('SelfDrive güncellemeleri')} subtitle={v.newer && v.latest ? t('Yeni sürüm: {version}', { version: v.latest.version }) : t('Bu makine ve bağlı makineler')} icon={<Download />} size="lg" onClose={onClose}>
       <div className="release-modal">
         <div className="release-row">
           <div>
@@ -137,38 +137,40 @@ export function ReleaseModal({ onClose }: { onClose: () => void }) {
           </>
         )}
         {err && <div className="small warn-text">{err}</div>}
-        <div className="row release-actions">
-          <button
-            className="ghost with-icon"
-            disabled={checking}
-            onClick={act(async () => {
-              setChecking(true);
-              try {
-                await api('POST', '/system/release/check');
-              } finally {
-                setChecking(false);
-              }
-            })}
-          >
-            {checking ? <Loader2 className="spin" /> : <RefreshCw />} {t('Şimdi kontrol et')}
-          </button>
-          <span className="spacer" />
-          {v.banner && (
+        <ModalFooter
+          start={
             <>
-              <button className="ghost" onClick={act(async () => (await api('POST', '/system/release/dismiss', { how: 'later' }), onClose()))}>
-                {t('Sonra hatırlat')}
+              <button
+                className="ghost with-icon"
+                disabled={checking}
+                onClick={act(async () => {
+                  setChecking(true);
+                  try {
+                    await api('POST', '/system/release/check');
+                  } finally {
+                    setChecking(false);
+                  }
+                })}
+              >
+                {checking ? <Loader2 className="spin" /> : <RefreshCw />} {t('Şimdi kontrol et')}
               </button>
-              <button className="ghost" onClick={act(async () => (await api('POST', '/system/release/dismiss', { how: 'skip' }), onClose()))}>
-                {t('Bu sürümü atla')}
-              </button>
+              <span>
+                {v.checkedAt ? t('Son kontrol: {time}', { time: new Date(v.checkedAt).toLocaleString() }) : t('Henüz kontrol edilmedi')}
+                {v.error ? ` · ${t('hata: {error}', { error: v.error })}` : ''}
+                {!v.enabled ? ` · ${t('otomatik kontrol kapalı (Genel ayarlar)')}` : ''}
+              </span>
             </>
+          }
+        >
+          {v.banner ? (
+            <>
+              <button onClick={act(async () => (await api('POST', '/system/release/dismiss', { how: 'skip' }), onClose()))}>{t('Bu sürümü atla')}</button>
+              <button onClick={act(async () => (await api('POST', '/system/release/dismiss', { how: 'later' }), onClose()))}>{t('Sonra hatırlat')}</button>
+            </>
+          ) : (
+            <button onClick={onClose}>{t('Kapat')}</button>
           )}
-        </div>
-        <div className="small muted">
-          {v.checkedAt ? t('Son kontrol: {time}', { time: new Date(v.checkedAt).toLocaleString() }) : t('Henüz kontrol edilmedi')}
-          {v.error ? ` · ${t('hata: {error}', { error: v.error })}` : ''}
-          {!v.enabled ? ` · ${t('otomatik kontrol kapalı (Genel ayarlar)')}` : ''}
-        </div>
+        </ModalFooter>
       </div>
     </Modal>
   );

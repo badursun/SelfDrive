@@ -271,8 +271,55 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
   const verdicts = evidence.filter((e) => e.taskId === task?.id && e.kind === 'verdict');
   const last = verdicts.at(-1)?.data as Verdict | undefined;
 
+  const save = () => run(() => (task ? api('PATCH', `/projects/${projectId}/tasks/${task.id}`, body) : api('POST', `/projects/${projectId}/tasks`, body)));
+  const canSave = !!title.trim() && dirty;
+
   return (
-    <Modal title={task ? t('Görev #{id}', { id: task.id }) : t('Yeni görev')} onClose={onClose} wide>
+    <Modal
+      title={task ? t('Görev #{id}', { id: task.id }) : t('Yeni görev')}
+      subtitle={task ? `${STATUS_LABEL[task.status] ?? task.status} · ${PRIORITY_LABEL[task.priority]}` : undefined}
+      icon={<ListChecks />}
+      size="xl"
+      fill
+      focusField={editing}
+      onClose={onClose}
+      onSubmit={() => canSave && save()}
+      footerStart={
+        <>
+          {task && (
+            <>
+              <button
+                className="danger"
+                onClick={async () =>
+                  (await confirm({ title: t('#{id} silinsin mi?', { id: task.id }), description: task.title, confirmLabel: t('Görevi sil'), destructive: true })) &&
+                  run(() => api('DELETE', `/projects/${projectId}/tasks/${task.id}`))
+                }
+              >
+                {t('Sil')}
+              </button>
+              <button title={t('Görevi açıklamasıyla birlikte doğrudan yazılımcıya gönder')} onClick={() => run(() => api('POST', `/projects/${projectId}/tasks/${task.id}/dispatch`))}>
+                {t('Yazılımcıya gönder')}
+              </button>
+              {!editing && (
+                <button className="with-icon" onClick={() => setEditing(true)}>
+                  <Pencil /> {t('Düzenle')}
+                </button>
+              )}
+            </>
+          )}
+          {error && <span className="error">{error}</span>}
+        </>
+      }
+      footer={
+        <>
+          {task && dirty && <span className="warn-text small">{t('kaydedilmedi')}</span>}
+          <button onClick={onClose}>{dirty ? t('Vazgeç') : t('Kapat')}</button>
+          <button className="primary" disabled={!canSave} onClick={save}>
+            {t('Kaydet')}
+          </button>
+        </>
+      }
+    >
       <div className="task-card">
         <div className="tc-main">
           {editing ? (
@@ -438,40 +485,6 @@ export function TaskDialog({ projectId, task, evidence = [], onClose }: { projec
         </aside>
       </div>
 
-      {error && <div className="error">{error}</div>}
-      <div className="row end" style={{ marginTop: 12 }}>
-        {task && (
-          <>
-            <button
-              className="danger"
-              onClick={async () =>
-                (await confirm({ title: t('#{id} silinsin mi?', { id: task.id }), description: task.title, confirmLabel: t('Görevi sil'), destructive: true })) &&
-                run(() => api('DELETE', `/projects/${projectId}/tasks/${task.id}`))
-              }
-            >
-              {t('Sil')}
-            </button>
-            <button title={t('Görevi açıklamasıyla birlikte doğrudan yazılımcıya gönder')} onClick={() => run(() => api('POST', `/projects/${projectId}/tasks/${task.id}/dispatch`))}>
-              {t('Yazılımcıya gönder')}
-            </button>
-            {!editing && (
-              <button className="with-icon" onClick={() => setEditing(true)}>
-                <Pencil /> {t('Düzenle')}
-              </button>
-            )}
-          </>
-        )}
-        <span className="spacer" />
-        {task && dirty && <span className="warn-text small">{t('kaydedilmedi')}</span>}
-        <button onClick={onClose}>{dirty ? t('Vazgeç') : t('Kapat')}</button>
-        <button
-          className="primary"
-          disabled={!title.trim() || !dirty}
-          onClick={() => run(() => (task ? api('PATCH', `/projects/${projectId}/tasks/${task.id}`, body) : api('POST', `/projects/${projectId}/tasks`, body)))}
-        >
-          {t('Kaydet')}
-        </button>
-      </div>
     </Modal>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FilePlus2, FileText, FolderSearch, Link2, Loader2, PenLine, Save, Trash2, Upload } from 'lucide-react';
 import type { Project } from '../../../server/types.ts';
 import { api } from '../api.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
 import { useAlert, useConfirm } from './ui.tsx';
 import { t, tx } from '../i18n.tsx';
 
@@ -128,7 +128,7 @@ function AddDocDialog({ base, onClose, onAdded }: { base: string; onClose: () =>
   };
 
   return (
-    <Modal title={t('Belge ekle')} onClose={onClose}>
+    <Modal title={t('Belge ekle')} subtitle={t('Ajanların okuyacağı bir belge')} icon={<FilePlus2 />} size="md" onClose={onClose}>
       <div className="seg" style={{ marginBottom: 10 }}>
         <button className={mode === 'upload' ? 'active' : ''} onClick={() => setMode('upload')}>
           <Upload /> {t('Bilgisayardan')}
@@ -184,13 +184,12 @@ function AddDocDialog({ base, onClose, onAdded }: { base: string; onClose: () =>
         )}
         <WhenFields when={when} mandatory={mandatory} onWhen={setWhen} onMandatory={setMandatory} />
       </div>
-      <div className="row end" style={{ marginTop: 10 }}>
-        <span className="spacer" />
+      <ModalFooter>
         <button onClick={onClose}>{t('Vazgeç')}</button>
         <button className="primary with-icon" disabled={!ready || busy} onClick={add}>
           {busy && <Loader2 className="spin" />} {t('Ekle')}
         </button>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }
@@ -247,7 +246,7 @@ function DocViewer({ base, doc, onClose, onChanged }: { base: string; doc: Doc; 
   };
 
   return (
-    <Modal title={doc.path} onClose={onClose} wide>
+    <Modal title={doc.title || doc.path} subtitle={doc.path} icon={<FileText />} size="lg" onClose={onClose} onSubmit={() => (metaDirty || textDirty) && !saving && void save()}>
       <div className="form">
         <label>
           {t('Başlık')}
@@ -256,17 +255,19 @@ function DocViewer({ base, doc, onClose, onChanged }: { base: string; doc: Doc; 
         <WhenFields when={when} mandatory={mandatory} onWhen={setWhen} onMandatory={setMandatory} />
         <textarea className="doc-text" spellCheck={false} rows={18} value={text ?? t('Yükleniyor…')} disabled={text === null} onChange={(e) => setText(e.target.value)} />
       </div>
-      <div className="row end" style={{ marginTop: 10 }}>
-        <button className="ghost danger with-icon" onClick={remove}>
-          <Trash2 /> {doc.owned ? t('Sil') : t('Listeden çıkar')}
-        </button>
-        <span className="spacer" />
+      <ModalFooter
+        start={
+          <button className="ghost danger with-icon" onClick={remove}>
+            <Trash2 /> {doc.owned ? t('Sil') : t('Listeden çıkar')}
+          </button>
+        }
+      >
         {(metaDirty || textDirty) && <span className="warn-text small">{t('kaydedilmedi')}</span>}
-        <button onClick={onClose}>{t('Kapat')}</button>
+        <button onClick={onClose}>{metaDirty || textDirty ? t('Vazgeç') : t('Kapat')}</button>
         <button className="primary with-icon" disabled={!(metaDirty || textDirty) || saving} onClick={save}>
           <Save /> {t('Kaydet')}
         </button>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }

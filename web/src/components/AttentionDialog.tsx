@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BellRing, Library, Send } from 'lucide-react';
 import type { Attention, SkillView } from '../../../server/types.ts';
 import { api } from '../api.ts';
-import { Markdown, timeOf } from './bits.tsx';
+import { Markdown, Modal, ModalFooter, timeOf } from './bits.tsx';
 import { t } from '../i18n.tsx';
 
 const ROLE: Record<string, string> = { manager: t('Yönetici'), developer: t('Yazılımcı') };
@@ -29,19 +29,11 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
     }
   };
 
+  const when = `${projectName} · ${timeOf(attention.createdAt)}`;
   if (attention.action?.type === 'fuse')
     return (
-      <div className="modal-bg attention-bg" role="alertdialog" aria-modal="true" aria-labelledby={`att-${attention.id}`}>
-        <div className="modal wide attention">
-          <div className="attention-head">
-            <BellRing />
-            <div>
-              <h3 id={`att-${attention.id}`}>{t('Yönetici durdu: otomatik uyandırma sigortası attı')}</h3>
-              <div className="muted small">
-                {projectName} · {timeOf(attention.createdAt)}
-              </div>
-            </div>
-          </div>
+      <Modal title={t('Yönetici durdu: otomatik uyandırma sigortası attı')} subtitle={when} icon={<BellRing />} tone="warn" size="md" onClose={onLater}>
+        <div className="attention">
           <div className="attention-section">
             <Markdown text={attention.reason} />
           </div>
@@ -57,27 +49,24 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
             </button>
           </div>
           {error && <div className="error">{error}</div>}
-          <div className="row end">
-            <button onClick={onLater}>{t('Sonra')}</button>
-          </div>
         </div>
-      </div>
+        <ModalFooter>
+          <button onClick={onLater}>{t('Sonra')}</button>
+        </ModalFooter>
+      </Modal>
     );
   if (attention.action?.type === 'skills') return <SkillApproval projectId={projectId} projectName={projectName} attention={attention} onLater={onLater} />;
 
   return (
-    <div className="modal-bg attention-bg" role="alertdialog" aria-modal="true" aria-labelledby={`att-${attention.id}`}>
-      <div className="modal wide attention">
-        <div className="attention-head">
-          <BellRing />
-          <div>
-            <h3 id={`att-${attention.id}`}>{t('{role} senden bir şey istiyor', { role: ROLE[attention.role] ?? '' })}</h3>
-            <div className="muted small">
-              {projectName} · {timeOf(attention.createdAt)}
-              {attention.auto && ` · ${t('ajan sebep bildirmeden durduğu için SelfDrive açtı')}`}
-            </div>
-          </div>
-        </div>
+    <Modal
+      title={t('{role} senden bir şey istiyor', { role: ROLE[attention.role] ?? '' })}
+      subtitle={`${when}${attention.auto ? ` · ${t('ajan sebep bildirmeden durduğu için SelfDrive açtı')}` : ''}`}
+      icon={<BellRing />}
+      tone="warn"
+      size="md"
+      onClose={onLater}
+    >
+      <div className="attention">
         <div className="attention-section">
           <div className="attention-label">{t('Sebep')}</div>
           <Markdown text={attention.reason} />
@@ -116,16 +105,19 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
           </div>
         </div>
         {error && <div className="error">{error}</div>}
-        <div className="row end">
+      </div>
+      <ModalFooter
+        start={
           <button className="ghost" onClick={() => answer(null)} disabled={busy} title={t('Uyarıyı kapat, ajana bir şey gönderme')}>
             {t('Yok say')}
           </button>
-          <button onClick={onLater} title={t('Şimdilik gizle; araç çubuğundaki zil ile tekrar açılır')}>
-            {t('Sonra')}
-          </button>
-        </div>
-      </div>
-    </div>
+        }
+      >
+        <button onClick={onLater} title={t('Şimdilik gizle; araç çubuğundaki zil ile tekrar açılır')}>
+          {t('Sonra')}
+        </button>
+      </ModalFooter>
+    </Modal>
   );
 }
 
@@ -159,17 +151,15 @@ function SkillApproval({ projectId, projectName, attention, onLater }: { project
     </li>
   );
   return (
-    <div className="modal-bg attention-bg" role="alertdialog" aria-modal="true" aria-labelledby={`att-${attention.id}`}>
-      <div className="modal wide attention">
-        <div className="attention-head">
-          <Library />
-          <div>
-            <h3 id={`att-${attention.id}`}>{t('Yönetici skill önerisi')}</h3>
-            <div className="muted small">
-              {projectName} · {timeOf(attention.createdAt)} · {t('onaylarsan ajanlar mevcut turlarını bitirince kullanmaya başlar')}
-            </div>
-          </div>
-        </div>
+    <Modal
+      title={t('Yönetici skill önerisi')}
+      subtitle={`${projectName} · ${timeOf(attention.createdAt)} · ${t('onaylarsan ajanlar mevcut turlarını bitirince kullanmaya başlar')}`}
+      icon={<Library />}
+      tone="warn"
+      size="md"
+      onClose={onLater}
+    >
+      <div className="attention">
         <ul className="sa-list">
           {act.enable.map((x) => (
             <Row key={`e-${x.id}`} x={x} on />
@@ -179,18 +169,21 @@ function SkillApproval({ projectId, projectName, attention, onLater }: { project
           ))}
         </ul>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Not (isteğe bağlı) — yöneticiye iletilir')} />
-        <div className="row end">
+      </div>
+      <ModalFooter
+        start={
           <button className="ghost" onClick={onLater} disabled={busy}>
             {t('Sonra')}
           </button>
-          <button className="danger" onClick={() => decide(false)} disabled={busy}>
-            {t('Reddet')}
-          </button>
-          <button className="primary" onClick={() => decide(true)} disabled={busy}>
-            {t('Onayla')}
-          </button>
-        </div>
-      </div>
-    </div>
+        }
+      >
+        <button className="danger" onClick={() => decide(false)} disabled={busy}>
+          {t('Reddet')}
+        </button>
+        <button className="primary" onClick={() => decide(true)} disabled={busy}>
+          {t('Onayla')}
+        </button>
+      </ModalFooter>
+    </Modal>
   );
 }

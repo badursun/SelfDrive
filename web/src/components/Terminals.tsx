@@ -51,7 +51,7 @@ export function TerminalsModal({ machineName, cwd, onClose }: { machineName: str
   }, []);
 
   return (
-    <Modal title={t('Terminaller · {machine}', { machine: machineName })} onClose={onClose} wide>
+    <Modal title={t('Terminaller')} subtitle={machineName} icon={<SquareTerminal />} size="xl" fill flush escape={false} onClose={onClose}>
       <div className="terms">
         <aside className="terms-side">
           <div className="terms-new">

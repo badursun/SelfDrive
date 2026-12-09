@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Brain, ChevronsUpDown, Crown, Loader2, Plus, Search
 import type { AgentConfig, AgentLink, Project, Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
 import { useStore } from '../store.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
 import { t } from '../i18n.tsx';
 
 const MAX_LINKS = 5;
@@ -68,7 +68,7 @@ export function AgentSettings({ project, role, onClose }: { project: Project; ro
   };
 
   return (
-    <Modal title={t('{role} · ajan ve yedekleri', { role: ROLE_LABEL[role] })} onClose={onClose} wide>
+    <Modal title={t('Ajan ve yedekleri')} subtitle={`${ROLE_LABEL[role]} · ${project.name}`} icon={<Crown />} size="lg" onClose={onClose}>
       <div className="chain">
         <p className="small muted chain-intro">
           {t(
@@ -163,12 +163,12 @@ export function AgentSettings({ project, role, onClose }: { project: Project; ro
         )}
         <small className="muted">{t('Ana ajanı değiştirmek, çalışıyorsa onu aynı oturumla yeniden başlatır; yalnızca yedekleri değiştirmek çalışan ajana dokunmaz.')}</small>
         {error && <div className="error">{error}</div>}
-        <div className="row end">
+        <ModalFooter>
           <button onClick={onClose}>{t('Vazgeç')}</button>
           <button className="primary" onClick={save}>
             {t('Kaydet')}
           </button>
-        </div>
+        </ModalFooter>
       </div>
       {picking !== null && (
         <ModelPicker
@@ -219,7 +219,7 @@ function ModelPicker({ adapter, value, onPick, onClose }: { adapter: string; val
     </th>
   );
   return (
-    <Modal title={t('{name} · model seç', { name })} onClose={onClose} wide>
+    <Modal title={t('Model seç')} subtitle={name} icon={<Brain />} size="lg" onClose={onClose}>
       <div className="mp">
         <div className="mp-tools">
           <span className="fx-filter">

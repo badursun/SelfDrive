@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Server, Trash2 } from 'lucide-react';
 import type { Project, ServerTarget } from '../../../server/types.ts';
 import { api } from '../api.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
 import { t } from '../i18n.tsx';
 
 const ENVS: [ServerTarget['env'], string][] = [
@@ -57,7 +57,7 @@ export function ServersModal({ project, onClose }: { project: Project; onClose: 
   };
 
   return (
-    <Modal title={t('Sunucular · {project}', { project: project.name })} onClose={onClose} wide>
+    <Modal title={t('Sunucular')} subtitle={project.name} icon={<Server />} size="lg" onClose={onClose}>
       <div className="servers-modal">
         <p className="muted small">
           {t('Projenin çalıştığı sunucular. "Ahmet\'e yükle" dediğinde ajan hedefi buradan bulur; ad ya da takma ad birden fazla sunucuya uyuyorsa sorar, tahmin etmez. SSH anahtarının yalnızca yolu saklanır.')}
@@ -123,16 +123,15 @@ export function ServersModal({ project, onClose }: { project: Project; onClose: 
             </button>
           </div>
         ))}
-        <div className="row">
-          <button className="ghost" onClick={() => setList([...list, blank()])}>
-            <Plus /> {t('Sunucu ekle')}
-          </button>
-          <span className="spacer" />
-          {msg && <span className="muted small">{msg}</span>}
+        <button className="ghost with-icon" onClick={() => setList([...list, blank()])}>
+          <Plus /> {t('Sunucu ekle')}
+        </button>
+        <ModalFooter start={msg && <span>{msg}</span>}>
+          <button onClick={onClose}>{dirty ? t('Vazgeç') : t('Kapat')}</button>
           <button className="primary" onClick={save} disabled={!dirty || busy || missingName}>
             {t('Kaydet')}
           </button>
-        </div>
+        </ModalFooter>
       </div>
     </Modal>
   );

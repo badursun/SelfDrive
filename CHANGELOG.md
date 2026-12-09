@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.10
+
+- **New dialog design, one component for all:** every window (tasks, new project, agents, servers, Bekçi, updates,
+  terminals, help, confirmations and the "needs you" prompts) now uses one shared modal in a quiet shadcn/ui style:
+  flat surface, hairline border, a light primary button and outlined secondary ones. The title and the context line
+  (project, machine) stay at the top and the buttons at the bottom; only the content scrolls. Four sizes, full screen
+  on phones, and the colours follow the selected theme.
+- **Safer to use:** a click outside never closes a window (nothing you typed is lost), Esc closes it (except where a
+  terminal needs Esc), the focus goes to the first field and stays inside the window, Cmd/Ctrl+Enter saves tasks and
+  documents, and screen readers announce the windows as dialogs.
+- **Updating a paired machine works behind a strict Tailscale policy:** a paired machine now downloads a published
+  release from GitHub instead of from this machine, so servers that may not open connections back (such as a
+  `tag:server` that can reach nothing) update fine. This machine's own bundle is used only for an unpublished, newer build.
+
 ## 0.2.9
 
 - **A wait loop no longer holds up the team:** when the developer has reported (or asked a question) and only a

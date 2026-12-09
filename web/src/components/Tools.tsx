@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { CheckCircle2, CircleDashed, Download, ExternalLink, KeyRound, Loader2, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, CircleDashed, Download, ExternalLink, KeyRound, Loader2, RefreshCw, Trash2, Wrench, XCircle } from 'lucide-react';
 import { api, onMessage, wsSend } from '../api.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
 import { useConfirm } from './ui.tsx';
 import { t } from '../i18n.tsx';
 
@@ -86,7 +86,7 @@ export function ToolsModal({ onClose, machineName }: { onClose: () => void; mach
   };
 
   return (
-    <Modal title={t('Ajan araçları · {machine}', { machine: machineName })} onClose={onClose} wide>
+    <Modal title={t('Ajan araçları')} subtitle={machineName} icon={<Wrench />} size="lg" onClose={onClose}>
       <div className="tools">
         <p className="muted small tools-intro">
           {t(
@@ -242,7 +242,7 @@ function LoginTerminal({ tool, machineName, onClose }: { tool: Tool; machineName
     };
   }, [tool.id, run]);
   return (
-    <Modal title={t('{name} · giriş · {machine}', { name: tool.name, machine: machineName })} onClose={onClose} wide>
+    <Modal title={t('{name} girişi', { name: tool.name })} subtitle={machineName} icon={<KeyRound />} size="lg" escape={false} onClose={onClose}>
       <div className="login-term">
         <p className="small muted">
           {LOGIN_HINT[tool.id] ?? ''} {t('Bu terminal {machine} makinesinde çalışıyor; giriş bilgileri o makinede kalır.', { machine: machineName })}
@@ -260,13 +260,13 @@ function LoginTerminal({ tool, machineName, onClose }: { tool: Tool; machineName
           </div>
         )}
         <div className="login-term-box" ref={host} key={run} />
-        <div className="row end">
-          {exit !== null && <span className={`small ${exit === 0 ? 'ok-text' : 'warn-text'}`}>{exit === 0 ? t('Giriş tamamlandı.') : t('Komut {code} koduyla bitti.', { code: exit })}</span>}
-          <span className="spacer" />
+        <ModalFooter
+          start={exit !== null && <span className={exit === 0 ? 'ok-text' : 'warn-text'}>{exit === 0 ? t('Giriş tamamlandı.') : t('Komut {code} koduyla bitti.', { code: exit })}</span>}
+        >
           <button className={exit === 0 ? 'primary' : ''} onClick={onClose}>
             {exit === null ? t('Kapat (girişi iptal et)') : t('Kapat')}
           </button>
-        </div>
+        </ModalFooter>
       </div>
     </Modal>
   );

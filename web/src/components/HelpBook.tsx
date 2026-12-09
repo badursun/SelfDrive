@@ -160,7 +160,7 @@ export function HelpBook({ onClose, start }: { onClose: () => void; start?: stri
   const [big, setBig] = useState<string | null>(null);
   const body = useMemo(() => (page ? render(page.text, setFile, setBig) : null), [page]);
   return (
-    <Modal title={t('Kullanım kılavuzu')} onClose={onClose} wide>
+    <Modal title={t('Kullanım kılavuzu')} icon={<BookOpen />} size="xl" fill flush onClose={onClose}>
       <div className="help">
         {/* phone: one dropdown instead of the topic list, so the page is visible at once */}
         <div className="help-pick">

@@ -114,7 +114,7 @@ function InboxModal({
   const total = boxes?.reduce((n, b) => n + b.items.length, 0) ?? 0;
 
   return (
-    <Modal title={t('Bana düşenler')} onClose={onClose} wide>
+    <Modal title={t('Bana düşenler')} subtitle={t('Tüm makinelerde kararını ya da bakmanı bekleyenler')} icon={<Bell />} size="lg" onClose={onClose}>
       <div className="inbox">
         <div className="inbox-top small muted">
           {total ? t('{n} şey senin kararını ya da bakmanı bekliyor.', { n: total }) : t('Şu an hiçbir makinede seni bekleyen bir şey yok.')}

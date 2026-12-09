@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CircleAlert, Download, FileCode2, FileText, FolderGit2, FolderOpen, HardDrive, Loader2, PenLine, ShieldCheck } from 'lucide-react';
 import { api } from '../api.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
 import { useAlert } from './ui.tsx';
 import { t } from '../i18n.tsx';
 
@@ -91,7 +91,7 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
   const risky = preview?.candidates.filter((c) => picked.includes(c.dir) && c.warnings.length) ?? [];
 
   return (
-    <Modal title={t('Skill ekle')} onClose={onClose} wide>
+    <Modal title={t('Skill ekle')} subtitle={t("GitHub'dan, bilgisayardan ya da kendin yaz")} icon={<FileCode2 />} size="lg" onClose={onClose}>
       <div className="seg">
         <button className={mode === 'github' ? 'active' : ''} onClick={() => (setMode('github'), setPreview(null))}>
           <FolderGit2 /> {t("GitHub'dan")}
@@ -220,11 +220,13 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
         </div>
       )}
 
-      <div className="row end" style={{ marginTop: 10 }}>
-        <label className="check small">
-          <input type="checkbox" checked={enableHere} onChange={(e) => setEnableHere(e.target.checked)} /> {t('Bu projede hemen aç')}
-        </label>
-        <span className="spacer" />
+      <ModalFooter
+        start={
+          <label className="check small">
+            <input type="checkbox" checked={enableHere} onChange={(e) => setEnableHere(e.target.checked)} /> {t('Bu projede hemen aç')}
+          </label>
+        }
+      >
         <button onClick={onClose}>{t('Vazgeç')}</button>
         <button
           className={risky.length ? 'danger' : 'primary'}
@@ -240,7 +242,7 @@ export function AddSkillDialog({ projectId, onClose, onAdded }: { projectId: str
                 : t('Skill ekle')
             : t('Oluştur')}
         </button>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }

@@ -53,7 +53,7 @@ export function WatchdogModal({ onClose }: { onClose: () => void }) {
   const save = (patch: Partial<GlobalSettings['watchdog']>) => cfg && api('PUT', '/global', { watchdog: { ...cfg, ...patch } });
   const mood = w?.mood ?? 'ok';
   return (
-    <Modal title={t('Bekçi')} onClose={onClose} wide>
+    <Modal title={t('Bekçi')} subtitle={t('Makineyi ve ajanları izler, sorun çıkınca seni uyarır')} icon={<Eye />} size="lg" onClose={onClose}>
       <div className="wd-modal">
         <div className={`wd-hero mood-${mood}`}>
           <img src={fullImg} alt={t('Bekçi')} className="wd-hero-img" draggable={false} />

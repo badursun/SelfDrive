@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, TriangleAlert } from 'lucide-react';
+import { ChevronRight, ScrollText, TriangleAlert } from 'lucide-react';
 import type { AgentBrief, Project, Role } from '../../../server/types.ts';
 import { api } from '../api.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
 import { t, tx } from '../i18n.tsx';
 
 export const roleName = (r: Role) => (r === 'manager' ? t('Yönetici') : r === 'developer' ? t('Yazılımcı') : t('Denetçi'));
@@ -59,7 +59,7 @@ export function AgentPromptModal({ project, role, onClose }: { project: Project;
   };
 
   return (
-    <Modal title={t('{role} · prompt ve araçlar · {project}', { role: roleName(role), project: project.name })} onClose={onClose} wide>
+    <Modal title={t('Prompt ve araçlar')} subtitle={`${roleName(role)} · ${project.name}`} icon={<ScrollText />} size="lg" onClose={onClose}>
       <div className="prompt-modal">
         <div className="seg">
           <button className={tab === 'prompt' ? 'active' : ''} onClick={() => setTab('prompt')}>
@@ -114,23 +114,21 @@ export function AgentPromptModal({ project, role, onClose }: { project: Project;
             </button>
             {showGenerated && <pre className="brief">{generated}</pre>}
 
-            <div className="row pm-actions">
-              <button className="primary" onClick={save} disabled={!dirty || busy || !rules.trim()}>
-                {t('Kaydet')}
-              </button>
+            <ModalFooter start={msg && <span>{msg}</span>}>
               {dirty && (
                 <button
-                  className="ghost"
                   onClick={() => {
                     setRules(brief.rules);
                     setExtra(project.settings.instructions[role] ?? '');
                   }}
                 >
-                  {t('Vazgeç')}
+                  {t('Değişiklikleri geri al')}
                 </button>
               )}
-              {msg && <span className="muted small">{msg}</span>}
-            </div>
+              <button className="primary" onClick={save} disabled={!dirty || busy || !rules.trim()}>
+                {t('Kaydet')}
+              </button>
+            </ModalFooter>
           </div>
         )}
 

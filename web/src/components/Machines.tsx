@@ -218,13 +218,13 @@ export function MachinesModal({ onClose }: { onClose: () => void }) {
       await load();
     });
 
-  if (!s) return <Modal title={t('Makineler')} onClose={onClose} wide>{<div className="muted small">{t('Yükleniyor…')}</div>}</Modal>;
+  if (!s) return <Modal title={t('Makineler')} icon={<Monitor />} size="lg" onClose={onClose}>{<div className="muted small">{t('Yükleniyor…')}</div>}</Modal>;
   const n = s.node;
   const ts = s.tailscale;
   const myAddr = s.urls.tailscale ?? s.urls.internet;
 
   return (
-    <Modal title={t('Makineler')} onClose={onClose} wide>
+    <Modal title={t('Makineler')} subtitle={t('Bu makine ve bağlı makineler')} icon={<Monitor />} size="lg" onClose={onClose}>
       <div className="mesh">
         <p className="muted small mesh-intro">
           {t(

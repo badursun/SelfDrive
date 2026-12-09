@@ -336,7 +336,7 @@ function SessionPicker({ project, role, onClose }: { project: Project; role: Rol
   };
   const size = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 1e3)} KB`);
   return (
-    <Modal title={t('{role} — oturumlar', { role: ROLE_LABEL[role] })} onClose={onClose} wide>
+    <Modal title={t('Oturumlar')} subtitle={`${ROLE_LABEL[role]} · ${project.name}`} icon={<History />} size="lg" onClose={onClose}>
       <p className="muted small" style={{ marginTop: 0 }}>
         {data ? t('{tool} bu klasörde şu konuşmaları tutuyor (SelfDrive dışında açtıkların dahil).', { tool: data.adapter }) + ' ' : ''}
         {t("Seçtiğin oturumla ajan yeniden başlar ve oradan devam eder. Çok büyük oturumlar açılırken context'i sıkıştırılabilir.")}

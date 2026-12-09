@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, apiAt, machine } from '../api.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
+import { FolderPlus } from 'lucide-react';
 import { FolderExplorer } from './FolderExplorer.tsx';
 import { t, tx } from '../i18n.tsx';
 
@@ -44,7 +45,7 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
   };
 
   return (
-    <Modal title={t('Yeni proje')} onClose={onClose} wide>
+    <Modal title={t('Yeni proje')} subtitle={t('Bir klasör seç ya da bir Git deposunu klonla')} icon={<FolderPlus />} size="lg" onClose={onClose}>
       <div className="seg np-mode">
         <button className={mode === 'folder' ? 'active' : ''} onClick={() => setMode('folder')}>
           {t('Klasör')}
@@ -96,12 +97,12 @@ export function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; 
           {t('Projelendirme sihirbazıyla başla (yönetici belgeleri ve kanbanı hazırlar, sen onaylayınca iş başlar)')}
         </label>
         {error && <div className="error">{error}</div>}
-        <div className="row end">
+        <ModalFooter>
           <button onClick={onClose}>{t('Vazgeç')}</button>
           <button className="primary" disabled={!target} onClick={submit}>
             {t('Ekle')}
           </button>
-        </div>
+        </ModalFooter>
       </div>
       )}
     </Modal>
@@ -224,12 +225,12 @@ function GitClone({
         <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} /> {t('Projelendirme sihirbazıyla başla')}
       </label>
       {err && <div className="error">{err}</div>}
-      <div className="row end">
+      <ModalFooter>
         <button onClick={onClose}>{t('Vazgeç')}</button>
         <button className="primary" disabled={!url.trim() || busy} onClick={() => void clone()}>
           {busy ? t('Klonlanıyor…') : t('Klonla ve ekle')}
         </button>
-      </div>
+      </ModalFooter>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { FileText, Library, Plus, Save, Trash2 } from 'lucide-react';
 import { AddSkillDialog } from './AddSkillDialog.tsx';
 import type { Project, SkillView } from '../../../server/types.ts';
 import { api } from '../api.ts';
-import { Modal } from './bits.tsx';
+import { Modal, ModalFooter } from './bits.tsx';
 import { useAlert, useConfirm } from './ui.tsx';
 import { t } from '../i18n.tsx';
 
@@ -228,7 +228,25 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
     }
   };
   return (
-    <Modal title={`${skill.title} · ${skill.source}`} onClose={onClose} wide>
+    <Modal title={skill.title} subtitle={skill.source} icon={<Library />} size="xl" fill onClose={onClose}>
+      <ModalFooter
+        start={
+          <>
+            {skill.origin === 'user' && (
+              <button className="ghost danger with-icon" onClick={remove}>
+                <Trash2 /> {t('Sil')}
+              </button>
+            )}
+            {skill.url && (
+              <a className="small" href={skill.url} target="_blank" rel="noreferrer">
+                {t('kaynak')}
+              </a>
+            )}
+          </>
+        }
+      >
+        <button onClick={onClose}>{t('Kapat')}</button>
+      </ModalFooter>
       <div className="row" style={{ marginBottom: 8 }}>
         <div className="seg" style={{ padding: 0, flex: 1, maxWidth: 360 }}>
           <button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}>
@@ -238,17 +256,6 @@ function SkillViewer({ skill, onClose, onChanged }: { skill: SkillView; onClose:
             {t('Kullanım kuralları')}
           </button>
         </div>
-        <span className="spacer" />
-        {skill.url && (
-          <a className="muted small" href={skill.url} target="_blank" rel="noreferrer">
-            {t('kaynak')}
-          </a>
-        )}
-        {skill.origin === 'user' && (
-          <button className="ghost danger with-icon" onClick={remove}>
-            <Trash2 /> {t('Sil')}
-          </button>
-        )}
       </div>
       {tab === 'usage' && <UsageEditor skill={skill} onChanged={onChanged} />}
       <div className="skill-viewer" style={{ display: tab === 'files' ? undefined : 'none' }}>
