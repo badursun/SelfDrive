@@ -233,6 +233,12 @@ export async function applySelfUpdate() {
   if (applying && !applying.error) throw new Error(t('Güncelleme zaten sürüyor'));
   const b = build();
   try {
+    // A released version can be rebuilt without new code. Nothing would switch or restart in updateInstalled();
+    // pausing projects and writing a restart plan here would leave both stuck until the next daemon boot.
+    if (b.installed && check.latest?.commit && check.latest.commit === b.commit) {
+      step(null);
+      return;
+    }
     if (!b.installed) {
       // pull and build while agents keep working: a running daemon does not reload code, the restart does
       await updateCheckout();
