@@ -310,3 +310,40 @@ test('a failed update inside a safe restart leaves no restart plan and no stuck 
   assert.match(updateState().detail, /download failed/);
   assert.equal(existsSync(join(home, 'restart-plan.json')), false);
 });
+
+test('a local release is not offered to a peer when the mesh cannot serve it', async () => {
+  const { existsSync, mkdirSync, rmSync } = await import('node:fs');
+  const server = createServer((req, res) => {
+    if (req.headers['x-selfdrive-peer'] !== 'tok-mesh-off') return (res.writeHead(401), res.end('{}'));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ selfdrive: true, proto: 1, id: 'mesh-off', name: 'Mesh Off', version: '0.2.9', installed: true }));
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const peersFile = join(home, 'peers.json');
+  const nodeFile = join(home, 'node.json');
+  const bundle = join(home, 'releases', 'mesh-off-bundle');
+  const originalPeers = readFileSync(peersFile, 'utf8');
+  const originalNode = existsSync(nodeFile) ? readFileSync(nodeFile, 'utf8') : null;
+  try {
+    mkdirSync(join(home, 'releases'), { recursive: true });
+    mkdirSync(bundle, { recursive: true });
+    writeFileSync(join(bundle, 'manifest.json'), JSON.stringify({ name: 'selfdrive', version: '0.2.10', commit: 'mesh-off-commit', builtAt: Date.now() + 60_000, node: { version: 'v24', files: {} }, bundles: {} }));
+    writeFileSync(peersFile, JSON.stringify([{ id: 'mesh-off', name: 'Mesh Off', url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, via: 'tailscale', token: 'tok-mesh-off', grant: 'x', addedAt: 9 }]));
+    mesh.saveNode({ enabled: false, publicUrl: null });
+    await mesh.checkPeers();
+    rc.setLatestForTest({ version: '0.2.9', commit: 'public', notes: '', url: '' });
+    assert.deepEqual(rc.releaseView().peers, [], 'a disabled mesh cannot advertise its local bundle');
+
+    mesh.saveNode({ enabled: true, publicUrl: 'https://here.example.com' });
+    const peers = rc.releaseView().peers;
+    assert.deepEqual(peers.map((p) => p.id), ['mesh-off'], 'control: an enabled mesh serves the local bundle');
+    assert.equal(peers[0].canUpdate, true);
+  } finally {
+    writeFileSync(peersFile, originalPeers, { mode: 0o600 });
+    if (originalNode === null) rmSync(nodeFile, { force: true });
+    else writeFileSync(nodeFile, originalNode, { mode: 0o600 });
+    rmSync(bundle, { recursive: true, force: true });
+    server.closeAllConnections();
+    server.close();
+  }
+});

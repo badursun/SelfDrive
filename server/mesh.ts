@@ -395,6 +395,12 @@ export function latestRelease(): { dir: string; manifest: Manifest } | null {
   return best;
 }
 
+/** Whether createInvite() could actually hand this machine's release bundle to a paired machine. */
+export function canServeRelease(): boolean {
+  const n = node();
+  return !!n.enabled && !!(listening || n.publicUrl) && !!latestRelease();
+}
+
 /** One-time install invitations: a token for downloading, and a pairing code the new machine uses at the end. */
 const invites = new Map<string, { expires: number; code: string; url: string }>();
 const INVITE_MS = 30 * 60_000;

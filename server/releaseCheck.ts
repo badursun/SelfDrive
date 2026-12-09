@@ -90,7 +90,7 @@ const notice = () => db.kv.get<Notice>('releaseNotice') ?? {};
 const peerNoticeKey = (peers: PeerOutdated[]) => `peers:${peers.map((p) => `${p.id}@${p.version}`).sort().join(',')}`;
 /** The version peerSafeUpdate can actually serve: this machine's bundle only when it beats the published one. */
 const peerSourceVersion = (latest: LatestRelease | null) => {
-  const local = mesh.latestRelease();
+  const local = mesh.canServeRelease() ? mesh.latestRelease() : null;
   return local && (!latest || compareVersions(local.manifest.version, latest.version) > 0) ? local.manifest.version : latest?.version ?? null;
 };
 
