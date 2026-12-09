@@ -347,13 +347,13 @@ export function peerSafeUpdate(peerId: string) {
         const st = await call<{ job: { state: string; step: string; error?: string } | null; build: { commit: string | null } }>('/system/self-update', {
           timeoutMs: 8000,
         }).catch(() => null);
-        if (st?.build.commit === target) {
-          back = true;
-          break;
-        }
         if (st?.job?.state === 'error') {
           const why = st.job.error ?? st.job.step;
           throw new Error(from === RELEASE_BASE ? why : `${why} (${t('o makine bu makineden indiremedi; sürüm yayımlanınca GitHub\'dan alır')})`);
+        }
+        if (st?.build.commit === target) {
+          back = true;
+          break;
         }
         peerStep(peerId, { step: st?.job ? st.job.step : t('yeniden başlıyor…') });
       }

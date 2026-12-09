@@ -222,6 +222,69 @@ test('a failed peer resume is reported instead of marking the update done', asyn
   }
 });
 
+test('a peer update error is reported even when the target build is already present', async () => {
+  const targetCommit = 'errorcommit';
+  const mode = { value: 'control' };
+  const state = { hold: null as null | { state: string }, gets: 0 };
+  const send = (res: any, code: number, value: unknown) => (res.writeHead(code, { 'content-type': 'application/json' }), res.end(JSON.stringify(value)));
+  const server = createServer((req, res) => {
+    const key = req.url ?? '';
+    if (key === '/mesh/hello') return send(res, 200, { selfdrive: true, proto: 1, id: 'peer-error', name: 'Error Peer', version: '99.0.0', build: targetCommit, installed: true });
+    if (key === '/mesh/api/projects') {
+      if (state.hold?.state === 'pausing') state.hold = { state: 'paused' };
+      return send(res, 200, [{ id: 'p1', name: 'Project', running: true, hold: state.hold }]);
+    }
+    if (key === '/mesh/api/projects/p1/hold') return (state.hold = { state: 'pausing' }), send(res, 200, { ok: true });
+    if (key === '/mesh/api/projects/p1/unhold') return (state.hold = null), send(res, 200, { ok: true });
+    if (key === '/mesh/api/system/self-update' && req.method === 'POST') return send(res, 200, { state: 'running' });
+    if (key === '/mesh/api/system/self-update' && req.method === 'GET') {
+      state.gets++;
+      if (mode.value === 'control') {
+        const ready = state.gets >= 2;
+        return send(res, 200, { job: ready ? { state: 'restarting', step: 'restarting' } : { state: 'running', step: 'updating' }, build: { commit: ready ? targetCommit : 'old' } });
+      }
+      return send(res, 200, { job: { state: 'error', step: 'failed', error: 'switch failed' }, build: { commit: targetCommit } });
+    }
+    return send(res, 404, { error: 'no' });
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+  const peersFile = join(home, 'peers.json');
+  const originalPeers = readFileSync(peersFile, 'utf8');
+  const settle = async () => {
+    for (let i = 0; i < 400; i++) {
+      const job = rc.releaseView().peerJobs['peer-error'];
+      if (job && job.state !== 'running') return job;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error('peer error job did not settle');
+  };
+  try {
+    writeFileSync(
+      peersFile,
+      JSON.stringify([...JSON.parse(originalPeers), { id: 'peer-error', name: 'Error Peer', url: `http://127.0.0.1:${port}`, via: 'tailscale', token: 'tok-error', grant: 'x', addedAt: 5 }]),
+    );
+    rc.setLatestForTest({ version: '99.0.0', commit: targetCommit, notes: '', url: '' });
+
+    rc.peerSafeUpdate('peer-error');
+    const control = await settle();
+    assert.equal(control.state, 'done', control.error);
+    assert.equal(state.hold, null, 'control: successful update resumes the peer');
+
+    state.hold = null;
+    state.gets = 0;
+    mode.value = 'target';
+    rc.peerSafeUpdate('peer-error');
+    const job = await settle();
+    assert.equal(job.state, 'error', 'a peer-reported error must fail the update even if the build commit matches');
+    assert.match(job.error ?? '', /switch failed/, 'the peer error must be reported');
+  } finally {
+    writeFileSync(peersFile, originalPeers);
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('a failed update inside a safe restart leaves no restart plan and no stuck state', async () => {
   const { existsSync } = await import('node:fs');
   const { safeRestart, updateState } = await import('../../server/safeRestart.ts');
