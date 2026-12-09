@@ -190,6 +190,15 @@ export abstract class AgentRuntime {
     });
   }
 
+  /** Deny everything still open when the process behind the agent is stopped. */
+  denyApprovals() {
+    for (const a of [...this.approvals.values()]) {
+      const deny = a.options.find((o) => o.kind === 'deny') ?? a.options.find((o) => /^(deny|decline)$/i.test(o.id));
+      if (deny) this.resolveApproval(a.id, deny.id);
+      else this.rejectApproval(a.id, new Error(`${this.host.role}: approval could not be denied`));
+    }
+  }
+
   /** Approve or refuse everything still open (full-auto switched on while something was waiting). */
   autoResolveAll() {
     for (const a of [...this.approvals.values()]) {
