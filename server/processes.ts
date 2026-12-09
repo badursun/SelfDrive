@@ -136,7 +136,7 @@ function loadKnown(): Map<number, Known> {
 }
 
 function saveKnown(m: Map<number, Known>) {
-  const key = JSON.stringify([...m.entries()].map(([pid, k]) => [pid, k.start, k.leftAt]));
+  const key = JSON.stringify([...m.entries()].map(([pid, k]) => [pid, k.projectId, k.role, k.start, k.leftAt]));
   if (key === knownKey) return;
   knownKey = key;
   try {
@@ -286,7 +286,11 @@ export async function collectProcesses() {
         const k = known.get(row.pid);
         const start = startOf(row, now);
         if (!k || Math.abs(k.start - start) > START_SLACK_MS) known.set(row.pid, { projectId: rt.project.id, role, start, leftAt: null });
-        else k.leftAt = null;
+        else {
+          k.projectId = rt.project.id;
+          k.role = role;
+          k.leftAt = null;
+        }
       }
       if (root) {
         nextOwners.set(root, rt.project.id);
