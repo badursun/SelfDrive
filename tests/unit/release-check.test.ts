@@ -121,6 +121,23 @@ test('skipping an outdated peer notice survives a peer-list reorder', async () =
   }
 });
 
+test('no peer update is offered when no newer source can be served', async () => {
+  db.globalSettings.set({ ...db.globalSettings.get(), updateCheck: true });
+  db.kv.set('releaseNotice', {});
+  await mesh.checkPeers();
+
+  rc.setLatestForTest({ version: '99.0.0', commit: 'newcommit', notes: '', url: '' });
+  let v = rc.releaseView();
+  assert.equal(v.peers.length, 1, 'control: a peer behind the published release is offered');
+  assert.equal(v.peers[0].canUpdate, true, 'control: a reachable installed peer can update');
+
+  // This is a source checkout with no release bundle: GitHub is the only source, and the peer already has it.
+  rc.setLatestForTest({ version: '0.2.6', commit: 'oldcommit', notes: '', url: '' });
+  v = rc.releaseView();
+  assert.equal(v.newer, false, 'control: the published release is not newer than this checkout');
+  assert.equal(v.peers.length, 0, 'no peer update may be offered without a newer source');
+});
+
 test('a paired machine behind the release: paused, updated, back on the new build, resumed', async () => {
   rc.setLatestForTest({ version: '99.0.0', commit: 'newcommit', notes: '', url: '' });
   await mesh.checkPeers();

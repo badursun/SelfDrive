@@ -88,6 +88,11 @@ interface Notice {
 }
 const notice = () => db.kv.get<Notice>('releaseNotice') ?? {};
 const peerNoticeKey = (peers: PeerOutdated[]) => `peers:${peers.map((p) => `${p.id}@${p.version}`).sort().join(',')}`;
+/** The version peerSafeUpdate can actually serve: this machine's bundle only when it beats the published one. */
+const peerSourceVersion = (latest: LatestRelease | null) => {
+  const local = mesh.latestRelease();
+  return local && (!latest || compareVersions(local.manifest.version, latest.version) > 0) ? local.manifest.version : latest?.version ?? null;
+};
 
 export interface PeerOutdated {
   id: string;
@@ -120,11 +125,11 @@ export function releaseView(): ReleaseView {
   const enabled = db.globalSettings.get().updateCheck !== false;
   const latest = check.latest;
   const newer = !!latest && compareVersions(latest.version, b.version) > 0;
-  const target = latest && compareVersions(latest.version, b.version) > 0 ? latest.version : b.version;
+  const target = peerSourceVersion(latest);
   const peers: PeerOutdated[] = mesh
     .peers()
     .map(mesh.view)
-    .filter((p) => p.online && p.version && compareVersions(target, p.version) > 0)
+    .filter((p) => !!target && p.online && !!p.version && compareVersions(target, p.version) > 0)
     .map((p) => ({ id: p.id, name: p.name, version: p.version ?? null, canUpdate: !!(p.canReach && p.installed) }));
   const n = notice();
   const what = newer ? latest!.version : peers.length ? peerNoticeKey(peers) : null;
