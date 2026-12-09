@@ -23,7 +23,7 @@ const host = {
   onStatus() {}, onChat() {}, onChatDelta() {}, onPty() {}, onTurnStart() {},
   onCompact() {}, onEvent() {}, onLimit() {}, onFailure(f) { failureKinds.push(f.kind); }, onSubagent() {},
   onTurnEnd(info) { turnEnds.push(info); },
-  termSize: null, onToolDone() {}, runningSubagents: () => 0,
+  termSize: null, onToolDone() {}, runningSubagents: () => 0, turnSettled: () => false,
   autoApprove: false, livePermission: 'auto', pendingRestart: false,
 };
 const { ClaudeStreamAgent } = await import(process.env.SD_MODULE);
@@ -105,7 +105,7 @@ const host = {
   onStatus() {}, onChat() {}, onChatDelta() {}, onPty() {}, onTurnStart() {},
   onCompact() {}, onEvent() {}, onLimit() {}, onFailure(f) { failures.push(f.kind); }, onSubagent() {},
   onTurnEnd(info) { turnEnds.push(info); },
-  termSize: null, onToolDone() {}, runningSubagents: () => 0,
+  termSize: null, onToolDone() {}, runningSubagents: () => 0, turnSettled: () => false,
   autoApprove: false, livePermission: 'auto', pendingRestart: false,
 };
 const { ClaudeStreamAgent } = await import(process.env.SD_MODULE);

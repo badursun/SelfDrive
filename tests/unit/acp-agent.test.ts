@@ -34,7 +34,7 @@ const harness = () => {
     onFailure() {},
     onSubagent() {},
     onToolDone() {},
-    runningSubagents: () => 0,
+    runningSubagents: () => 0, turnSettled: () => false,
     saveSession() {},
   };
   const agent = new (AcpAgent as any)(host, { adapter: 'custom', model: null, effort: null, permission: 'default' }, '/bin/true', []);
@@ -97,7 +97,7 @@ test('a failed first ACP prompt keeps the system brief for the retry', async () 
       onFailure: (f: any) => failures.push(f),
       onSubagent() {},
       onToolDone() {},
-      runningSubagents: () => 0,
+      runningSubagents: () => 0, turnSettled: () => false,
       saveSession() {},
     };
     const agent = new (AcpAgent as any)(host, { adapter: 'custom', model: null, effort: null, permission: 'default' }, '/bin/true', []);

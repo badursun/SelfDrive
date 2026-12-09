@@ -21,7 +21,7 @@ import * as mail from './mail.ts';
 import { phaseStatus, reworkCount } from './phases.ts';
 import { recordClosure } from './gitpoints.ts';
 import { ACCEPTED_MESSAGE, CANCELLED_MESSAGE, NUDGE_MESSAGE, planMessage, reviseMessage, stacksMessage } from './planning.ts';
-import { checkpoint, criteriaOf, observe, runChecks, type Checkpoint, type ToolEntry } from './verify.ts';
+import { checkpoint, criteriaOf, observe, runChecks, tickCriteria, type Checkpoint, type ToolEntry } from './verify.ts';
 import {
   ROLE_VIEW,
   ROLES,
@@ -225,6 +225,7 @@ export class ProjectRuntime {
         if (log.length > 800) log.splice(0, log.length - 800);
       },
       runningSubagents: () => db.subagents.list(rt.project.id, 100).filter((s) => s.role === role && s.status === 'running').length,
+      turnSettled: () => (role === 'developer' && (this.devTurn.reported || this.devTurn.asked)) || this.deliverable(role).some((m) => m.wake),
     };
   }
 
@@ -731,14 +732,22 @@ export class ProjectRuntime {
     }
   }
 
-  private async pumpOnce(role: Role) {
-    let pending = db.messages.pending(this.project.id, role);
+  /** Messages waiting for a role that may go in now. */
+  private deliverable(role: Role): AgentMessage[] {
+    const pending = db.messages.pending(this.project.id, role);
     // Paused: only the user's own words and the pause notice itself get through; the rest waits for resume.
     // A generated wake is posted with sender 'user' so it can start a stopped agent, but its kind is 'system':
     // wake-ups are held during a pause, unlike a message the user actually wrote.
-    if (this.project.hold) pending = pending.filter((m) => (m.sender === 'user' && m.kind !== 'system') || isPauseNotice(m));
+    return this.project.hold ? pending.filter((m) => (m.sender === 'user' && m.kind !== 'system') || isPauseNotice(m)) : pending;
+  }
+
+  private async pumpOnce(role: Role) {
+    const pending = this.deliverable(role);
     if (!pending.length) return;
     const agent = this.agents[role];
+    // The turn is only held open by background commands (a wait loop, a dev server): new work ends it, and the
+    // agent goes idle and pumps again. The commands keep running.
+    if (agent?.state === 'working' && pending.some((m) => m.wake) && agent.endBackgroundWait?.('new work is waiting')) return;
     const fromUser = pending.some((m) => m.sender === 'user' && m.wake);
     if (!agent) {
       const worth = pending.some((m) => m.wake);
@@ -1250,6 +1259,9 @@ export class ProjectRuntime {
     const LABEL = { pass: 'ACCEPTED', fail: 'FIX REQUIRED', needs_evidence: 'EVIDENCE MISSING' } as const;
     this.event('verify', `#${taskId} ${LABEL[verdict]} (${by})`);
     db.tasks.comment(taskId, by, `Verification ${LABEL[verdict]}: ${summary}${criteria.length ? `\n${criteria.map((c) => `- [${c.ok ? 'x' : ' '}] ${c.item}${c.note ? ` — ${c.note}` : ''}`).join('\n')}` : ''}`);
+    // the board's checklist shows what the verdict found, criterion by criterion
+    const ticked = tickCriteria(t.description, criteria, verdict === 'pass');
+    if (ticked !== t.description) db.tasks.update(taskId, { description: ticked }, by);
     const blocker = verdict === 'pass' ? this.closeBlocker(taskId) : 'failed';
     if (verdict === 'pass' && !blocker) {
       if (t.status !== 'done') this.setTaskStatus(t, 'done', by);

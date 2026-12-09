@@ -36,7 +36,7 @@ function harness() {
     onFailure: (f: any) => failures.push(f),
     onSubagent() {},
     onToolDone: (t: any) => tools.push(t),
-    runningSubagents: () => 0,
+    runningSubagents: () => 0, turnSettled: () => false,
     saveSession() {},
   };
   const agent = new (CodexAppServerAgent as any)(host, { adapter: 'codex', model: null, effort: null, permission: 'auto' }, '/bin/true');

@@ -53,6 +53,8 @@ export interface AgentHost {
   onToolDone(t: { name: string; detail: string; output: string; ok: boolean | null; files: string[] }): void;
   /** Subagents this agent started that have not finished yet. */
   runningSubagents(): number;
+  /** The turn has nothing left to wait for: the agent reported or asked, or new work is waiting for it. */
+  turnSettled(): boolean;
   /** Full-auto: approvals resolve themselves with their autoOption. */
   readonly autoApprove: boolean;
   /** The permission preset currently chosen in the UI (may be newer than the one the process was launched with). */
@@ -95,6 +97,11 @@ export abstract class AgentRuntime {
   /** Hook calls from the CLI (Claude hooks, Codex notify). A returned value is sent back to the hook as JSON. */
   handleHook(_event: string, _payload: any): unknown {
     return undefined;
+  }
+
+  /** A turn kept open only by background commands ends now (true if there was one). */
+  endBackgroundWait(_why: string): boolean {
+    return false;
   }
 
   /** OS process id of the agent itself, for the process view. */

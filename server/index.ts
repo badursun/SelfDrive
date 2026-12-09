@@ -29,6 +29,7 @@ import { buildReport, markSeen, startReports, storedReports } from './report.ts'
 import { pointDiff, revertPoint, taskPoints } from './gitpoints.ts';
 import { broadcastGlobal, caffeinated, updateCaffeinate } from './caffeinate.ts';
 import * as db from './db.ts';
+import { tickCriteria } from './verify.ts';
 import * as mesh from './mesh.ts';
 import { buildMcpServer, toolsFor, validateTriggerMatch } from './mcp.ts';
 import { disposeAll, disposeRuntime, lookupAgentToken, onAnyAgentStatus, runtime } from './orchestrator.ts';
@@ -1393,6 +1394,10 @@ startMetrics();
 startUsage();
 startWatchdog();
 startReleaseCheck();
+{
+  const n = db.backfillCriteriaTicks(tickCriteria);
+  if (n) console.log(`[selfdrive] ticked the acceptance checklists of ${n} done task(s) from their verdicts`);
+}
 startReports();
 mesh.startMesh(app, onUpgrade);
 mail.onDeliver((projectId, t, it) => runtime(projectId).deliverMail(t, it));

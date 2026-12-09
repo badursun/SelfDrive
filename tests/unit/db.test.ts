@@ -106,3 +106,24 @@ test('malformed global settings fall back to defaults instead of crashing', () =
     raw.close();
   }
 });
+test('done tasks closed before ticking get their checklist ticked from the accepted verdict, once', async () => {
+  const db = await import('../../server/db.ts');
+  const { tickCriteria } = await import('../../server/verify.ts');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const p = db.projects.create('backfill-ticks', mkdtempSync(`${tmpdir()}/sd-bf-`), (db as any).projects.list()[0]?.settings ?? ({} as any));
+  const mk = (status: any, description: string) => db.tasks.create(p.id, { title: 't', description, status }, 'manager');
+  const accepted = mk('done', '- [ ] A\n- [ ] B');
+  const byHand = mk('done', '- [x] A\n- [ ] B');
+  const noVerdict = mk('done', '- [ ] A');
+  const open = mk('review', '- [ ] A');
+  for (const t of [accepted, byHand, open])
+    db.evidence.add(p.id, { taskId: t.id, kind: 'verdict', by: 'auditor', data: { verdict: 'pass', summary: '', criteria: [{ item: 'A', ok: true }, { item: 'B', ok: false }] } });
+  assert.equal(db.backfillCriteriaTicks(tickCriteria) >= 1, true);
+  assert.equal(db.tasks.get(accepted.id)!.description, '- [x] A\n- [ ] B', 'verdict results, unmet stays open');
+  assert.equal(db.tasks.get(byHand.id)!.description, '- [x] A\n- [ ] B', 'a hand-ticked list is left alone');
+  assert.equal(db.tasks.get(noVerdict.id)!.description, '- [ ] A', 'no accepted verdict, nothing to go on');
+  assert.equal(db.tasks.get(open.id)!.description, '- [ ] A', 'only done tasks');
+  db.tasks.update(accepted.id, { description: '- [ ] A\n- [ ] B' });
+  assert.equal(db.backfillCriteriaTicks(tickCriteria), 0, 'runs once per database');
+});

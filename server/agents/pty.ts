@@ -44,6 +44,8 @@ const MAX_ROWS = 100;
  * of them finishes (a backgrounded test run), but a dev server or a watcher never does, and holding the turn for it
  * would leave the agent "working" forever with every message queued behind it. Mutable for tests.
  */
+/** Background task kinds that only wait on a command (Claude Code's background_tasks `type`). */
+const WAITERS = new Set(['shell', 'monitor']);
 const RESUMES_TURN = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'PreCompact', 'Stop', 'StopFailure']);
 export const BACKGROUND_SHELL_GRACE = { ms: Number(process.env.SELFDRIVE_BG_SHELL_GRACE_MS) || 10 * 60_000 };
 const OPTION_LINE = /^\s*(❯|›|>)?\s*(\d+\.\s*)?(Yes|No)\b/i;
@@ -80,6 +82,8 @@ export class PtyAgent extends AgentRuntime {
   private quietTimer: NodeJS.Timeout | null = null;
   private dialogTimer: NodeJS.Timeout | null = null;
   private shellTimer: NodeJS.Timeout | null = null;
+  /** The turn's Stop came with only background commands left: what they are and the turn's last words. */
+  private bgWait: { what: string; last: () => string | null } | null = null;
   private openDialog: string | null = null;
   private lastInjectAt = 0;
   private stopping = false;
@@ -256,6 +260,19 @@ export class PtyAgent extends AgentRuntime {
   private clearShellTimer() {
     if (this.shellTimer) clearTimeout(this.shellTimer);
     this.shellTimer = null;
+    this.bgWait = null;
+  }
+
+  /** Ends a turn that only background commands keep open (grace over, or new work is waiting for the agent). */
+  override endBackgroundWait(why: string): boolean {
+    const w = this.bgWait;
+    if (!this.shellTimer || !w) return false;
+    this.clearShellTimer();
+    if (this.state !== 'working') return false;
+    this.host.onEvent('agent', `${this.host.role}: turn over (${why}); background command(s) left running: ${w.what}`);
+    this.becomeIdle();
+    this.host.onTurnEnd({ lastMessage: w.last(), reason: 'stop hook (background commands left running)' });
+    return true;
   }
 
   async stop() {
@@ -387,7 +404,8 @@ export class PtyAgent extends AgentRuntime {
         // Newer CLIs report their own background list; it is authoritative for the turn. The DB rows are the
         // fallback for older CLIs — and `max` would let a stale row (a missed SubagentStop) pin the turn forever.
         const listed: any[] | null = Array.isArray(p?.background_tasks) ? p.background_tasks : null;
-        const shells = listed ? listed.filter((b) => b?.type === 'shell') : [];
+        // Commands and monitors only wait on something; subagents do real work and keep the turn open.
+        const shells = listed ? listed.filter((b) => WAITERS.has(b?.type)) : [];
         const bg = listed ? listed.length - shells.length : this.host.runningSubagents();
         const last = () => (typeof p?.last_assistant_message === 'string' ? p.last_assistant_message : lastAssistantFromTranscript(p?.transcript_path));
         const kinds = (listed ?? []).map((b) => `${b?.type ?? '?'} "${String(b?.description || b?.command || b?.id || '').slice(0, 60)}"`).join('; ');
@@ -397,17 +415,20 @@ export class PtyAgent extends AgentRuntime {
           break;
         }
         if (shells.length) {
-          // Only shell commands left: wait a while for one to finish and wake Claude, then call the turn over.
-          this.setState('working', t('arka planda {n} iş sürüyor', { n: shells.length }));
           const what = shells.map((b) => String(b?.description || b?.command || b?.id || 'shell').slice(0, 80)).join('; ');
-          this.host.onEvent('agent', `${this.host.role}: only background commands left (${what}); the turn ends in ${Math.round(BACKGROUND_SHELL_GRACE.ms / 60_000)} min unless Claude resumes`);
-          this.shellTimer = setTimeout(() => {
-            this.shellTimer = null;
-            if (this.state !== 'working') return;
-            this.host.onEvent('agent', `${this.host.role}: turn over; background command(s) left running: ${what}`);
+          // The agent already reported (or asked), or new work is waiting for it: a command still running in the
+          // background (often a wait loop) must not keep the others waiting. It goes on; the turn is over.
+          if (this.host.turnSettled()) {
+            this.host.onEvent('agent', `${this.host.role}: turn over; work reported or waiting, background command(s) left running: ${what}`);
             this.becomeIdle();
-            this.host.onTurnEnd({ lastMessage: last(), reason: 'stop hook (background commands left running)' });
-          }, BACKGROUND_SHELL_GRACE.ms);
+            this.host.onTurnEnd({ lastMessage: last(), reason: 'stop hook (settled, background commands left running)' });
+            break;
+          }
+          // Only commands left: wait a while for one to finish and wake Claude, then call the turn over.
+          this.setState('working', t('arka planda {n} iş sürüyor', { n: shells.length }));
+          this.bgWait = { what, last };
+          this.host.onEvent('agent', `${this.host.role}: only background commands left (${what}); the turn ends in ${Math.round(BACKGROUND_SHELL_GRACE.ms / 60_000)} min unless Claude resumes`);
+          this.shellTimer = setTimeout(() => this.endBackgroundWait('grace period over'), BACKGROUND_SHELL_GRACE.ms);
           break;
         }
         this.becomeIdle();

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
-import { checkpoint, observe, runChecks } from '../../server/verify.ts';
+import { checkpoint, observe, runChecks, tickCriteria } from '../../server/verify.ts';
 
 const cwd = mkdtempSync(join(tmpdir(), 'sd-verify-'));
 const gitEnv = {
@@ -205,4 +205,30 @@ test('observe does not report a reverted pre-existing edit as a deletion', async
     ['D old-untracked.txt', 'M tracked.txt'],
     'the reverted file still exists (M); only the removed one is D',
   );
+});
+
+test('a verdict ticks the checklist lines of the task it checked', () => {
+  const desc = 'Goal: login\n\n- [ ] Form shows **email** and password\n- [ ] Wrong password shows an error.\n  - [ ] Session survives reload\nNotes: - [ ] not a criterion? yes it is not, no leading dash';
+  // by text (markdown and trailing punctuation ignored), one criterion not met
+  const byText = tickCriteria(desc, [
+    { item: 'Wrong password shows an error', ok: true },
+    { item: 'form shows email and password', ok: true },
+    { item: 'Session survives reload', ok: false },
+  ], false);
+  assert.match(byText, /^- \[x\] Form shows \*\*email\*\* and password$/m);
+  assert.match(byText, /^- \[x\] Wrong password shows an error\.$/m);
+  assert.match(byText, /^  - \[ \] Session survives reload$/m, 'indentation kept, unmet stays open');
+  assert.match(byText, /^Notes: - \[ \] not a criterion/m, 'prose is not touched');
+
+  // reworded by the auditor: same count, so by position
+  const byOrder = tickCriteria(desc, [{ item: 'a', ok: true }, { item: 'b', ok: false }, { item: 'c', ok: true }], false);
+  assert.deepEqual(byOrder.match(/\[[ x]\](?= \S)/g)?.slice(0, 3), ['[x]', '[ ]', '[x]']);
+
+  // a pass with no per-criterion list: the task was accepted as a whole
+  assert.equal((tickCriteria(desc, [], true).match(/\[x\]/g) ?? []).length, 3);
+  // a failure with no list changes nothing
+  assert.equal(tickCriteria(desc, [], false), desc);
+  // an explicitly unmet criterion stays open even on a pass
+  assert.match(tickCriteria(desc, [{ item: 'Session survives reload', ok: false }], true), /^  - \[ \] Session survives reload$/m);
+  assert.equal(tickCriteria('no checklist', [{ item: 'x', ok: true }], true), 'no checklist');
 });

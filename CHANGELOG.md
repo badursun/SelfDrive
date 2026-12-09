@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.9
+
+- **A wait loop no longer holds up the team:** when the developer has reported (or asked a question) and only a
+  background command or monitor is left running (a "wait until tests finish" loop, a dev server), its turn ends right
+  away and the manager gets the report. New work for an agent also ends a turn that only background commands keep
+  open. The commands keep running. Before, a monitor could keep the turn open indefinitely.
+- **Kanban checklists are ticked:** the auditor's per-criterion verdict is now written onto the task's "- [ ]" lines,
+  so a finished task shows what was checked; a criterion judged not met stays open. Done tasks from before are ticked
+  once from their recorded accepted verdicts at start (a list you ticked by hand is left alone).
+
 ## 0.2.8
 
 - **"New version" banner:** SelfDrive looks for the latest release at start and every 6 hours (Settings > System,

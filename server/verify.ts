@@ -246,6 +246,42 @@ export function criteriaOf(description: string): string[] {
     .filter((x): x is string => !!x);
 }
 
+const CHECK_LINE = /^(\s*[-*]\s*\[)([ xX])(\]\s+)(.+)$/;
+const normCriterion = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[`*_]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[.;:,]+$/, '')
+    .trim();
+
+/**
+ * Writes a verdict's per-criterion results back onto the "- [ ] …" lines of a description, so the board shows what
+ * was checked. Lines are matched by text, else by position when the counts agree. On a pass, a line the verdict
+ * did not mention is ticked (the task was accepted as a whole); a criterion the verdict marked not met stays open.
+ */
+export function tickCriteria(description: string, results: { item: string; ok: boolean }[], pass: boolean): string {
+  const lines = description.split('\n');
+  const checks = lines.flatMap((l, i) => {
+    const m = l.match(CHECK_LINE);
+    return m ? [{ i, m, key: normCriterion(m[4]) }] : [];
+  });
+  if (!checks.length) return description;
+  const mark = new Map<number, boolean>();
+  const left = results.filter((r) => {
+    const c = checks.find((c) => !mark.has(c.i) && c.key === normCriterion(r.item));
+    if (c) mark.set(c.i, r.ok);
+    return !c;
+  });
+  if (left.length && results.length === checks.length) checks.forEach((c, k) => mark.has(c.i) || mark.set(c.i, results[k].ok));
+  for (const c of checks) {
+    const ok = mark.get(c.i) ?? (pass ? true : null);
+    if (ok === null) continue;
+    lines[c.i] = `${c.m[1]}${ok ? 'x' : ' '}${c.m[3]}${c.m[4]}`;
+  }
+  return lines.join('\n');
+}
+
 /** Exit status from a Codex command output ("Exit code: 1", "Process exited with code 0"). */
 export function exitFromOutput(out: string): boolean | null {
   const m = out.match(/(?:exit(?:ed)?(?: with)? code[:\s]+|exit status[:\s]+)(-?\d+)/i);

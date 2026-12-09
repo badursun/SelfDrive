@@ -1423,6 +1423,51 @@ test('background shell commands hold the turn only for a grace period; subagents
   }
 });
 
+test('a wait loop left in the background does not hold a reported turn or new work', async () => {
+  const { PtyAgent, BACKGROUND_SHELL_GRACE } = await import('../../server/agents/pty.ts');
+  const saved = BACKGROUND_SHELL_GRACE.ms;
+  BACKGROUND_SHELL_GRACE.ms = 60_000; // only an early end can finish these turns within the test
+  const setup = (name: string) => {
+    const p = db.projects.create(name, join(home, name), settings());
+    const rt = runtime(p.id) as any;
+    const ends: any[] = [];
+    const host = rt.host('developer');
+    host.onTurnEnd = (info: any) => ends.push(info);
+    const agent = new PtyAgent(host, { adapter: 'claude', model: null, effort: null, permission: 'auto' }, { cmd: '/bin/true', args: [], completion: 'claude-hooks' });
+    rt.agents.developer = agent;
+    return { p, rt, agent, ends };
+  };
+  const loop = { id: 'b1', type: 'shell', status: 'running', description: 'Wait until test-affected finishes', command: 'while pgrep -f test-affected; do sleep 5; done' };
+  const monitor = { id: 'm1', type: 'monitor', status: 'running', description: 'Wait for make ci to finish' };
+  const ids: string[] = [];
+  try {
+    const control = setup('bg-wait-control');
+    ids.push(control.p.id);
+    control.agent.handleHook('Stop', { session_id: 's', background_tasks: [loop, monitor], last_assistant_message: 'waiting for tests' });
+    assert.equal(control.agent.state, 'working', 'control: no report and nothing waiting, the command may still wake Claude');
+    assert.equal(control.ends.length, 0);
+
+    const reported = setup('bg-wait-reported');
+    ids.push(reported.p.id);
+    reported.rt.devTurn.reported = true;
+    reported.agent.handleHook('Stop', { session_id: 's', background_tasks: [loop, monitor], last_assistant_message: 'reported #313' });
+    assert.equal(reported.agent.state, 'idle', 'after report, a wait loop/monitor must not keep the manager waiting');
+    assert.equal(reported.ends.length, 1);
+    assert.equal(reported.ends[0].lastMessage, 'reported #313');
+
+    const queued = setup('bg-wait-new-work');
+    ids.push(queued.p.id);
+    queued.agent.handleHook('Stop', { session_id: 's', background_tasks: [loop], last_assistant_message: 'waiting' });
+    assert.equal(queued.agent.state, 'working');
+    queued.rt.post({ sender: 'manager', recipient: 'developer', kind: 'task', text: 'next task' });
+    for (let i = 0; i < 20 && !queued.ends.length; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(queued.ends.length, 1, 'new work for the developer ends a turn held only by background commands');
+  } finally {
+    BACKGROUND_SHELL_GRACE.ms = saved;
+    for (const id of ids) await disposeRuntime(id);
+  }
+});
+
 test('a message is not typed into an open approval dialog', async () => {
   const project = db.projects.create('waiting-steer', mkdtempSync(join(tmpdir(), 'sd-waiting-steer-')), settings());
   const rt = runtime(project.id) as any;
@@ -1510,6 +1555,23 @@ test("a late answer to the user's list carries the question, its reason and its 
     await rt.answerAttention(a.id, 'Yes');
     const sent = db.messages.pending(p.id, 'manager').at(-1);
     assert.match(sent?.text ?? '', /Your reason then: P03 is done/, 'the delivered message is the full one');
+  } finally {
+    await disposeRuntime(p.id);
+  }
+});
+
+test('an accepted verdict leaves the task checklist ticked on the board', async () => {
+  const p = db.projects.create('verdict-ticks', join(home, 'verdict-ticks'), settings());
+  const rt = runtime(p.id) as any;
+  try {
+    const t = db.tasks.create(p.id, { title: 'Login', description: 'Goal\n- [ ] Form works\n- [ ] Error shown', status: 'review' }, 'manager');
+    rt.verifyTask('auditor', t.id, 'pass', 'ok', [
+      { item: 'Form works', ok: true },
+      { item: 'Error shown', ok: true },
+    ]);
+    const after = db.tasks.get(t.id)!;
+    assert.equal(after.description, 'Goal\n- [x] Form works\n- [x] Error shown');
+    assert.equal(after.status, 'done');
   } finally {
     await disposeRuntime(p.id);
   }

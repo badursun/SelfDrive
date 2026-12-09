@@ -112,7 +112,7 @@ test('Codex chains a user notify written with TOML literal strings', () => {
       onFailure() {},
       onSubagent() {},
       onToolDone() {},
-      runningSubagents: () => 0,
+      runningSubagents: () => 0, turnSettled: () => false,
       saveSession() {},
     };
     const args = (notifyLine: string) => {

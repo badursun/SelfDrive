@@ -548,6 +548,32 @@ const GLOBAL_DEFAULTS: GlobalSettings = {
 };
 
 /** Small JSON values that survive restarts (usage snapshots, …). */
+/**
+ * Once per database: done tasks closed before verdicts were written onto the checklist get their "- [ ]" lines
+ * ticked from the last accepted verdict. Only tasks with nothing ticked yet (a hand-ticked list is left alone).
+ * `tick` is verify.ts's tickCriteria (passed in, so this module does not import the verifier).
+ */
+export function backfillCriteriaTicks(tick: (d: string, r: { item: string; ok: boolean }[], pass: boolean) => string): number {
+  const KEY = 'migrated:criteria-ticks';
+  if (kv.get(KEY)) return 0;
+  const rows = db.prepare("SELECT id, project_id, description FROM tasks WHERE status = 'done' AND description LIKE '%[ ]%'").all() as Row[];
+  const last = db.prepare("SELECT data FROM evidence WHERE project_id = ? AND task_id = ? AND kind = 'verdict' ORDER BY id DESC");
+  const put = db.prepare('UPDATE tasks SET description = ? WHERE id = ?');
+  let n = 0;
+  for (const r of rows) {
+    if (/^\s*[-*]\s*\[[xX]\]\s+\S/m.test(r.description)) continue;
+    const pass = (last.all(r.project_id, r.id) as Row[]).map((e) => JSON.parse(e.data)).find((d) => d?.verdict === 'pass');
+    if (!pass) continue;
+    const next = tick(r.description, Array.isArray(pass.criteria) ? pass.criteria : [], true);
+    if (next !== r.description) {
+      put.run(next, r.id);
+      n++;
+    }
+  }
+  kv.set(KEY, { at: Date.now(), tasks: n });
+  return n;
+}
+
 export const kv = {
   get<T>(key: string): T | null {
     const r = db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as Row | undefined;
