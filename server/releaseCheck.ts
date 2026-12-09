@@ -87,6 +87,7 @@ interface Notice {
   snoozeUntil?: number;
 }
 const notice = () => db.kv.get<Notice>('releaseNotice') ?? {};
+const peerNoticeKey = (peers: PeerOutdated[]) => `peers:${peers.map((p) => `${p.id}@${p.version}`).sort().join(',')}`;
 
 export interface PeerOutdated {
   id: string;
@@ -126,7 +127,7 @@ export function releaseView(): ReleaseView {
     .filter((p) => p.online && p.version && compareVersions(target, p.version) > 0)
     .map((p) => ({ id: p.id, name: p.name, version: p.version ?? null, canUpdate: !!(p.canReach && p.installed) }));
   const n = notice();
-  const what = newer ? latest!.version : peers.length ? `peers:${peers.map((p) => `${p.id}@${p.version}`).join(',')}` : null;
+  const what = newer ? latest!.version : peers.length ? peerNoticeKey(peers) : null;
   const banner = enabled && !!what && n.skip !== what && !(n.snoozeUntil && n.snoozeUntil > Date.now());
   return {
     enabled,
@@ -147,7 +148,7 @@ export function releaseView(): ReleaseView {
 /** What the banner is about now, as one key: skipping it hides exactly this, not the next release. */
 export function noticeKey(v = releaseView()): string | null {
   if (v.newer && v.latest) return v.latest.version;
-  return v.peers.length ? `peers:${v.peers.map((p) => `${p.id}@${p.version}`).join(',')}` : null;
+  return v.peers.length ? peerNoticeKey(v.peers) : null;
 }
 
 export function dismiss(how: 'later' | 'skip') {

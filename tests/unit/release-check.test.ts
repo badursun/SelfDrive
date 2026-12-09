@@ -84,6 +84,43 @@ test('banner: shown for a newer release, hidden by "later" for a day and by "ski
   db.kv.set('releaseNotice', {});
 });
 
+test('skipping an outdated peer notice survives a peer-list reorder', async () => {
+  const peers = [
+    { id: 'order-a', name: 'A', via: 'tailscale', token: 'tok-order-a', grant: 'x', addedAt: 3 },
+    { id: 'order-b', name: 'B', via: 'tailscale', token: 'tok-order-b', grant: 'x', addedAt: 4 },
+  ];
+  const server = createServer((req, res) => {
+    const id = req.headers['x-selfdrive-peer'] === 'tok-order-a' ? 'order-a' : req.headers['x-selfdrive-peer'] === 'tok-order-b' ? 'order-b' : null;
+    res.writeHead(id ? 200 : 401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(id ? { selfdrive: true, proto: 1, id, name: id, version: '0.2.0', build: 'old', installed: true } : { error: 'unauthorized' }));
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const orderPort = (server.address() as { port: number }).port;
+  for (const p of peers) p.url = `http://127.0.0.1:${orderPort}`;
+  const peersFile = join(home, 'peers.json');
+  const original = readFileSync(peersFile, 'utf8');
+  const write = (list: typeof peers) => writeFileSync(peersFile, JSON.stringify(list, null, 2), { mode: 0o600 });
+  try {
+    rc.setLatestForTest({ version: rc.releaseView().current.version, commit: 'same', notes: '', url: '' });
+    db.kv.set('releaseNotice', {});
+    write(peers);
+    await mesh.checkPeers();
+    assert.equal(rc.releaseView().peers.length, 2, 'control: both outdated peers are visible');
+    assert.equal(rc.releaseView().banner, true, 'control: the peer notice is visible before skip');
+    assert.equal(rc.dismiss('skip').banner, false, 'skip hides the current peer notice');
+
+    write([peers[1], peers[0]]);
+    await mesh.checkPeers();
+    const view = rc.releaseView();
+    assert.equal(view.peers.length, 2, 'the same two peers remain outdated');
+    assert.equal(view.banner, false, 'reordering the same peers must not re-show a skipped notice');
+  } finally {
+    writeFileSync(peersFile, original, { mode: 0o600 });
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('a paired machine behind the release: paused, updated, back on the new build, resumed', async () => {
   rc.setLatestForTest({ version: '99.0.0', commit: 'newcommit', notes: '', url: '' });
   await mesh.checkPeers();
