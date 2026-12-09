@@ -348,7 +348,7 @@ export function peerSafeUpdate(peerId: string) {
       if (!back) throw new Error(t('makine geri gelmedi; {cmd} ile bak', { cmd: 'selfdrive status' }));
       for (const id of held) {
         peerStep(peerId, { step: t('projeler devam ettiriliyor') });
-        await call(`/projects/${encodeURIComponent(id)}/unhold`, { body: {} }).catch(() => {});
+        await call(`/projects/${encodeURIComponent(id)}/unhold`, { body: {} });
       }
       await mesh.checkPeers().catch(() => {});
       peerStep(peerId, { state: 'done', step: t('güncellendi') });
