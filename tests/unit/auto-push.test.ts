@@ -62,6 +62,20 @@ test('never pushes commits that add secret-looking files', async () => {
   assert.equal((await autoPushProject(project)).text, null);
 });
 
+test('a secret added in an earlier waiting commit still blocks the push after removal', async () => {
+  const { remote, work, commit, project } = setup('secret-history');
+  const before = git(remote, 'rev-parse', 'main');
+  commit('a.txt');
+  commit('.env', 'TOKEN=x');
+  rmSync(join(work, '.env'));
+  git(work, 'add', '-A', '.env');
+  git(work, 'commit', '-qm', 'remove .env');
+  const r = await autoPushProject(project);
+  assert.equal(r.level, 'alert');
+  assert.match(r.text!, /\.env/);
+  assert.equal(git(remote, 'rev-parse', 'main'), before, 'a secret in waiting history never reached the remote');
+});
+
 test('a rejected push (remote moved on) is reported, never forced or pulled', async () => {
   const { remote, work, commit, project } = setup('diverged');
   const other = join(root, 'other');
