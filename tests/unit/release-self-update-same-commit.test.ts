@@ -40,7 +40,7 @@ const { applySelfUpdate, setLatestForTest } = await import(join(src, 'server/rel
 const { updateState, hasRestartPlan } = await import(join(src, 'server/safeRestart.ts'));
 const restored = () => updateState().phase === 'idle' && !hasRestartPlan();
 const manifest = (commit) =>
-  \`VERSION=99.0.0\\nCOMMIT=\${commit}\\nNODE_VERSION=\${process.version.slice(1)}\\nBUNDLE_linux_x64_FILE=bundle.tar.gz\\nBUNDLE_linux_x64_SHA=\${'a'.repeat(64)}\\n\`;
+  \`VERSION=99.0.0\\nCOMMIT=\${commit}\\nNODE_VERSION=\${process.version.slice(1)}\\n\${['darwin', 'linux_x64', 'linux_arm64'].map((p) => \`BUNDLE_\${p}_FILE=bundle.tar.gz\\nBUNDLE_\${p}_SHA=\${'a'.repeat(64)}\\n\`).join('')}\`;
 
 setLatestForTest({ version: '99.0.0', commit: 'different123', notes: '', url: '' });
 let fetches = 0;
