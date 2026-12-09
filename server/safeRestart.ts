@@ -59,6 +59,16 @@ export async function safeRestart(opts: { timeoutMin?: number; restart?: () => P
       await new Promise((r) => setTimeout(r, 1000));
     }
   } catch (e: any) {
+    // A pause can fail after earlier projects were already held. Undo those holds: a failed safe restart
+    // must not leave work stopped. A pause the user made before this attempt stays in place.
+    for (const p of plan) {
+      if (p.wasHeld) continue;
+      try {
+        const rt = runtime(p.id);
+        await rt.resumeRoles(p.roles);
+        await rt.unhold('auto');
+      } catch {}
+    }
     set({ phase: 'idle', detail: t('Durduruldu: {error}', { error: e.message }), waiting: [] });
     throw e;
   }
