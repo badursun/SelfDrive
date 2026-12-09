@@ -273,7 +273,10 @@ export function tickCriteria(description: string, results: { item: string; ok: b
     if (c) mark.set(c.i, r.ok);
     return !c;
   });
-  if (left.length && results.length === checks.length) checks.forEach((c, k) => mark.has(c.i) || mark.set(c.i, results[k].ok));
+  if (left.length && results.length === checks.length) {
+    const unmarked = checks.filter((c) => !mark.has(c.i));
+    if (unmarked.length === left.length) unmarked.forEach((c, k) => mark.set(c.i, left[k].ok));
+  }
   for (const c of checks) {
     const ok = mark.get(c.i) ?? (pass ? true : null);
     if (ok === null) continue;

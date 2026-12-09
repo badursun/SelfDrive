@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -84,6 +84,43 @@ test('banner: shown for a newer release, hidden by "later" for a day and by "ski
   db.kv.set('releaseNotice', {});
 });
 
+test('skipping an outdated peer notice survives a peer-list reorder', async () => {
+  const peers = [
+    { id: 'order-a', name: 'A', via: 'tailscale', token: 'tok-order-a', grant: 'x', addedAt: 3 },
+    { id: 'order-b', name: 'B', via: 'tailscale', token: 'tok-order-b', grant: 'x', addedAt: 4 },
+  ];
+  const server = createServer((req, res) => {
+    const id = req.headers['x-selfdrive-peer'] === 'tok-order-a' ? 'order-a' : req.headers['x-selfdrive-peer'] === 'tok-order-b' ? 'order-b' : null;
+    res.writeHead(id ? 200 : 401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(id ? { selfdrive: true, proto: 1, id, name: id, version: '0.2.0', build: 'old', installed: true } : { error: 'unauthorized' }));
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const orderPort = (server.address() as { port: number }).port;
+  for (const p of peers) p.url = `http://127.0.0.1:${orderPort}`;
+  const peersFile = join(home, 'peers.json');
+  const original = readFileSync(peersFile, 'utf8');
+  const write = (list: typeof peers) => writeFileSync(peersFile, JSON.stringify(list, null, 2), { mode: 0o600 });
+  try {
+    rc.setLatestForTest({ version: rc.releaseView().current.version, commit: 'same', notes: '', url: '' });
+    db.kv.set('releaseNotice', {});
+    write(peers);
+    await mesh.checkPeers();
+    assert.equal(rc.releaseView().peers.length, 2, 'control: both outdated peers are visible');
+    assert.equal(rc.releaseView().banner, true, 'control: the peer notice is visible before skip');
+    assert.equal(rc.dismiss('skip').banner, false, 'skip hides the current peer notice');
+
+    write([peers[1], peers[0]]);
+    await mesh.checkPeers();
+    const view = rc.releaseView();
+    assert.equal(view.peers.length, 2, 'the same two peers remain outdated');
+    assert.equal(view.banner, false, 'reordering the same peers must not re-show a skipped notice');
+  } finally {
+    writeFileSync(peersFile, original, { mode: 0o600 });
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('a paired machine behind the release: paused, updated, back on the new build, resumed', async () => {
   rc.setLatestForTest({ version: '99.0.0', commit: 'newcommit', notes: '', url: '' });
   await mesh.checkPeers();
@@ -105,6 +142,84 @@ test('a paired machine behind the release: paused, updated, back on the new buil
   assert.ok(holdPolls >= 3, 'waited for the project to settle');
   assert.ok(unholdAt > firstUpdate, 'resumed after it came back');
   assert.equal(project.hold, null);
+});
+
+test('a failed peer resume is reported instead of marking the update done', async () => {
+  const targetCommit = 'resumecommit';
+  const projects: Record<string, { id: string; name: string; running: boolean; hold: { state: string } | null }> = {
+    'p-control': { id: 'p-control', name: 'Control', running: true, hold: null },
+    'p-target': { id: 'p-target', name: 'Target', running: true, hold: null },
+  };
+  const polls: Record<string, number> = { 'p-control': 0, 'p-target': 0 };
+  const gets: Record<string, number> = { 'p-control': 0, 'p-target': 0 };
+  const unholds: Record<string, number> = { 'p-control': 0, 'p-target': 0 };
+  const tokenPeer: Record<string, string> = { 'tok-control': 'p-control', 'tok-fail': 'p-target' };
+  const send = (res: any, code: number, value: unknown) => (res.writeHead(code, { 'content-type': 'application/json' }), res.end(JSON.stringify(value)));
+  const resumeServer = createServer((req, res) => {
+    const pid = tokenPeer[String(req.headers['x-selfdrive-peer'] ?? '')];
+    if (!pid) return send(res, 401, { error: 'unauthorized' });
+    const pr = projects[pid];
+    const key = req.url ?? '';
+    if (key === '/mesh/hello') return send(res, 200, { selfdrive: true, proto: 1, id: pid === 'p-control' ? 'resume-ok' : 'resume-fail', name: pr.name, version: '99.0.0', build: targetCommit, installed: true });
+    if (key === '/mesh/api/projects') {
+      if (pr.hold?.state === 'pausing' && ++polls[pid] >= 3) pr.hold = { state: 'paused' };
+      return send(res, 200, Object.values(projects));
+    }
+    const hold = key.match(/^\/mesh\/api\/projects\/([^/]+)\/hold$/);
+    if (hold && req.method === 'POST') return (pr.hold = { state: 'pausing' }), send(res, 200, { ok: true });
+    const unhold = key.match(/^\/mesh\/api\/projects\/([^/]+)\/unhold$/);
+    if (unhold && req.method === 'POST') {
+      unholds[pid]++;
+      if (pid === 'p-target') return send(res, 500, { error: 'resume refused' });
+      pr.hold = null;
+      return send(res, 200, { ok: true });
+    }
+    if (key === '/mesh/api/system/self-update' && req.method === 'POST') return send(res, 200, { state: 'running' });
+    if (key === '/mesh/api/system/self-update' && req.method === 'GET') {
+      const commit = ++gets[pid] >= 2 ? targetCommit : 'old';
+      return send(res, 200, { job: { state: 'running', step: 'updating' }, build: { commit } });
+    }
+    send(res, 404, { error: 'no' });
+  });
+  await new Promise<void>((ok) => resumeServer.listen(0, '127.0.0.1', ok));
+  const port = (resumeServer.address() as { port: number }).port;
+  const peersFile = join(home, 'peers.json');
+  const originalPeers = readFileSync(peersFile, 'utf8');
+  const settle = async (id: string) => {
+    for (let i = 0; i < 400; i++) {
+      const job = rc.releaseView().peerJobs[id];
+      if (job && job.state !== 'running') return job;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error(`peer job ${id} did not settle`);
+  };
+  try {
+    writeFileSync(
+      peersFile,
+      JSON.stringify([
+        ...JSON.parse(originalPeers),
+        { id: 'resume-ok', name: 'Control', url: `http://127.0.0.1:${port}`, via: 'tailscale', token: 'tok-control', grant: 'x', addedAt: 3 },
+        { id: 'resume-fail', name: 'Target', url: `http://127.0.0.1:${port}`, via: 'tailscale', token: 'tok-fail', grant: 'x', addedAt: 4 },
+      ]),
+    );
+    rc.setLatestForTest({ version: '99.0.0', commit: targetCommit, notes: '', url: '' });
+
+    rc.peerSafeUpdate('resume-ok');
+    const control = await settle('resume-ok');
+    assert.equal(control.state, 'done', control.error);
+    assert.equal(projects['p-control'].hold, null, 'control: a successful resume clears the hold');
+
+    rc.peerSafeUpdate('resume-fail');
+    const job = await settle('resume-fail');
+    assert.equal(job.state, 'error', 'a failed resume must not be reported as done');
+    assert.match(job.error ?? '', /resume refused/, 'the failure must name the resume error');
+    assert.equal(projects['p-target'].hold?.state, 'paused', 'the failed resume leaves the peer project paused');
+    assert.ok(unholds['p-target'] >= 1, 'resume must be attempted');
+  } finally {
+    writeFileSync(peersFile, originalPeers);
+    resumeServer.closeAllConnections();
+    resumeServer.close();
+  }
 });
 
 test('a failed update inside a safe restart leaves no restart plan and no stuck state', async () => {

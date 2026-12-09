@@ -224,6 +224,14 @@ test('a verdict ticks the checklist lines of the task it checked', () => {
   const byOrder = tickCriteria(desc, [{ item: 'a', ok: true }, { item: 'b', ok: false }, { item: 'c', ok: true }], false);
   assert.deepEqual(byOrder.match(/\[[ x]\](?= \S)/g)?.slice(0, 3), ['[x]', '[ ]', '[x]']);
 
+  // mixed text and position: the unmatched result must apply to the remaining checklist line
+  const mixed = tickCriteria('Acceptance:\n- [ ] First criterion\n- [ ] Second criterion', [
+    { item: 'Second criterion', ok: true },
+    { item: 'First criterion (reworded)', ok: false },
+  ], false);
+  assert.match(mixed, /^- \[ \] First criterion$/m, 'the unmatched failed result keeps the first line open');
+  assert.match(mixed, /^- \[x\] Second criterion$/m, 'the text-matched result ticks its own line');
+
   // a pass with no per-criterion list: the task was accepted as a whole
   assert.equal((tickCriteria(desc, [], true).match(/\[x\]/g) ?? []).length, 3);
   // a failure with no list changes nothing
