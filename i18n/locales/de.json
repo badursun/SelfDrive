@@ -1228,6 +1228,7 @@
   "npm {code} koduyla bitti": "npm mit Code {code} beendet",
   "npm kayıt defterine ulaşılamadı: {error}": "npm-Registry nicht erreichbar: {error}",
   "npm: {pkg} en son {version} ({date})": "npm: {pkg} neueste {version} ({date})",
+  "o makine bu makineden indiremedi; sürüm yayımlanınca GitHub'dan alır": "diese Maschine konnte nicht von dieser herunterladen; nach der Veröffentlichung lädt sie die Version von GitHub",
   "O makinede bu proje bulunamadı": "Dieses Projekt wurde auf jenem Rechner nicht gefunden",
   "Oku / düzenle": "Lesen / bearbeiten",
   "Okunuyor…": "Wird gelesen…",

@@ -1222,6 +1222,7 @@
   "npm {code} koduyla bitti": "npm exited with code {code}",
   "npm kayıt defterine ulaşılamadı: {error}": "Couldn't reach the npm registry: {error}",
   "npm: {pkg} en son {version} ({date})": "npm: {pkg} latest {version} ({date})",
+  "o makine bu makineden indiremedi; sürüm yayımlanınca GitHub'dan alır": "that machine could not download from this one; once the version is published it takes it from GitHub",
   "O makinede bu proje bulunamadı": "This project wasn't found on that machine",
   "Oku / düzenle": "Read / edit",
   "Okunuyor…": "Reading…",

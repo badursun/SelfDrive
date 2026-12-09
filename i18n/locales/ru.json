@@ -1356,6 +1356,7 @@
   "npm {code} koduyla bitti": "npm завершился с кодом {code}",
   "npm kayıt defterine ulaşılamadı: {error}": "Не удалось связаться с реестром npm: {error}",
   "npm: {pkg} en son {version} ({date})": "npm: {pkg} последняя версия {version} ({date})",
+  "o makine bu makineden indiremedi; sürüm yayımlanınca GitHub'dan alır": "та машина не смогла скачать с этой; после публикации версии она возьмёт её с GitHub",
   "O makinede bu proje bulunamadı": "На той машине этот проект не найден",
   "Oku / düzenle": "Читать / редактировать",
   "Okunuyor…": "Чтение…",

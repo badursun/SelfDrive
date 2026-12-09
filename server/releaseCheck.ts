@@ -284,12 +284,14 @@ export function peerSafeUpdate(peerId: string) {
   void (async () => {
     const held: string[] = [];
     try {
-      // the source: this machine's release folder when it is current, else the public release
+      // the source: the public release, which every machine can reach; this machine's own release folder only
+      // for a build newer than what is published (the peer must be able to connect back here for that: a
+      // Tailscale ACL that lets this machine in but not the peer out makes the download fail)
       const local = mesh.latestRelease();
       const gh = check.latest ?? (await checkLatest()).latest;
       let from = RELEASE_BASE;
       let target = gh?.commit ?? null;
-      if (local && (!gh || compareVersions(local.manifest.version, gh.version) >= 0)) {
+      if (local && (!gh || compareVersions(local.manifest.version, gh.version) > 0)) {
         try {
           from = mesh.createInvite().from;
           target = local.manifest.commit;
@@ -342,7 +344,10 @@ export function peerSafeUpdate(peerId: string) {
           back = true;
           break;
         }
-        if (st?.job?.state === 'error') throw new Error(st.job.error ?? st.job.step);
+        if (st?.job?.state === 'error') {
+          const why = st.job.error ?? st.job.step;
+          throw new Error(from === RELEASE_BASE ? why : `${why} (${t('o makine bu makineden indiremedi; sürüm yayımlanınca GitHub\'dan alır')})`);
+        }
         peerStep(peerId, { step: st?.job ? st.job.step : t('yeniden başlıyor…') });
       }
       if (!back) throw new Error(t('makine geri gelmedi; {cmd} ile bak', { cmd: 'selfdrive status' }));
