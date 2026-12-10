@@ -149,6 +149,10 @@
     "other": "Se ejecutaron {n} comandos"
   },
   "{n} kural devrede": "{n} reglas activas",
+  "{n} mesaj bekliyor": {
+    "one": "{n} mensaje en espera",
+    "other": "{n} mensajes en espera"
+  },
   "{n} mesaj sırada": {
     "one": "{n} mensaje en cola",
     "other": "{n} mensajes en cola"
@@ -465,6 +469,10 @@
   "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Dar a los agentes su propio navegador invisible (Playwright)",
   "Ajanları kapat": "Cerrar agentes",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Cierra los agentes; las sesiones y los mensajes pendientes se conservan (para detener temporalmente, usa Pausar al lado)",
+  "Ajanların {n} mesajı teslim edilmeyi bekliyor (alıcı: {list}). Devam edince hepsi gider.": {
+    "one": "{n} mensaje de los agentes espera entrega (para: {list}). Al reanudar se entrega.",
+    "other": "{n} mensajes de los agentes esperan entrega (para: {list}). Al reanudar se entregan todos."
+  },
   "Ajanların başlatıp kapatmadan bıraktığı süreçler (ve altlarında çalışanlar) durdurulur.": "Se detienen los procesos que los agentes iniciaron y no cerraron (y todo lo que corre bajo ellos).",
   "Ajanların başlatıp kapatmadan bıraktıkları. Ekransız tarayıcıları SelfDrive 10 dakika sonra kendisi kapatır.": "Iniciados por los agentes y nunca cerrados. SelfDrive cierra los navegadores sin interfaz por sí mismo a los 10 minutos.",
   "Ajanların dili": "Idioma de los agentes",
@@ -1522,6 +1530,8 @@
   "proje çalışırken": "mientras el proyecto está en marcha",
   "proje dışında: {path}": "fuera del proyecto: {path}",
   "Proje duraklatıldı; ajan ancak devam ettirdikten sonra başlatılabilir": "El proyecto está en pausa; el agente solo puede iniciarse después de reanudarlo",
+  "Proje duraklatıldı: devam edince teslim edilecek (senin yazdıkların yine gider)": "Proyecto en pausa: se entregará al reanudar (tus propios mensajes sí llegan)",
+  "Proje duraklatıldığı için ajanların birbirine yazdıkları teslim edilmiyor. Devam edince hepsi teslim edilir.": "El proyecto está en pausa, así que los mensajes entre agentes se retienen. Al reanudar se entregan todos.",
   "Proje duraklatılmış değil.": "El proyecto no está en pausa.",
   "Proje ekle": "Añadir proyecto",
   "Proje içindeki yol": "Ruta dentro del proyecto",

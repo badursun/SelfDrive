@@ -143,6 +143,10 @@
     "other": "{n} Befehle ausgeführt"
   },
   "{n} kural devrede": "{n} Regeln aktiv",
+  "{n} mesaj bekliyor": {
+    "one": "{n} Nachricht wartet",
+    "other": "{n} Nachrichten warten"
+  },
   "{n} mesaj sırada": {
     "one": "{n} Nachricht in der Warteschlange",
     "other": "{n} Nachrichten in der Warteschlange"
@@ -435,6 +439,10 @@
   "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Den Agenten einen eigenen unsichtbaren Browser geben (Playwright)",
   "Ajanları kapat": "Agents beenden",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Beendet die Agents; Sitzungen und wartende Nachrichten bleiben erhalten (zum vorübergehenden Anhalten: Pausieren daneben)",
+  "Ajanların {n} mesajı teslim edilmeyi bekliyor (alıcı: {list}). Devam edince hepsi gider.": {
+    "one": "{n} Agentennachricht wartet auf Zustellung (an: {list}). Beim Fortsetzen wird sie zugestellt.",
+    "other": "{n} Agentennachrichten warten auf Zustellung (an: {list}). Beim Fortsetzen werden alle zugestellt."
+  },
   "Ajanların başlatıp kapatmadan bıraktığı süreçler (ve altlarında çalışanlar) durdurulur.": "Prozesse, die die Agenten gestartet und nie beendet haben (samt allem, was darunter läuft), werden gestoppt.",
   "Ajanların başlatıp kapatmadan bıraktıkları. Ekransız tarayıcıları SelfDrive 10 dakika sonra kendisi kapatır.": "Von den Agenten gestartet und nie beendet. Headless-Browser stoppt SelfDrive nach 10 Minuten selbst.",
   "Ajanların dili": "Sprache der Agents",
@@ -1492,6 +1500,8 @@
   "proje çalışırken": "während ein Projekt läuft",
   "proje dışında: {path}": "außerhalb des Projekts: {path}",
   "Proje duraklatıldı; ajan ancak devam ettirdikten sonra başlatılabilir": "Das Projekt ist pausiert; der Agent kann erst nach dem Fortsetzen gestartet werden",
+  "Proje duraklatıldı: devam edince teslim edilecek (senin yazdıkların yine gider)": "Projekt pausiert: wird beim Fortsetzen zugestellt (deine eigenen Nachrichten gehen trotzdem durch)",
+  "Proje duraklatıldığı için ajanların birbirine yazdıkları teslim edilmiyor. Devam edince hepsi teslim edilir.": "Das Projekt ist pausiert, daher werden Nachrichten der Agenten untereinander zurückgehalten. Beim Fortsetzen werden alle zugestellt.",
   "Proje duraklatılmış değil.": "Das Projekt ist nicht pausiert.",
   "Proje ekle": "Projekt hinzufügen",
   "Proje içindeki yol": "Pfad im Projekt",

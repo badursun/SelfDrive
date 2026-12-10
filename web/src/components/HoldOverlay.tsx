@@ -35,6 +35,7 @@ export function HoldOverlay({ project, agents, onPeek }: { project: Project; age
   };
   const pausing = h.state === 'pausing';
   const roles = (['manager', 'developer', 'auditor'] as Role[]).filter((r) => r !== 'auditor' || project.settings.auditor);
+  const held = roles.reduce((n, r) => n + (agents[r]?.queue ?? 0), 0);
 
   return (
     <div className="hold-overlay">
@@ -52,6 +53,17 @@ export function HoldOverlay({ project, agents, onPeek }: { project: Project; age
             ? t('Çalışan ajanlar elindeki işi güvenli bir noktaya getirip duruyor. Yeni iş başlamıyor; ajanlar arası mesajlar, uyandırmalar ve heartbeat bekletiliyor.')
             : t('{ago} önce duraklatıldı. Hiçbir şey ilerlemiyor; ajanlar arası mesajlar bekletiliyor ve devam edince teslim edilecek.', { ago: since(h.since) })}
         </p>
+        {held > 0 && !pausing && (
+          <p className="hold-held">
+            {t('Ajanların {n} mesajı teslim edilmeyi bekliyor (alıcı: {list}). Devam edince hepsi gider.', {
+              n: held,
+              list: roles
+                .filter((r) => agents[r].queue > 0)
+                .map((r) => `${ROLE_TR[r]} ${agents[r].queue}`)
+                .join(', '),
+            })}
+          </p>
+        )}
         <ul className="hold-agents">
           {roles.map((r) => (
             <li key={r}>

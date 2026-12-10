@@ -17,6 +17,7 @@ import {
   Navigation2,
   Wand2,
   Loader2,
+  Mail,
   Pause,
   Power,
   Play,
@@ -150,6 +151,8 @@ export function ProjectToolbar({
 }) {
   const s = project.settings;
   const runtime = useStore((st) => st.byId[project.id]?.runtime);
+  // Messages the agents left for each other while the project is paused: they wait for "Devam et".
+  const held = useStore((st) => Object.values(st.byId[project.id]?.agents ?? {}).reduce((n, a) => n + (a?.queue ?? 0), 0));
   const triggers = useStore((st) => st.byId[project.id]?.triggers ?? []);
   const wd = useStore((st) => st.watchdog);
   const g = useStore((st) => st.global);
@@ -251,6 +254,13 @@ export function ProjectToolbar({
               ? ` · ${t("{time}'de devam", { time: fmtTime(project.hold.resumeAt, { hour: '2-digit', minute: '2-digit' }) })}`
               : ` · ${t('{n} dk', { n: Math.max(1, Math.round((Date.now() - project.hold.since) / 60000)) })}`}
           </span>
+          {held > 0 && project.hold.state === 'paused' && (
+            <Tip label={t('{n} mesaj bekliyor', { n: held })} hint={t('Proje duraklatıldığı için ajanların birbirine yazdıkları teslim edilmiyor. Devam edince hepsi teslim edilir.')}>
+              <span className="pbar-hold-held">
+                <Mail /> {held}
+              </span>
+            </Tip>
+          )}
           <button className="pbar-hold-go" onClick={() => call('POST', `/projects/${project.id}/unhold`)}>
             <Play /> {t('Devam et')}
           </button>

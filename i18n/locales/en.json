@@ -140,6 +140,10 @@
     "other": "{n} commands ran"
   },
   "{n} kural devrede": "{n} rules active",
+  "{n} mesaj bekliyor": {
+    "one": "{n} message waiting",
+    "other": "{n} messages waiting"
+  },
   "{n} mesaj sırada": {
     "one": "{n} message queued",
     "other": "{n} messages queued"
@@ -429,6 +433,10 @@
   "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Give the agents their own invisible browser (Playwright)",
   "Ajanları kapat": "Close agents",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Closes the agents; sessions and pending messages are kept (use Pause next to it for a temporary stop)",
+  "Ajanların {n} mesajı teslim edilmeyi bekliyor (alıcı: {list}). Devam edince hepsi gider.": {
+    "one": "{n} agent message is waiting to be delivered (to: {list}). Resume and it goes through.",
+    "other": "{n} agent messages are waiting to be delivered (to: {list}). Resume and they all go through."
+  },
   "Ajanların başlatıp kapatmadan bıraktığı süreçler (ve altlarında çalışanlar) durdurulur.": "Processes the agents started and never closed (and everything running under them) are stopped.",
   "Ajanların başlatıp kapatmadan bıraktıkları. Ekransız tarayıcıları SelfDrive 10 dakika sonra kendisi kapatır.": "Started by the agents and never closed. SelfDrive stops headless browsers by itself after 10 minutes.",
   "Ajanların dili": "Agents' language",
@@ -1486,6 +1494,8 @@
   "proje çalışırken": "while a project is running",
   "proje dışında: {path}": "outside the project: {path}",
   "Proje duraklatıldı; ajan ancak devam ettirdikten sonra başlatılabilir": "The project is paused; the agent can be started only after you resume it",
+  "Proje duraklatıldı: devam edince teslim edilecek (senin yazdıkların yine gider)": "Project is paused: delivered on resume (your own messages still go through)",
+  "Proje duraklatıldığı için ajanların birbirine yazdıkları teslim edilmiyor. Devam edince hepsi teslim edilir.": "The project is paused, so the agents' messages to each other are held. Resume and they are all delivered.",
   "Proje duraklatılmış değil.": "The project is not paused.",
   "Proje ekle": "Add project",
   "Proje içindeki yol": "Path inside the project",

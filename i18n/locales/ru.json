@@ -189,6 +189,12 @@
     "other": "Выполнено {n} команды"
   },
   "{n} kural devrede": "активных правил: {n}",
+  "{n} mesaj bekliyor": {
+    "one": "{n} сообщение ждёт",
+    "few": "{n} сообщения ждут",
+    "many": "{n} сообщений ждут",
+    "other": "{n} сообщения ждут"
+  },
   "{n} mesaj sırada": {
     "one": "{n} сообщение в очереди",
     "few": "{n} сообщения в очереди",
@@ -554,6 +560,12 @@
   "Ajanlara kendi görünmez tarayıcılarını ver (Playwright)": "Дать агентам собственный невидимый браузер (Playwright)",
   "Ajanları kapat": "Закрыть агентов",
   "Ajanları kapatır; oturumlar ve bekleyen mesajlar saklanır (geçici durdurma için yanındaki Duraklat)": "Закрывает агентов; сессии и ожидающие сообщения сохраняются (для временной остановки — «Пауза» рядом)",
+  "Ajanların {n} mesajı teslim edilmeyi bekliyor (alıcı: {list}). Devam edince hepsi gider.": {
+    "one": "{n} сообщение агентов ждёт доставки (кому: {list}). После продолжения оно будет доставлено.",
+    "few": "{n} сообщения агентов ждут доставки (кому: {list}). После продолжения все будут доставлены.",
+    "many": "{n} сообщений агентов ждут доставки (кому: {list}). После продолжения все будут доставлены.",
+    "other": "{n} сообщения агентов ждут доставки (кому: {list}). После продолжения все будут доставлены."
+  },
   "Ajanların başlatıp kapatmadan bıraktığı süreçler (ve altlarında çalışanlar) durdurulur.": "Будут остановлены процессы, которые агенты запустили и не закрыли (и всё, что под ними работает).",
   "Ajanların başlatıp kapatmadan bıraktıkları. Ekransız tarayıcıları SelfDrive 10 dakika sonra kendisi kapatır.": "Запущены агентами и не закрыты. Безголовые браузеры SelfDrive сам закрывает через 10 минут.",
   "Ajanların dili": "Язык агентов",
@@ -1646,6 +1658,8 @@
   "proje çalışırken": "пока проект работает",
   "proje dışında: {path}": "вне проекта: {path}",
   "Proje duraklatıldı; ajan ancak devam ettirdikten sonra başlatılabilir": "Проект приостановлен; агента можно запустить только после возобновления",
+  "Proje duraklatıldı: devam edince teslim edilecek (senin yazdıkların yine gider)": "Проект на паузе: доставят после продолжения (ваши собственные сообщения проходят)",
+  "Proje duraklatıldığı için ajanların birbirine yazdıkları teslim edilmiyor. Devam edince hepsi teslim edilir.": "Проект на паузе, поэтому сообщения агентов друг другу задерживаются. После продолжения все будут доставлены.",
   "Proje duraklatılmış değil.": "Проект не на паузе.",
   "Proje ekle": "Добавить проект",
   "Proje içindeki yol": "Путь внутри проекта",

@@ -212,8 +212,11 @@ export function AgentBar({ project, role, status }: { project: Project; role: Ro
         </Tip>
       )}
       {status.queue > 0 && (
-        <Tip label={t('{n} mesaj sırada', { n: status.queue })} hint={t('Ajan turunu bitirince teslim edilecek')}>
-          <span className="ab-flag">
+        <Tip
+          label={t('{n} mesaj sırada', { n: status.queue })}
+          hint={project.hold ? t('Proje duraklatıldı: devam edince teslim edilecek (senin yazdıkların yine gider)') : t('Ajan turunu bitirince teslim edilecek')}
+        >
+          <span className={`ab-flag ${project.hold ? 'warn' : ''}`}>
             <Mail /> {status.queue}
           </span>
         </Tip>

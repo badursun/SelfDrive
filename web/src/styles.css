@@ -4590,6 +4590,15 @@ textarea.mono {
   color: var(--amber);
   margin: 4px 0;
 }
+.hold-held {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  color: var(--bright);
+  font-weight: 600;
+}
 
 /* ---------- Bekçi (watchdog buddy) ---------- */
 .right-bar {
@@ -5650,6 +5659,22 @@ html[data-fs='15'] #root {
   font-weight: 600;
 }
 .pbar-hold-go svg {
+  width: 12px;
+  height: 12px;
+}
+.pbar-hold-held {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--warn);
+  color: #1b1b1b;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.pbar-hold-held svg {
   width: 12px;
   height: 12px;
 }
