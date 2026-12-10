@@ -1984,6 +1984,67 @@ button.with-icon,
 .attention-options button:hover:not(:disabled) {
   border-color: var(--accent);
 }
+.attention-why summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.attention-choices,
+.attention-free {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.attention-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.45;
+  height: auto;
+}
+.attention-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.attention-choice.picked {
+  border-color: var(--accent2);
+  background: color-mix(in srgb, var(--accent2) 12%, transparent);
+  color: var(--bright);
+}
+.ac-mark {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+.attention-choice.picked .ac-mark {
+  background: var(--accent2);
+  border-color: var(--accent2);
+  color: #111;
+}
+.ac-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attention-free textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+}
 button.bell {
   color: var(--warn);
   border-color: #6b5800;
@@ -7122,6 +7183,9 @@ html[data-theme='light'] .wd-hero-img {
   width: 14px;
   display: inline-block;
 }
+.machine-menu .mm-ico {
+  color: var(--muted);
+}
 .mm-name {
   flex: 1;
   min-width: 0;
@@ -8833,10 +8897,10 @@ html[data-theme='light'] .wd-hero-img {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 6px 6px;
+  padding: 6px 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 6px;
 }
 .ua-empty {
   padding: 4px 6px;
@@ -8855,100 +8919,51 @@ html[data-theme='light'] .wd-hero-img {
   justify-content: center;
   animation: ua-blink 1.6s ease-in-out infinite;
 }
-.ua-row {
+.ua-card {
   all: unset;
   box-sizing: border-box;
   width: 100%;
   display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 6px;
-  border-radius: 4px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-left: 3px solid var(--warn);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
   cursor: pointer;
-  font-size: 12.5px;
-  color: var(--bright);
-  animation: ua-blink 1.6s ease-in-out infinite;
 }
-.ua-row:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+.ua-card:hover {
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
 }
-.ua-row:focus-visible {
+.ua-card:focus-visible {
   outline: 1px solid var(--accent2);
 }
-.ua-row input[type='checkbox'] {
-  margin: 0;
-  flex-shrink: 0;
-  pointer-events: none;
-  accent-color: var(--warn);
-  outline: 1px solid var(--warn);
-  outline-offset: -1px;
-  border-radius: 3px;
-}
-.ua-text {
-  flex: 1;
-  min-width: 0;
+.ua-card .ua-text {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--bright);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
-.ua-proj {
-  flex-shrink: 0;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10.5px;
-  color: var(--muted);
-}
-/* the one being answered stops blinking */
-.ua-item.open .ua-row {
-  animation: none;
-  background: color-mix(in srgb, var(--warn) 14%, transparent);
-}
-.ua-item.open .ua-text {
-  white-space: normal;
-}
-.ua-answer {
-  margin: 2px 0 6px 26px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-}
-.ua-reason {
-  max-height: 140px;
-  overflow-y: auto;
-  color: var(--muted);
-  border-left: 2px solid var(--line);
-  padding-left: 8px;
-}
-.ua-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.ua-options button {
-  font-size: 11.5px;
-  padding: 2px 8px;
-}
-.ua-options button.picked {
-  border-color: var(--accent2);
-  color: var(--accent2);
-}
-.ua-answer textarea {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  font: inherit;
-}
-.ua-actions {
+.ua-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+  min-width: 0;
 }
-.ua-actions svg {
-  width: 13px;
-  height: 13px;
+.ua-proj {
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
 }
 @keyframes ua-blink {
   0%,
@@ -8960,12 +8975,8 @@ html[data-theme='light'] .wd-hero-img {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ua-row,
   .ua-count {
     animation: none;
-  }
-  .ua-row {
-    color: var(--warn);
   }
 }
 .m-side-stack .user-asks {
@@ -9369,4 +9380,139 @@ html[data-theme='light'] .wd-hero-img {
 }
 .dlg-body.flush .help-page {
   padding-top: 16px;
+}
+
+/* ---------- attachments: composer (picked, uploading) and chat (previews) ---------- */
+.prompt.compact.with-attach textarea {
+  padding-right: 76px;
+}
+.prompt.compact .prompt-attach {
+  position: absolute;
+  right: 40px;
+  bottom: 7px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.prompt.compact .prompt-attach:hover:not(:disabled) {
+  color: var(--bright);
+  background: var(--line);
+}
+.prompt.compact .prompt-attach svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.prompt.compact:focus-within .prompt-attach {
+  bottom: 22px;
+}
+.composer.dropping .prompt {
+  border-color: var(--accent, #4daafc);
+  border-style: dashed;
+}
+.att-pending {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.att-pend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 3px 4px 3px 3px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--sunken);
+  font-size: 11.5px;
+  color: var(--text);
+}
+.att-pend.bad {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.att-pend img {
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.att-pend > svg.lucide {
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+}
+.att-pend span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-pend .att-x {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.att-pend .att-x svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+.att-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.att-thumb {
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--sunken);
+  width: 160px;
+  height: 110px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+}
+.att-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 5px 9px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--sunken);
+  color: var(--text);
+  font-size: 12px;
+}
+.att-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-chip svg.lucide {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }

@@ -44,6 +44,8 @@ const EXPECTED: Record<string, Kind> = {
   subagents_list: 'read',
   subagent_transcript: 'read',
   request_user: 'add',
+  telegram_send: 'mail-send',
+  share_file: 'mail-send',
   withdraw_user_request: 'remove',
   processes: 'read',
   stop_process: 'remove',

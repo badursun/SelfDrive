@@ -41,13 +41,15 @@ import * as shells from './shells.ts';
 import * as models from './models.ts';
 import * as shared from './shared.ts';
 import * as mail from './mail.ts';
+import * as telegram from './telegram.ts';
+import * as files from './files.ts';
 import { build, selfUpdate, updateJob } from './selfUpdate.ts';
 import { ROLES, TASK_STATUSES, TRIGGER_EVENTS, type SkillView, type AgentBrief, type ClientMessage, type GlobalSettings, type GuardAction, type GuardRule, type ProjectSettings, type Role, type ServerMessage } from './types.ts';
 
 const app = express();
 app.disable('x-powered-by');
 // Larger limit only for skill uploads (files picked on the computer); everything else stays small.
-const BIG_BODY = /^(\/mesh)?\/api\/(skills\/upload\/preview|projects\/[^/]+\/docs\/upload)$/;
+const BIG_BODY = /^(\/mesh)?\/api\/(skills\/upload\/preview|projects\/[^/]+\/docs\/upload|projects\/[^/]+\/files)$/;
 // a project moved in from another machine: parsed (large) by the token-gated local API itself
 const LOCAL_BIG = /^\/api\/local\/projects\/import$/;
 
@@ -179,6 +181,19 @@ authApi.post('/login', async (req, res) => {
     auth.recordFailure(ip);
     console.warn(`[auth] failed login from ${ip}`);
     return res.status(401).json({ error: t('Parola hatalı') });
+  }
+  auth.recordSuccess(ip);
+  res.set('Set-Cookie', auth.sessionCookie(req)).json({ ok: true });
+});
+// Telegram Mini App: the launch data Telegram signed for the paired account opens a session (server/telegram.ts).
+authApi.post('/telegram', (req, res) => {
+  const ip = auth.clientIp(req);
+  const wait = auth.lockedFor(ip);
+  if (wait) return res.status(429).json({ error: t('Çok fazla hatalı deneme. {n} sn sonra tekrar deneyin.', { n: Math.ceil(wait / 1000) }) });
+  if (!auth.sameOrigin(req) || !telegram.verifyInitData(String(req.body?.initData ?? ''))) {
+    auth.recordFailure(ip);
+    console.warn(`[auth] failed Telegram sign-in from ${ip}`);
+    return res.status(401).json({ error: t('Telegram girişi doğrulanamadı') });
   }
   auth.recordSuccess(ip);
   res.set('Set-Cookie', auth.sessionCookie(req)).json({ ok: true });
@@ -816,6 +831,30 @@ api.put('/projects/:id/docs/meta', wrap((req) => docs.updateDoc(proot(req), Stri
 api.delete('/projects/:id/docs', wrap((req) => docs.removeDoc(proot(req), String(req.query.path))));
 api.get('/projects/:id/docs/file', wrap((req) => ({ content: docs.readDoc(proot(req), String(req.query.path)) })));
 api.put('/projects/:id/docs/file', wrap((req) => docs.writeDoc(proot(req), String(req.body?.path), String(req.body?.content ?? ''))));
+// Files between the user and the manager (server/files.ts): upload as base64 JSON, read back as bytes.
+api.post(
+  '/projects/:id/files',
+  express.json({ limit: '60mb' }),
+  wrap((req) => {
+    const list = Array.isArray(req.body?.files) ? req.body.files : [];
+    if (!list.length) throw new Error(t('Dosya seçilmedi'));
+    if (list.length > 20) throw new Error(t('En fazla {n} dosya', { n: 20 }));
+    return list.map((f: any) => {
+      const s = files.saveFile(pid(req), String(f?.name ?? 'file'), Buffer.from(String(f?.data ?? ''), 'base64'));
+      return { stored: `${s.id}__${s.name}`, name: s.name, size: s.size, mime: s.mime };
+    });
+  }),
+);
+api.get('/projects/:id/files/:stored', (req, res) => {
+  const f = files.findFile(String(req.params.id), String(req.params.stored));
+  if (!f) return void res.status(404).json({ error: 'not found' });
+  const inline = files.INLINE.has(f.mime);
+  res.setHeader('content-type', inline ? f.mime : 'application/octet-stream');
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('content-security-policy', "default-src 'none'; sandbox");
+  res.setHeader('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+  res.sendFile(f.path);
+});
 api.post('/skills/upload/preview', express.json({ limit: '40mb' }), wrap((req) => previewUpload(req.body?.files ?? [])));
 
 api.post(
@@ -1013,6 +1052,18 @@ api.post(
   }),
 );
 
+// ---- Telegram bot of this machine (server/telegram.ts); the token is write-only ----
+api.get('/telegram', wrap(() => telegram.view()));
+api.put('/telegram/token', wrap((req) => telegram.setToken(String(req.body?.token ?? ''))));
+api.put('/telegram/enabled', wrap((req) => telegram.setEnabled(!!req.body?.enabled)));
+api.put('/telegram/web-app', wrap((req) => telegram.setWebAppUrl(req.body?.url ? String(req.body.url) : null)));
+api.get('/telegram/web-app/help', wrap(() => telegram.webAppHelp()));
+api.post('/telegram/web-app/serve', wrap((req) => (ownerOnly(req), telegram.enableServe())));
+api.put('/telegram/task-events', wrap((req) => telegram.setTaskEvents(!!req.body?.enabled)));
+api.post('/telegram/pair', wrap(() => telegram.newPairCode()));
+api.delete('/telegram/owner', wrap(() => telegram.unpair()));
+api.delete('/telegram', wrap(() => telegram.removeBot()));
+
 api.get('/global', wrap(() => ({ settings: db.globalSettings.get(), caffeinated: caffeinated() })));
 api.put(
   '/global',
@@ -1056,8 +1107,14 @@ api.post(
         break;
       case 'message': {
         const text = String(req.body?.text ?? '').trim();
-        if (!text) throw new Error('empty message');
-        return { result: await rt.userMessage(r, text) };
+        // attachments: stored names from POST /projects/:id/files
+        const attached = (Array.isArray(req.body?.files) ? req.body.files : []).slice(0, 20).map((n: unknown) => {
+          const f = files.findFile(rt.project.id, String(n));
+          if (!f) throw new Error(t('Ek bulunamadı: {name}', { name: String(n) }));
+          return f;
+        });
+        if (!text && !attached.length) throw new Error('empty message');
+        return { result: await rt.userMessage(r, (text || t('(dosya ekledim)')) + files.attachBlock(attached)) };
       }
       case 'wake':
         rt.post({ sender: 'user', recipient: 'manager', kind: 'system', text: 'The user asks you to check the current state (below) and keep the work moving.' });
@@ -1394,6 +1451,7 @@ startMetrics();
 startUsage();
 startWatchdog();
 startReleaseCheck();
+telegram.startTelegram();
 {
   const n = db.backfillCriteriaTicks(tickCriteria);
   if (n) console.log(`[selfdrive] ticked the acceptance checklists of ${n} done task(s) from their verdicts`);
@@ -1446,6 +1504,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
     if (shuttingDown) process.exit(1);
     shuttingDown = true;
     console.log('\n[selfdrive] stopping agents…');
+    telegram.stopTelegram();
     removeLocalFiles();
     shells.closeAll();
     await disposeAll();

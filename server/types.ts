@@ -596,7 +596,9 @@ export type ServerMessage =
   | { type: 'attention'; projectId: string; attention: Attention }
   | { type: 'processes'; projectId: string; agents: AgentProcesses[]; left?: LeftProc[]; tmp?: ProjectTmp | null }
   | { type: 'evidence'; projectId: string; evidence: Evidence }
-  | { type: 'verifying'; projectId: string; taskId: number; step: string | null };
+  | { type: 'verifying'; projectId: string; taskId: number; step: string | null }
+  /** The Telegram bot's state changed (server/telegram.ts); the settings screen fetches it again. */
+  | { type: 'telegram' };
 
 /** Browser -> server WebSocket messages. */
 export type ClientMessage =

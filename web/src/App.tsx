@@ -108,11 +108,37 @@ export function App() {
     requestAnimationFrame(() => requestAnimationFrame(fitSections));
   };
 
-  // The question list grows and shrinks with the manager's asks: give it the room it needs each time.
-  const askCount = projects.reduce((n, p) => n + (byId[p.id]?.attention?.length ?? 0), 0);
+  // Sections re-fit by themselves whenever what they show changes size (data arriving after a machine
+  // switch, a question added, a list growing). A drag by hand stays until the content itself changes.
+  const narrow = useNarrow();
+  const fitKey = useRef('');
   useEffect(() => {
-    if (side === 'projects' && !narrow) requestAnimationFrame(() => requestAnimationFrame(fitSections));
-  }, [askCount]);
+    if (side !== 'projects' || narrow) return;
+    fitKey.current = '';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const total = Math.round(secEls.projects.current?.parentElement?.getBoundingClientRect().height ?? 0);
+        const key = [total, ...(['asks', 'usage', 'system'] as const).map((k) => `${secRefs[k].current?.isCollapsed() ? 'f' : contentHeight(k)}`)].join(',');
+        if (key === fitKey.current) return;
+        fitKey.current = key;
+        fitSections();
+      }, 120);
+    };
+    const mo = new MutationObserver(check);
+    for (const k of ['asks', 'usage', 'system'] as const) {
+      const el = secEls[k].current;
+      if (el) mo.observe(el, { childList: true, subtree: true });
+    }
+    window.addEventListener('resize', check);
+    check();
+    return () => {
+      clearTimeout(timer);
+      mo.disconnect();
+      window.removeEventListener('resize', check);
+    };
+  }, [side, narrow]);
   useEffect(() => onConnection(setOnline), []);
   useEffect(() => {
     if (online) void loadAdapters().catch(() => {});
@@ -126,7 +152,6 @@ export function App() {
 
   const current = projects.find((p) => p.id === active) ?? null;
 
-  const narrow = useNarrow();
   const [drawer, setDrawer] = useState(false);
   const pickActivity = (id: SideView) => {
     if (narrow) {
@@ -249,7 +274,7 @@ export function App() {
                   </Panel>
                   <Separator className="sep horizontal" />
                   <Panel id="asks" panelRef={secRefs.asks} elementRef={secEls.asks} defaultSize={90} minSize={56} collapsible collapsedSize={HEAD} onResize={secResize('asks')}>
-                    <UserAsks collapsed={folded.asks} onToggle={() => toggleSec('asks')} onResize={() => requestAnimationFrame(() => requestAnimationFrame(fitSections))} />
+                    <UserAsks collapsed={folded.asks} onToggle={() => toggleSec('asks')} />
                   </Panel>
                   <Separator className="sep horizontal" />
                   <Panel id="usage" panelRef={secRefs.usage} elementRef={secEls.usage} defaultSize={110} minSize={60} collapsible collapsedSize={HEAD} onResize={secResize('usage')}>

@@ -12,11 +12,12 @@ export function DevTerminal({ project, status, chat }: { project: Project; statu
   const isChat = status.transport !== 'pty' && status.transport !== '-';
   return (
     <div className="devpane">
-      {isChat ? <ChatList items={chat} /> : <Xterm projectId={project.id} running={status.state !== 'stopped'} />}
+      {isChat ? <ChatList items={chat} projectId={project.id} /> : <Xterm projectId={project.id} running={status.state !== 'stopped'} />}
       <Composer
         placeholder={t('Yazılımcıya SelfDrive üzerinden yaz…')}
         hint={t('Meşgulse sıraya alınır · terminale doğrudan da yazabilirsin')}
-        onSend={(text) => api('POST', `/projects/${project.id}/agents/developer/message`, { text })}
+        projectId={project.id}
+        onSend={(text, files) => api('POST', `/projects/${project.id}/agents/developer/message`, { text, files })}
       />
     </div>
   );

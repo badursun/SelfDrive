@@ -10,6 +10,8 @@ import { runtime, type ProjectRuntime } from './orchestrator.ts';
 import { cleanTmp, latestProcesses, processOwner, stopLeft } from './processes.ts';
 import { sdBranchLabel, TASK_STATUSES, TRIGGER_EVENTS, type Role, type Task, type TaskStatus, type ToolInfo } from './types.ts';
 import { t } from './i18n.ts';
+import { managerSend, shareToPhone } from './telegram.ts';
+import { attachBlock, shareFromDisk } from './files.ts';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const taskLine = (t: Task) => `#${t.id} [${t.status}] (${t.priority}) ${t.title}${t.comments ? ` · ${t.comments} comment(s)` : ''}`;
@@ -401,6 +403,36 @@ export const TOOLS: ToolDef[] = [
     description: "Take one of your questions off the user's list when it is no longer needed (decided meanwhile, overtaken by events).",
     input: { id: z.number().int(), reason: z.string().min(1) },
     run: ({ id, reason }, c) => c.rt.withdrawUserRequest(id, reason),
+  },
+
+  {
+    name: 'telegram_send',
+    hints: MAIL_SEND,
+    roles: ['manager'],
+    description:
+      "Send a short message to the user's phone (Telegram), when they connected a bot on this machine. Use it for what they want to know while away from the screen: " +
+      'a milestone or the whole plan finished, you are stuck and work stopped, something went wrong that they must hear about. Not for routine progress. ' +
+      'Questions go to request_user (they reach the phone too, with buttons); when the user wrote you from Telegram, your reply in that turn already goes back there, so do not repeat it with this tool. ' +
+      'Write in the language the user writes in; plain text, a few lines.',
+    input: { text: z.string().min(1).max(3500) },
+    run: ({ text }, c) => managerSend(c.projectId, text),
+  },
+
+  {
+    name: 'share_file',
+    hints: MAIL_SEND,
+    roles: ['manager'],
+    description:
+      'Show the user a file: a screenshot, a report, a log, a build artifact. It appears in your chat with a preview, and on their phone when they connected Telegram. ' +
+      "path: inside the project folder or the project's temporary folder (absolute or relative to the project); at most 20 MB; keys, .env and credential files are refused. " +
+      'caption: one or two lines on what it shows. Files the user sends you arrive as an "[Attached files]" list of absolute paths in their message: open them with your own tools (images can be read directly).',
+    input: { path: z.string().min(1), caption: z.string().max(1000).optional() },
+    run: async ({ path, caption }, c) => {
+      const f = shareFromDisk(c.projectId, c.rt.project.path, path);
+      c.rt.shareFiles(`${caption?.trim() || f.name}${attachBlock([f])}`);
+      const phone = await shareToPhone(c.projectId, f, caption ?? '').catch((e) => ` (Telegram: ${e.message})`);
+      return `Shared ${f.name} with the user${phone}.`;
+    },
   },
 
   {

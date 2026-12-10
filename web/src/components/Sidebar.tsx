@@ -1,7 +1,7 @@
 import { useAlert, useConfirm } from './ui.tsx';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { GlobalSettings, Project, Role } from '../../../server/types.ts';
-import { api, disconnect } from '../api.ts';
+import { api, disconnect, onMessage } from '../api.ts';
 import { useStore } from '../store.ts';
 import { SectionHead } from './SideSection.tsx';
 import { chime, useEffects } from '../flash.tsx';
@@ -10,7 +10,7 @@ import { StateDot, STATE_LABEL } from './bits.tsx';
 import { AgentPromptModal, roleName } from './AgentPromptModal.tsx';
 import { ServersModal } from './ServersModal.tsx';
 import { ReleaseModal } from './ReleaseBanner.tsx';
-import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Globe, Lock, Pause, Play, Plus, Power, RefreshCw, ScrollText, Server, type LucideIcon } from 'lucide-react';
+import { BellRing, Bot, ChevronRight, Palette, Coffee, FileBarChart, Globe, Lock, Pause, Play, Plus, Power, RefreshCw, ScrollText, Send, Server, type LucideIcon } from 'lucide-react';
 import { lang, LANGS, setLang, t, tx, type Lang } from '../i18n.tsx';
 
 export function ProjectsView({
@@ -279,6 +279,195 @@ function SafeRestart() {
   );
 }
 
+type TelegramView = {
+  configured: boolean;
+  enabled: boolean;
+  bot: { username: string; name: string } | null;
+  owner: { name: string } | null;
+  pair: { code: string; expires: number } | null;
+  state: 'off' | 'running' | 'error';
+  error: string | null;
+  taskEvents: boolean;
+  webAppUrl: string | null;
+};
+
+/** Telegram Mini App: SelfDrive inside Telegram, over this machine's Tailscale HTTPS name. */
+function TelegramWebApp({ current, onSaved }: { current: string | null; onSaved: (v: TelegramView) => void }) {
+  const [help, setHelp] = useState<{ url: string | null; serving: boolean; command: string } | null>(null);
+  const [url, setUrl] = useState(current ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    void api<{ url: string | null; serving: boolean; command: string }>('GET', '/telegram/web-app/help')
+      .then((h) => {
+        setHelp(h);
+        if (!current && h.url) setUrl(h.url);
+      })
+      .catch(() => {});
+  }, []);
+  const act = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await fn();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="form">
+      <strong>{t('Telegram içinde uygulama')}</strong>
+      <small className="muted">
+        {t('Botun menü düğmesi SelfDrive\'ı Telegram içinde açar; giriş Telegram hesabınla olur. Adres https olmalı: bu makinenin Tailscale adresi uygundur, telefonda Tailscale açıkken çalışır ve internete açılmaz.')}
+      </small>
+      {help?.url && !help.serving && (
+        <>
+          <small className="warn-text">{t('Bu makinede Tailscale HTTPS yayını kapalı.')}</small>
+          <button disabled={busy} onClick={() => act(async () => setHelp(await api('POST', '/telegram/web-app/serve')))}>
+            {t('Tailscale HTTPS yayınını aç')}
+          </button>
+          <small className="muted">{t('Ya da bu makinede elle: {cmd}', { cmd: help.command })}</small>
+        </>
+      )}
+      {help?.serving && <small className="muted">{t('Tailscale HTTPS yayını açık: {url}', { url: help.url ?? '' })}</small>}
+      <label className="field">
+        {t('Uygulama adresi')}
+        <input value={url} placeholder="https://…ts.net" onChange={(e) => setUrl(e.target.value)} />
+      </label>
+      <div className="row">
+        <button className="primary small" disabled={busy || !url.trim() || url.trim() === current} onClick={() => act(async () => onSaved(await api('PUT', '/telegram/web-app', { url })))}>
+          {t('Kaydet')}
+        </button>
+        {current && (
+          <button className="ghost small" disabled={busy} onClick={() => act(async () => (setUrl(''), onSaved(await api('PUT', '/telegram/web-app', { url: null }))))}>
+            {t('Kapat')}
+          </button>
+        )}
+      </div>
+      {err && <small className="error">{err}</small>}
+    </div>
+  );
+}
+
+/** This machine's Telegram bot (server/telegram.ts): token, pairing with the user's account, on/off. */
+function TelegramSection() {
+  const confirm = useConfirm();
+  const [v, setV] = useState<TelegramView | null>(null);
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    const load = () => void api<TelegramView>('GET', '/telegram').then(setV).catch(() => {});
+    load();
+    return onMessage((m) => m.type === 'telegram' && load());
+  }, []);
+  // waiting for the /start message: look again every few seconds
+  useEffect(() => {
+    if (!v?.pair) return;
+    const id = setInterval(() => void api<TelegramView>('GET', '/telegram').then(setV).catch(() => {}), 3000);
+    return () => clearInterval(id);
+  }, [v?.pair?.code]);
+  const run = async (fn: () => Promise<TelegramView>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      setV(await fn());
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const summary = !v?.configured
+    ? t('kapalı')
+    : !v.enabled
+      ? t('durum::Kapalı')
+      : v.state === 'error'
+        ? t('hata')
+        : v.owner
+          ? `@${v.bot?.username ?? ''}`
+          : t('eşleşme bekliyor');
+  const link = v?.pair && v.bot ? `https://t.me/${v.bot.username}?start=${v.pair.code}` : null;
+  return (
+    <Section id="telegram" icon={Send} title={t('Telegram')} summary={summary}>
+      {!v ? (
+        <small className="muted">{t('Yükleniyor…')}</small>
+      ) : !v.configured ? (
+        <>
+          <small className="muted">
+            {t("Uzaktayken projelerin yöneticileriyle Telegram'dan konuş: görevleri ve durumu gör, yöneticiye yaz, sorularını cevapla. Telegram'da @BotFather ile yeni bir bot oluştur (/newbot) ve verdiği token'ı buraya yapıştır. Her makinenin ayrı botu olmalı.")}
+          </small>
+          <label className="field">
+            {t('Bot token')}
+            <input type="password" autoComplete="off" value={token} placeholder="123456:ABC…" onChange={(e) => setToken(e.target.value)} />
+          </label>
+          <button className="primary" disabled={busy || !token.trim()} onClick={() => run(() => api('PUT', '/telegram/token', { token }).finally(() => setToken('')))}>
+            {t('Botu bağla')}
+          </button>
+        </>
+      ) : (
+        <>
+          <div className={`chip ${v.state === 'running' && v.owner ? 'ok' : v.state === 'error' ? 'warn-chip' : ''}`}>
+            @{v.bot?.username} · {v.state === 'running' ? (v.owner ? t('{name} ile eşleşti', { name: v.owner.name }) : t('eşleşme bekliyor')) : v.state === 'error' ? t('hata') : t('durum::Kapalı')}
+          </div>
+          {v.error && <small className="error">{v.error}</small>}
+          {!v.owner &&
+            (v.pair && link ? (
+              <>
+                <small className="muted">{t("Telefonundan bu bağlantıyı aç ve Başlat'a bas (15 dakika geçerli):")}</small>
+                <a href={link} target="_blank" rel="noreferrer">
+                  {link}
+                </a>
+                <small className="muted">{t('Ya da bota şunu yaz: {cmd}', { cmd: `/start ${v.pair.code}` })}</small>
+              </>
+            ) : (
+              <button className="primary" disabled={busy} onClick={() => run(() => api('POST', '/telegram/pair'))}>
+                {t('Telegram hesabımı eşleştir')}
+              </button>
+            ))}
+          <label className="check">
+            <input type="checkbox" checked={v.enabled} disabled={busy} onChange={(e) => run(() => api('PUT', '/telegram/enabled', { enabled: e.target.checked }))} />
+            {t('Telegram bağlantısı açık')}
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={v.taskEvents} disabled={busy} onChange={(e) => run(() => api('PUT', '/telegram/task-events', { enabled: e.target.checked }))} />
+            {t('Görev hareketlerini bildir (tamamlandı, incelendi, onaylandı)')}
+          </label>
+          {v.owner && <TelegramWebApp current={v.webAppUrl} onSaved={setV} />}
+          <small className="muted">{t('Komutlar: /projeler, /durum, /gorevler, /gorev, /sorular, /duraklat, /devam. Proje seçince yazdıkların o projenin yöneticisine gider.')}</small>
+          <div className="row">
+            {v.owner && (
+              <button
+                className="ghost small"
+                disabled={busy}
+                onClick={async () =>
+                  (await confirm({ title: t('Eşleşmeyi kaldır'), description: t('Bot bu Telegram hesabına artık cevap vermez; yeniden eşleştirmen gerekir.'), confirmLabel: t('Kaldır') })) &&
+                  run(() => api('DELETE', '/telegram/owner'))
+                }
+              >
+                {t('Eşleşmeyi kaldır')}
+              </button>
+            )}
+            <button
+              className="ghost small danger"
+              disabled={busy}
+              onClick={async () =>
+                (await confirm({ title: t('Botu kaldır'), description: t('Token ve eşleşme bu makineden silinir. Botun kendisi Telegram\'da kalır; istersen @BotFather ile silebilirsin.'), confirmLabel: t('Kaldır'), destructive: true })) &&
+                run(() => api('DELETE', '/telegram'))
+              }
+            >
+              {t('Botu kaldır')}
+            </button>
+          </div>
+        </>
+      )}
+      {err && <small className="error">{err}</small>}
+    </Section>
+  );
+}
+
 const CAFF_LABEL = { off: t('kapalı'), running: t('proje çalışırken'), always: t('her zaman') };
 
 export function SettingsView() {
@@ -368,6 +557,8 @@ export function SettingsView() {
           </label>
           <small className="muted">{t('Rapor hazır olunca projede bir bant ve bildirim çıkar. İstediğin aralık için GEÇMİŞ sekmesindeki Rapor düğmesini kullan.')}</small>
         </Section>
+
+        <TelegramSection />
 
         <Section id="power" icon={Coffee} title={t('Güç ve uyku')} summary={`${CAFF_LABEL[s.caffeinate]}${global.caffeinated ? ` · ${t('uyanık')}` : ''}`}>
           <label className="field">

@@ -159,6 +159,14 @@ async function tailscaleJson(): Promise<any | null> {
   return null;
 }
 
+/** Runs the tailscale CLI found by tailscaleJson (Mac app bundle, Homebrew, Linux package). */
+export async function tailscaleRun(args: string[], timeout = 15_000): Promise<string> {
+  if (!tsBin) await tailscaleJson();
+  if (!tsBin) throw new Error('tailscale is not installed');
+  const { stdout } = await run(tsBin, args, { timeout });
+  return stdout;
+}
+
 export async function tailscale(): Promise<TailscaleState> {
   const j = await tailscaleJson();
   if (!j) return { installed: false, running: false, ip: null, dnsName: null, peers: [] };

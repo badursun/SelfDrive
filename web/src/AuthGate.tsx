@@ -48,6 +48,20 @@ export function AuthGate() {
       })
       .catch((e) => setError(e.message));
 
+  // Opened inside Telegram (Mini App): Telegram puts its signed launch data in the address's hash.
+  const [tgData] = useState(() => new URLSearchParams(location.hash.slice(1)).get('tgWebAppData'));
+  useEffect(() => {
+    if (!tgData) return;
+    document.documentElement.classList.add('in-telegram');
+    history.replaceState(null, '', location.pathname + location.search);
+  }, [tgData]);
+  useEffect(() => {
+    if (!tgData || !status || status.authenticated || !status.configured) return;
+    api('POST', '/auth/telegram', { initData: tgData })
+      .then(() => refresh())
+      .catch((e) => setError(e.message));
+  }, [tgData, status?.authenticated, status?.configured]);
+
   useEffect(() => {
     void refresh();
     return onUnauthorized(() => {

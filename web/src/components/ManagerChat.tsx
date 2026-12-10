@@ -3,6 +3,7 @@ import { type AgentStatus, type ChatItem, type Project, type Role } from '../../
 import { api } from '../api.ts';
 import { Markdown, timeOf } from './bits.tsx';
 import { useAlert } from './ui.tsx';
+import { AttachmentList, PendingList, splitAttachments, useAttachments } from './Attachments.tsx';
 import { t } from '../i18n.tsx';
 import {
   ArrowUp,
@@ -14,6 +15,7 @@ import {
   Clock,
   FilePen,
   Loader2,
+  Paperclip,
   SquareTerminal,
   TriangleAlert,
   Wrench,
@@ -30,7 +32,7 @@ const FROM_LABEL: Record<string, string> = {
 const ROLE_NAME: Record<Role, string> = { manager: t('Yönetici'), developer: t('Yazılımcı'), auditor: t('Denetçi') };
 const WRITE_TO: Record<Role, string> = { manager: t('Yöneticiye yaz…'), developer: t('Yazılımcıya yaz…'), auditor: t('Denetçiye yaz…') };
 
-export function ChatList({ items }: { items: ChatItem[] }) {
+export function ChatList({ items, projectId }: { items: ChatItem[]; projectId?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useEffect(() => {
@@ -48,13 +50,16 @@ export function ChatList({ items }: { items: ChatItem[] }) {
     >
       {items.length === 0 && <div className="muted center">{t('Henüz mesaj yok.')}</div>}
       {items.map((it) => (
-        <ChatRow key={it.id} item={it} />
+        <ChatRow key={it.id} item={it} projectId={projectId} />
       ))}
     </div>
   );
 }
 
-function ChatRow({ item }: { item: ChatItem }) {
+function ChatRow({ item: raw, projectId }: { item: ChatItem; projectId?: string }) {
+  const split = raw.kind === 'user' || raw.kind === 'agent' ? splitAttachments(raw.text) : { text: raw.text, files: [] };
+  const item = split.files.length ? { ...raw, text: split.text } : raw;
+  const files = projectId && split.files.length ? <AttachmentList projectId={projectId} files={split.files} /> : null;
   switch (item.kind) {
     case 'user': {
       const auto = item.from && item.from !== 'user';
@@ -69,6 +74,7 @@ function ChatRow({ item }: { item: ChatItem }) {
             </summary>
             <div className="msg-auto-body">
               <Markdown text={item.text} />
+              {files}
             </div>
           </details>
         );
@@ -76,6 +82,7 @@ function ChatRow({ item }: { item: ChatItem }) {
         <div className="msg user">
           <div className="bubble">
             <Markdown text={item.text} />
+            {files}
           </div>
           <div className="meta">
             {timeOf(item.ts)}
@@ -92,6 +99,7 @@ function ChatRow({ item }: { item: ChatItem }) {
       return (
         <div className="msg agent">
           <Markdown text={item.text} />
+          {files}
         </div>
       );
     case 'reasoning':
@@ -146,13 +154,19 @@ export function Composer({
   placeholder,
   disabled,
   hint,
+  projectId,
 }: {
-  onSend: (text: string) => Promise<unknown>;
+  /** files: stored names of the attachments (POST /projects/:id/files), when projectId enables them. */
+  onSend: (text: string, files: string[]) => Promise<unknown>;
   placeholder: string;
   disabled?: boolean;
   hint?: string;
+  projectId?: string;
 }) {
   const [text, setText] = useState('');
+  const att = useAttachments(projectId);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const alert = useAlert();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -167,13 +181,14 @@ export function Composer({
   }, [text]);
   const send = async () => {
     const msg = text.trim();
-    if (!msg || busy) return;
+    if ((!msg && !att.ready.length) || busy || att.uploading) return;
     setBusy(true);
     try {
-      await onSend(msg);
-      history.current = [...history.current.filter((h) => h !== msg), msg].slice(-30);
+      await onSend(msg, att.ready);
+      if (msg) history.current = [...history.current.filter((h) => h !== msg), msg].slice(-30);
       pos.current = null;
       setText('');
+      att.clear();
     } catch (e: any) {
       alert(t('Gönderilemedi'), e.message);
     } finally {
@@ -196,8 +211,23 @@ export function Composer({
     return true;
   };
   return (
-    <div className="composer">
-      <div className="prompt compact" title={hint ?? undefined}>
+    <div
+      className={`composer ${dragging ? 'dropping' : ''}`}
+      onDragOver={(e) => {
+        if (!att.enabled || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        setDragging(false);
+        if (!att.enabled || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        att.add(e.dataTransfer.files);
+      }}
+    >
+      <PendingList items={att.items} remove={att.remove} />
+      <div className={`prompt compact ${att.enabled ? 'with-attach' : ''}`} title={hint ?? undefined}>
         <textarea
           ref={ref}
           value={text}
@@ -207,6 +237,13 @@ export function Composer({
           onChange={(e) => {
             pos.current = null;
             setText(e.target.value);
+          }}
+          onPaste={(e) => {
+            // a screenshot on the clipboard becomes an attachment
+            if (att.enabled && e.clipboardData.files.length) {
+              if (!e.clipboardData.getData('text')) e.preventDefault();
+              att.add(e.clipboardData.files);
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (!e.shiftKey || e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
@@ -219,7 +256,24 @@ export function Composer({
             }
           }}
         />
-        <button className="prompt-send" disabled={busy || !text.trim()} onClick={send} title={t('Gönder (Enter)')}>
+        {att.enabled && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                if (e.target.files) att.add(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <button className="prompt-attach" disabled={busy} onClick={() => picker.current?.click()} title={t('Dosya ya da ekran görüntüsü ekle (yapıştır ya da sürükle de olur)')}>
+              <Paperclip />
+            </button>
+          </>
+        )}
+        <button className="prompt-send" disabled={busy || att.uploading || (!text.trim() && !att.ready.length)} onClick={send} title={t('Gönder (Enter)')}>
           {busy ? <Loader2 className="spin" /> : <ArrowUp />}
         </button>
         <span className="prompt-hint">
@@ -240,11 +294,12 @@ export function ChatPanel({ project, role, items, status }: { project: Project; 
   const name = ROLE_NAME[role];
   return (
     <div className="chat">
-      <ChatList items={items} />
+      <ChatList items={items} projectId={project.id} />
       <Composer
         placeholder={WRITE_TO[role]}
         hint={status.state === 'working' ? t('{name} çalışıyor — mesajın çalışan tura eklenir', { name }) : undefined}
-        onSend={(text) => api('POST', `/projects/${project.id}/agents/${role}/message`, { text })}
+        projectId={project.id}
+        onSend={(text, files) => api('POST', `/projects/${project.id}/agents/${role}/message`, { text, files })}
       />
     </div>
   );

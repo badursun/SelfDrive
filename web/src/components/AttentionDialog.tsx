@@ -10,11 +10,13 @@ const ROLE: Record<string, string> = { manager: t('Yönetici'), developer: t('Ya
 /** An agent cannot go on without you: reason, what it needs, quick options or a free answer. */
 export function AttentionDialog({ projectId, projectName, attention, onLater }: { projectId: string; projectName: string; attention: Attention; onLater: () => void }) {
   const [text, setText] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setText('');
+    setPicked(null);
     setError(null);
   }, [attention.id]);
 
@@ -57,6 +59,10 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
     );
   if (attention.action?.type === 'skills') return <SkillApproval projectId={projectId} projectName={projectName} attention={attention} onLater={onLater} />;
 
+  // A picked option, a free reply, or both (the reply then goes along as a note).
+  const reply = [picked, text.trim()].filter(Boolean).join('\n\n');
+  const send = () => reply && void answer(reply);
+
   return (
     <Modal
       title={t('{role} senden bir şey istiyor', { role: ROLE[attention.role] ?? '' })}
@@ -67,42 +73,53 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
       onClose={onLater}
     >
       <div className="attention">
-        <div className="attention-section">
-          <div className="attention-label">{t('Sebep')}</div>
-          <Markdown text={attention.reason} />
-        </div>
         <div className="attention-section need">
-          <div className="attention-label">{t('İstediği')}</div>
+          <div className="attention-label">{t('Soru')}</div>
           <Markdown text={attention.need} />
         </div>
+        {attention.reason && (
+          <details className="attention-why">
+            <summary>{t('Neden soruyor')}</summary>
+            <div className="attention-section">
+              <Markdown text={attention.reason} />
+            </div>
+          </details>
+        )}
         {attention.options.length > 0 && (
-          <div className="attention-options">
-            {attention.options.map((o) => (
-              <button key={o} disabled={busy} onClick={() => answer(o)}>
-                {o}
+          <div className="attention-choices" role="radiogroup" aria-label={t('Önerilen cevaplar')}>
+            <div className="attention-label">{t('Önerilen cevaplar')}</div>
+            {attention.options.map((o, i) => (
+              <button
+                key={o}
+                role="radio"
+                aria-checked={picked === o}
+                className={`attention-choice ${picked === o ? 'picked' : ''}`}
+                disabled={busy}
+                onClick={() => setPicked(picked === o ? null : o)}
+                onDoubleClick={() => void answer([o, text.trim()].filter(Boolean).join('\n\n'))}
+              >
+                <span className="ac-mark">{i + 1}</span>
+                <span className="ac-text">{o}</span>
               </button>
             ))}
           </div>
         )}
-        <div className="prompt">
+        <div className="attention-free">
+          <div className="attention-label">{attention.options.length ? t('Kendi cevabın ya da ek not') : t('Cevabın')}</div>
           <textarea
             rows={3}
             value={text}
-            placeholder={t('Kendi cevabını yaz… (ajana mesaj olarak gider)')}
+            disabled={busy}
+            placeholder={attention.options.length ? t('Seçeneklerden biri uymuyorsa buraya yaz; seçenekle birlikte de gönderilebilir') : t('Cevabını yaz')}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && text.trim()) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void answer(text.trim());
+                send();
               }
             }}
           />
-          <div className="prompt-toolbar">
-            <span className="prompt-hint">{t('Enter gönderir · Shift+Enter yeni satır')}</span>
-            <button className="prompt-send" disabled={busy || !text.trim()} onClick={() => answer(text.trim())} title={t('Cevabı gönder')}>
-              <Send />
-            </button>
-          </div>
+          <span className="prompt-hint">{t('Enter gönderir · Shift+Enter yeni satır')}</span>
         </div>
         {error && <div className="error">{error}</div>}
       </div>
@@ -113,8 +130,11 @@ export function AttentionDialog({ projectId, projectName, attention, onLater }: 
           </button>
         }
       >
-        <button onClick={onLater} title={t('Şimdilik gizle; araç çubuğundaki zil ile tekrar açılır')}>
+        <button onClick={onLater} title={t('Şimdilik kapat; soru listede kalır')}>
           {t('Sonra')}
+        </button>
+        <button className="primary" onClick={send} disabled={busy || !reply} title={t('Cevabı gönder')}>
+          <Send /> {t('Gönder')}
         </button>
       </ModalFooter>
     </Modal>

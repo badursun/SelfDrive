@@ -856,12 +856,16 @@ export class ProjectRuntime {
   // ======================= user input =======================
 
   async userMessage(role: Role, text: string) {
+    return this.describeDelivery(this.postUserMessage(role, text));
+  }
+
+  /** The user's message from outside the screen (Telegram): same delivery; returns the stored message. */
+  postUserMessage(role: Role, text: string): AgentMessage {
     if (role === 'auditor' && !this.settings.auditor) throw new Error(t('this project has no auditor'));
     this.autoWakes = 0;
     this.driveStreak = 0;
     this.setRunning(true);
-    const msg = this.post({ sender: 'user', recipient: role, kind: 'user', text, steer: true });
-    return this.describeDelivery(msg);
+    return this.post({ sender: 'user', recipient: role, kind: 'user', text, steer: true });
   }
 
   // ======================= turns =======================
@@ -1617,6 +1621,11 @@ export class ProjectRuntime {
       const a = this.agents[r];
       return a && a.state !== 'stopped' && a.state !== 'error';
     });
+  }
+
+  /** The manager shares files with the user (share_file): they show in its chat like any of its messages. */
+  shareFiles(text: string) {
+    this.recordChat(chatItem('manager', 'agent', text, { id: `share-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` }));
   }
 
   private recordChat(item: ChatItem) {

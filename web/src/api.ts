@@ -62,6 +62,14 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   return data as T;
 }
 
+/** Bytes from the API (an attachment): same headers as api(), so it works for another machine's screen too. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const res = await fetch(`${apiBase(path)}${path}`, { headers: { 'x-selfdrive': '1', 'x-selfdrive-lang': lang }, credentials: 'same-origin' });
+  if (res.status === 401) unauthorized.forEach((l) => l());
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.blob();
+}
+
 type Listener = (msg: ServerMessage) => void;
 const listeners = new Set<Listener>();
 const statusListeners = new Set<(up: boolean) => void>();

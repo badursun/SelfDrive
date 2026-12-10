@@ -104,12 +104,15 @@ export function MachineSwitcher() {
             <DropdownMenu.Label className="menu-label">{t('Ekranda gösterilen makine')}</DropdownMenu.Label>
             <DropdownMenu.Item className="menu-item" onSelect={() => machine && switchMachine(null)}>
               {!machine ? <Check /> : <span className="menu-ico" />}
+              <Monitor className="mm-ico" />
+              <span className="mb-dot self" />
               <span className="mm-name">{s?.node.name ?? t('Bu makine')}</span>
               <span className="mm-tag">{t('bu makine')}</span>
             </DropdownMenu.Item>
             {s?.peers.map((p) => (
               <DropdownMenu.Item key={p.id} className="menu-item" disabled={!p.canReach} onSelect={() => machine !== p.id && switchMachine(p.id)}>
                 {machine === p.id ? <Check /> : <span className="menu-ico" />}
+                <Monitor className="mm-ico" />
                 <span className={`mb-dot ${p.online ? 'on' : 'off'}`} />
                 <span className="mm-name">{p.name}</span>
                 <span className="mm-tag">{!p.canReach ? t('yalnız o bağlanır') : p.online ? VIA_TR[p.via] : t('ulaşılamıyor')}</span>
