@@ -58,7 +58,7 @@ export async function autoPushProject(p: Project, now = Date.now()): Promise<Pus
   const refused = lastRefused.get(p.id);
   if (refused && refused.head === head && now - refused.at < 3600_000) return { level: 'alert', text: null, ahead, branch };
 
-  const files = (await git(cwd, ['diff', '--name-only', '--diff-filter=AMR', '@{u}..HEAD']).catch(() => '')).split('\n').filter(Boolean);
+  const files = (await git(cwd, ['log', '--name-only', '--format=', '--diff-filter=AMR', '@{u}..HEAD']).catch(() => '')).split('\n').filter(Boolean);
   const secrets = files.filter((f) => SECRET_FILE.test(f));
   if (secrets.length) {
     lastRefused.set(p.id, { head, at: now });

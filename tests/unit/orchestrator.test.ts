@@ -10,7 +10,26 @@ process.env.SELFDRIVE_HOME = join(home, 'data');
 process.env.SELFDRIVE_PORT = '4391';
 
 const db = await import('../../server/db.ts');
+const { AgentRuntime } = await import('../../server/agents/base.ts');
 const { runtime, disposeRuntime } = await import('../../server/orchestrator.ts');
+
+class IdleAgent extends AgentRuntime {
+  canSteer = false;
+  transport = 'idle-proof';
+
+  constructor(host: any, config: any) {
+    super(host, config);
+    this.state = 'idle';
+  }
+  async start() {}
+  async stop() {}
+  async send(_text: string) {}
+  async interrupt() {}
+  async compact() {}
+  pid(): number | null {
+    return null;
+  }
+}
 
 const settings = () => ({
   heartbeatMin: 0,
@@ -1574,5 +1593,36 @@ test('an accepted verdict leaves the task checklist ticked on the board', async 
     assert.equal(after.status, 'done');
   } finally {
     await disposeRuntime(p.id);
+  }
+});
+
+test('a manager answer to another role keeps the developer question pending', async () => {
+  const enabledAuditor = () => ({ ...settings(), auditor: true });
+  const control = db.projects.create('answer-target-control', join(home, 'answer-target-control'), enabledAuditor());
+  const target = db.projects.create('answer-target-wrong', join(home, 'answer-target-wrong'), enabledAuditor());
+  const controlRt = runtime(control.id) as any;
+  const targetRt = runtime(target.id) as any;
+  try {
+    for (const [rt, label] of [[controlRt, 'control'], [targetRt, 'target']] as const) {
+      rt.agents.developer = new IdleAgent(rt.host('developer'), rt.effective('developer'));
+      assert.equal(rt.status('developer').state, 'idle', `${label}: idle developer harness`);
+    }
+
+    controlRt.sendMessage('developer', 'manager', 'question', 'CONTROL-QUESTION', null);
+    assert.match(controlRt.status('developer').activity, /CONTROL-QUESTION/);
+    controlRt.sendMessage('manager', 'developer', 'answer', 'yes', null);
+    assert.doesNotMatch(controlRt.status('developer').activity, /CONTROL-QUESTION/, 'correct target clears the question');
+
+    targetRt.sendMessage('developer', 'manager', 'question', 'TARGET-QUESTION', null);
+    assert.match(targetRt.status('developer').activity, /TARGET-QUESTION/);
+    targetRt.sendMessage('manager', 'auditor', 'answer', 'not-for-developer', null);
+    assert.match(
+      targetRt.status('developer').activity,
+      /TARGET-QUESTION/,
+      'a manager answer to another role must not clear the developer question',
+    );
+  } finally {
+    await disposeRuntime(control.id);
+    await disposeRuntime(target.id);
   }
 });

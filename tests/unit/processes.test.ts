@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,5 +102,53 @@ test('an agent command that mentions MCP is still classified as an agent', async
   } finally {
     psOutput = '';
     await disposeRuntime(project.id);
+  }
+});
+
+test('a reused pid follows the project that owns it', async () => {
+  const projectA = db.projects.create('proc-owner-a', mkdtempSync(join(tmpdir(), 'sd-processes-owner-a-')), settings as any);
+  const projectB = db.projects.create('proc-owner-b', mkdtempSync(join(tmpdir(), 'sd-processes-owner-b-')), settings as any);
+  const startTime = Date.now();
+  const age = () => new Date(600 + Math.floor((Date.now() - startTime) / 1000) * 1000).toISOString().slice(11, 19);
+  const setPs = (rows: string[]) => (psOutput = ['  PID  PPID     ELAPSED  %CPU   RSS COMMAND', ...rows].join('\n'));
+  const procAgent = (pid: number) => ({ ...agent(), pid: () => pid });
+  const rtA = runtime(projectA.id) as any;
+  const rtB = runtime(projectB.id) as any;
+  try {
+    rtA.agents.manager = procAgent(900001);
+    rtB.agents.manager = procAgent(900002);
+    setPs([
+      `900001     1       ${age()}   0.0  1000 /tools/bin/claude --agent-root`,
+      `900100 900001       ${age()}   0.0  1000 node reused-worker.js`,
+      `900002     1       ${age()}   0.0  1000 /tools/bin/codex --agent-root`,
+    ]);
+    await collectProcesses();
+
+    delete rtA.agents.manager;
+    setPs([
+      `900002     1       ${age()}   0.0  1000 /tools/bin/codex --agent-root`,
+      `900100 900002       ${age()}   0.0  1000 node reused-worker.js`,
+      `900200 900002       ${age()}   0.0  1000 node fresh-worker.js`,
+    ]);
+    await collectProcesses();
+
+    delete rtB.agents.manager;
+    setPs([
+      `900100     1       ${age()}   0.0  1000 node reused-worker.js`,
+      `900200     1       ${age()}   0.0  1000 node fresh-worker.js`,
+    ]);
+    await collectProcesses();
+
+    const leftA = latestProcesses(projectA.id).left.map((p) => p.pid);
+    const leftB = latestProcesses(projectB.id).left.map((p) => p.pid);
+    assert.deepEqual(leftA, [], 'a reused pid is not left behind under its former project');
+    assert.deepEqual(leftB.map((p) => p).sort((a, b) => a - b), [900100, 900200], 'control: the fresh pid and the reused pid belong to the current project');
+
+    const persisted = JSON.parse(readFileSync(join(process.env.SELFDRIVE_HOME!, 'agent-processes.json'), 'utf8'));
+    assert.equal(persisted['900100'].projectId, projectB.id, 'the corrected owner is persisted');
+  } finally {
+    psOutput = '';
+    await disposeRuntime(projectA.id);
+    await disposeRuntime(projectB.id);
   }
 });

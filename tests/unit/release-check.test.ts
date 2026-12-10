@@ -121,6 +121,23 @@ test('skipping an outdated peer notice survives a peer-list reorder', async () =
   }
 });
 
+test('no peer update is offered when no newer source can be served', async () => {
+  db.globalSettings.set({ ...db.globalSettings.get(), updateCheck: true });
+  db.kv.set('releaseNotice', {});
+  await mesh.checkPeers();
+
+  rc.setLatestForTest({ version: '99.0.0', commit: 'newcommit', notes: '', url: '' });
+  let v = rc.releaseView();
+  assert.equal(v.peers.length, 1, 'control: a peer behind the published release is offered');
+  assert.equal(v.peers[0].canUpdate, true, 'control: a reachable installed peer can update');
+
+  // This is a source checkout with no release bundle: GitHub is the only source, and the peer already has it.
+  rc.setLatestForTest({ version: '0.2.6', commit: 'oldcommit', notes: '', url: '' });
+  v = rc.releaseView();
+  assert.equal(v.newer, false, 'control: the published release is not newer than this checkout');
+  assert.equal(v.peers.length, 0, 'no peer update may be offered without a newer source');
+});
+
 test('a paired machine behind the release: paused, updated, back on the new build, resumed', async () => {
   rc.setLatestForTest({ version: '99.0.0', commit: 'newcommit', notes: '', url: '' });
   await mesh.checkPeers();
@@ -222,6 +239,69 @@ test('a failed peer resume is reported instead of marking the update done', asyn
   }
 });
 
+test('a peer update error is reported even when the target build is already present', async () => {
+  const targetCommit = 'errorcommit';
+  const mode = { value: 'control' };
+  const state = { hold: null as null | { state: string }, gets: 0 };
+  const send = (res: any, code: number, value: unknown) => (res.writeHead(code, { 'content-type': 'application/json' }), res.end(JSON.stringify(value)));
+  const server = createServer((req, res) => {
+    const key = req.url ?? '';
+    if (key === '/mesh/hello') return send(res, 200, { selfdrive: true, proto: 1, id: 'peer-error', name: 'Error Peer', version: '99.0.0', build: targetCommit, installed: true });
+    if (key === '/mesh/api/projects') {
+      if (state.hold?.state === 'pausing') state.hold = { state: 'paused' };
+      return send(res, 200, [{ id: 'p1', name: 'Project', running: true, hold: state.hold }]);
+    }
+    if (key === '/mesh/api/projects/p1/hold') return (state.hold = { state: 'pausing' }), send(res, 200, { ok: true });
+    if (key === '/mesh/api/projects/p1/unhold') return (state.hold = null), send(res, 200, { ok: true });
+    if (key === '/mesh/api/system/self-update' && req.method === 'POST') return send(res, 200, { state: 'running' });
+    if (key === '/mesh/api/system/self-update' && req.method === 'GET') {
+      state.gets++;
+      if (mode.value === 'control') {
+        const ready = state.gets >= 2;
+        return send(res, 200, { job: ready ? { state: 'restarting', step: 'restarting' } : { state: 'running', step: 'updating' }, build: { commit: ready ? targetCommit : 'old' } });
+      }
+      return send(res, 200, { job: { state: 'error', step: 'failed', error: 'switch failed' }, build: { commit: targetCommit } });
+    }
+    return send(res, 404, { error: 'no' });
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+  const peersFile = join(home, 'peers.json');
+  const originalPeers = readFileSync(peersFile, 'utf8');
+  const settle = async () => {
+    for (let i = 0; i < 400; i++) {
+      const job = rc.releaseView().peerJobs['peer-error'];
+      if (job && job.state !== 'running') return job;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error('peer error job did not settle');
+  };
+  try {
+    writeFileSync(
+      peersFile,
+      JSON.stringify([...JSON.parse(originalPeers), { id: 'peer-error', name: 'Error Peer', url: `http://127.0.0.1:${port}`, via: 'tailscale', token: 'tok-error', grant: 'x', addedAt: 5 }]),
+    );
+    rc.setLatestForTest({ version: '99.0.0', commit: targetCommit, notes: '', url: '' });
+
+    rc.peerSafeUpdate('peer-error');
+    const control = await settle();
+    assert.equal(control.state, 'done', control.error);
+    assert.equal(state.hold, null, 'control: successful update resumes the peer');
+
+    state.hold = null;
+    state.gets = 0;
+    mode.value = 'target';
+    rc.peerSafeUpdate('peer-error');
+    const job = await settle();
+    assert.equal(job.state, 'error', 'a peer-reported error must fail the update even if the build commit matches');
+    assert.match(job.error ?? '', /switch failed/, 'the peer error must be reported');
+  } finally {
+    writeFileSync(peersFile, originalPeers);
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('a failed update inside a safe restart leaves no restart plan and no stuck state', async () => {
   const { existsSync } = await import('node:fs');
   const { safeRestart, updateState } = await import('../../server/safeRestart.ts');
@@ -229,4 +309,41 @@ test('a failed update inside a safe restart leaves no restart plan and no stuck 
   assert.equal(updateState().phase, 'idle');
   assert.match(updateState().detail, /download failed/);
   assert.equal(existsSync(join(home, 'restart-plan.json')), false);
+});
+
+test('a local release is not offered to a peer when the mesh cannot serve it', async () => {
+  const { existsSync, mkdirSync, rmSync } = await import('node:fs');
+  const server = createServer((req, res) => {
+    if (req.headers['x-selfdrive-peer'] !== 'tok-mesh-off') return (res.writeHead(401), res.end('{}'));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ selfdrive: true, proto: 1, id: 'mesh-off', name: 'Mesh Off', version: '0.2.9', installed: true }));
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const peersFile = join(home, 'peers.json');
+  const nodeFile = join(home, 'node.json');
+  const bundle = join(home, 'releases', 'mesh-off-bundle');
+  const originalPeers = readFileSync(peersFile, 'utf8');
+  const originalNode = existsSync(nodeFile) ? readFileSync(nodeFile, 'utf8') : null;
+  try {
+    mkdirSync(join(home, 'releases'), { recursive: true });
+    mkdirSync(bundle, { recursive: true });
+    writeFileSync(join(bundle, 'manifest.json'), JSON.stringify({ name: 'selfdrive', version: '0.2.10', commit: 'mesh-off-commit', builtAt: Date.now() + 60_000, node: { version: 'v24', files: {} }, bundles: {} }));
+    writeFileSync(peersFile, JSON.stringify([{ id: 'mesh-off', name: 'Mesh Off', url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, via: 'tailscale', token: 'tok-mesh-off', grant: 'x', addedAt: 9 }]));
+    mesh.saveNode({ enabled: false, publicUrl: null });
+    await mesh.checkPeers();
+    rc.setLatestForTest({ version: '0.2.9', commit: 'public', notes: '', url: '' });
+    assert.deepEqual(rc.releaseView().peers, [], 'a disabled mesh cannot advertise its local bundle');
+
+    mesh.saveNode({ enabled: true, publicUrl: 'https://here.example.com' });
+    const peers = rc.releaseView().peers;
+    assert.deepEqual(peers.map((p) => p.id), ['mesh-off'], 'control: an enabled mesh serves the local bundle');
+    assert.equal(peers[0].canUpdate, true);
+  } finally {
+    writeFileSync(peersFile, originalPeers, { mode: 0o600 });
+    if (originalNode === null) rmSync(nodeFile, { force: true });
+    else writeFileSync(nodeFile, originalNode, { mode: 0o600 });
+    rmSync(bundle, { recursive: true, force: true });
+    server.closeAllConnections();
+    server.close();
+  }
 });

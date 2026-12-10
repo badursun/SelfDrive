@@ -40,6 +40,7 @@ export class AcpAgent extends AgentRuntime {
     rpc.on('notification', (m: string, p: any) => m === 'session/update' && this.onUpdate(p?.update));
     rpc.on('request', (r: RpcRequest) => void this.onRequest(r));
     rpc.on('exit', (code: number) => {
+      this.denyApprovals();
       this.rpc = null;
       this.setState(this.stopping ? 'stopped' : 'error', this.stopping ? null : `acp agent exited (${code})`);
     });
@@ -90,6 +91,7 @@ export class AcpAgent extends AgentRuntime {
 
   async stop() {
     this.stopping = true;
+    this.denyApprovals();
     this.rpc?.kill();
     if (!this.rpc) this.setState('stopped', null);
   }

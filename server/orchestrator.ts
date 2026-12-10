@@ -1306,7 +1306,7 @@ export class ProjectRuntime {
   }
 
   sendMessage(from: Role, to: Role, kind: 'note' | 'question' | 'answer' | 'request', text: string, taskId: number | null) {
-    if (from === 'manager' && kind === 'answer') this.pendingQuestion = null;
+    if (from === 'manager' && to === 'developer' && kind === 'answer') this.pendingQuestion = null;
     if (from === 'developer' && kind === 'question') {
       this.pendingQuestion = text;
       this.devTurn.asked = true;

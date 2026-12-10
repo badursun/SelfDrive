@@ -54,6 +54,7 @@ export class CodexAppServerAgent extends AgentRuntime {
       if (/error/i.test(t)) this.host.onEvent('stderr', `${this.host.role}: ${t.trim().slice(0, 400)}`);
     });
     rpc.on('exit', (code: number) => {
+      this.denyApprovals();
       this.rpc = null;
       this.turnId = null;
       this.setState(this.stopping ? 'stopped' : 'error', this.stopping ? null : `app-server exited (${code})`);
@@ -143,6 +144,7 @@ export class CodexAppServerAgent extends AgentRuntime {
 
   async stop() {
     this.stopping = true;
+    this.denyApprovals();
     this.rpc?.kill();
     if (!this.rpc) this.setState('stopped', null);
   }

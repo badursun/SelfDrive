@@ -68,6 +68,7 @@ export class ClaudeStreamAgent extends AgentRuntime {
       this.host.onTurnEnd({ lastMessage: this.lastText, reason: 'spawn error' });
     });
     child.on('exit', (code) => {
+      this.denyApprovals();
       this.child = null;
       if (this.stopping) {
         this.setState('stopped', null);
@@ -90,6 +91,7 @@ export class ClaudeStreamAgent extends AgentRuntime {
 
   async stop() {
     this.stopping = true;
+    this.denyApprovals();
     const c = this.child;
     if (!c) return this.setState('stopped', null);
     c.stdin.end();

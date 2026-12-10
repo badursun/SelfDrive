@@ -245,3 +245,37 @@ test('a completed MCP tool call is recorded in the evidence trail', () => {
     files: [],
   });
 });
+
+test('stopping a Codex agent denies open approvals', async () => {
+  const ask = (id: string) => ({
+    id,
+    role: 'developer' as const,
+    source: 'permission' as const,
+    autoOption: 'acceptForSession',
+    title: 'Run command?',
+    detail: 'npm test',
+    options: [
+      { id: 'accept', label: 'Allow', kind: 'allow' as const },
+      { id: 'decline', label: 'Deny', kind: 'deny' as const },
+    ],
+  });
+  const settled = (promise: Promise<string>) =>
+    Promise.race([
+      promise.then((v) => ({ kind: 'resolve', v }), (e) => ({ kind: 'reject', e })),
+      new Promise<{ kind: string; v?: string }>((r) => setTimeout(() => r({ kind: 'pending' }), 100)),
+    ]);
+
+  const control = harness();
+  const normal = control.agent.addApproval(ask('control'));
+  assert.equal(control.agent.resolveApproval('control', 'accept'), true);
+  assert.deepEqual(await settled(normal), { kind: 'resolve', v: 'accept' }, 'control: an answered approval settles');
+
+  const target = harness();
+  target.agent.rpc = { kill() {} };
+  const pending = target.agent.addApproval(ask('target'));
+  await target.agent.stop();
+  const outcome = await settled(pending);
+  assert.equal(outcome.kind, 'resolve', 'stop must settle an open approval, not leave its request pending');
+  assert.equal(outcome.v, 'decline', 'stop must deny the open approval');
+  assert.equal(target.agent.approvals.size, 0, 'a stopped agent must not retain approvals');
+});
