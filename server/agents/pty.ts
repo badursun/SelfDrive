@@ -357,6 +357,10 @@ export class PtyAgent extends AgentRuntime {
     return this.chunks.join('');
   }
 
+  screenSize() {
+    return { cols: this.cols, rows: this.rows };
+  }
+
   pid() {
     return this.term?.pid ?? null;
   }

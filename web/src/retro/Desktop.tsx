@@ -7,6 +7,7 @@ import logo from '../assets/self-drive-logo.png';
 import { AboutBody } from './About.tsx';
 import { AgentIcon, AmpIcon, BoardIcon, ComputerIcon, DesktopIcon, FolderIcon } from './icons.tsx';
 import { Player } from './Player.tsx';
+import { RetroTerm } from './Term.tsx';
 import { ContextMenu, DisplayProps, loadWall, ProjectProps, RunDialog, ShutdownDialog, wallStyle, type MenuItem } from './Extras.tsx';
 import { chime } from './sound.ts';
 import './retro.css';
@@ -45,7 +46,7 @@ const COLUMNS: { id: TaskStatus; label: string }[] = [
 ];
 const SIZE: Record<Kind, [number, number]> = {
   folder: [420, 260],
-  agent: [560, 440],
+  agent: [760, 520],
   board: [860, 460],
   about: [440, 270],
   computer: [380, 260],
@@ -463,22 +464,28 @@ function AgentView({ projectId, role }: { projectId: string; role: Role }) {
   };
   return (
     <div className="r98-agent">
-      <div className="r98-sunken r98-log" ref={logRef}>
-        {!items.length && <div className="r98-dim">{t('Henüz bir şey yok.')}</div>}
-        {items.map((c) => (
-          <div key={c.id} className={`r98-line k-${c.kind}`}>
-            <span className="r98-ts">[{fmtTime(c.ts, { hour: '2-digit', minute: '2-digit' })}]</span>{' '}
-            {c.kind === 'user' ? (
-              <b>&lt;{c.from && c.from !== 'user' ? c.from : t('sen')}&gt;</b>
-            ) : c.kind === 'agent' ? (
-              <b>&lt;{ROLE[role]}&gt;</b>
-            ) : (
-              <span className="r98-dim">*</span>
-            )}{' '}
-            <span className="r98-msg">{clip(c.kind === 'tool' || c.kind === 'command' ? c.title || c.text : c.text)}</span>
-          </div>
-        ))}
-      </div>
+      {agent?.transport === 'pty' || (agent?.transport === '-' && !items.length) ? (
+        <div className="r98-sunken r98-term-wrap">
+          <RetroTerm projectId={projectId} role={role} />
+        </div>
+      ) : (
+        <div className="r98-sunken r98-log" ref={logRef}>
+          {!items.length && <div className="r98-dim">{t('Henüz bir şey yok.')}</div>}
+          {items.map((c) => (
+            <div key={c.id} className={`r98-line k-${c.kind}`}>
+              <span className="r98-ts">[{fmtTime(c.ts, { hour: '2-digit', minute: '2-digit' })}]</span>{' '}
+              {c.kind === 'user' ? (
+                <b>&lt;{c.from && c.from !== 'user' ? c.from : t('sen')}&gt;</b>
+              ) : c.kind === 'agent' ? (
+                <b>&lt;{ROLE[role]}&gt;</b>
+              ) : (
+                <span className="r98-dim">*</span>
+              )}{' '}
+              <span className="r98-msg">{clip(c.kind === 'tool' || c.kind === 'command' ? c.title || c.text : c.text)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="r98-compose">
         <input
           className="r98-sunken r98-input"

@@ -1416,7 +1416,7 @@ wss.on('connection', (ws) => {
         agent?.resize(msg.cols, msg.rows);
       }
       else if (msg.type === 'pty-attach') {
-        const out: ServerMessage = { type: 'pty-reset', projectId: msg.projectId, role: msg.role, data: agent?.buffer() ?? '' };
+        const out: ServerMessage = { type: 'pty-reset', projectId: msg.projectId, role: msg.role, data: agent?.buffer() ?? '', ...(agent?.screenSize() ?? {}) };
         ws.send(JSON.stringify(out));
       }
     } catch {}

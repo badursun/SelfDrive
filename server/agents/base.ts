@@ -123,6 +123,10 @@ export abstract class AgentRuntime {
   buffer(): string {
     return '';
   }
+  /** The terminal's size, for screens that draw it without resizing it. */
+  screenSize(): { cols: number; rows: number } | null {
+    return null;
+  }
 
   protected setState(state: AgentState, detail: string | null = this.detail) {
     this.state = state;

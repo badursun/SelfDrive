@@ -577,7 +577,7 @@ export type ServerMessage =
   | { type: 'projects'; projects: Project[] }
   | { type: 'agent'; projectId: string; status: AgentStatus }
   | { type: 'pty'; projectId: string; role: Role; data: string }
-  | { type: 'pty-reset'; projectId: string; role: Role; data: string }
+  | { type: 'pty-reset'; projectId: string; role: Role; data: string; cols?: number; rows?: number }
   | { type: 'chat'; projectId: string; item: ChatItem }
   | { type: 'chat-delta'; projectId: string; role: Role; itemId: string; delta: string }
   | { type: 'tasks'; projectId: string; tasks: Task[] }
