@@ -1,6 +1,6 @@
 import { MachineSwitcher, RemoteDown } from './components/Machines.tsx';
 import { InboxBell } from './components/Inbox.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels';
 import { machine, onConnection } from './api.ts';
 import { loadAdapters, useServerSync, useStore } from './store.ts';
@@ -22,7 +22,10 @@ import { HelpBook, HelpIcon } from './components/HelpBook.tsx';
 import logo from './assets/selfdrive-vertical-logo.png';
 import { AgentsView, ProjectsView, SettingsView } from './components/Sidebar.tsx';
 import { StateDot } from './components/bits.tsx';
-import { Bot, FolderKanban, Plus, Settings, Zap, type LucideIcon } from 'lucide-react';
+import { Bot, FolderKanban, Info, Plus, Settings, Zap, type LucideIcon } from 'lucide-react';
+// Retro mode (About box and the 1998 desktop) lives in ./retro and loads only when opened.
+const AboutDialog = lazy(() => import('./retro/index.ts').then((m) => ({ default: m.AboutDialog })));
+const RetroDesktop = lazy(() => import('./retro/index.ts').then((m) => ({ default: m.Desktop })));
 
 const ACTIVE_KEY = 'selfdrive.active';
 type SideView = 'projects' | 'agents' | 'settings';
@@ -49,6 +52,8 @@ export function App() {
   const sidePanel = usePanelRef();
   const layout = useDefaultLayout({ id: 'selfdrive-shell', storage: localStorage });
   const [help, setHelp] = useState(() => !localStorage.getItem('selfdrive.helpSeen'));
+  const [about, setAbout] = useState(false);
+  const [retro, setRetro] = useState(false);
   const sideLayout = useDefaultLayout({ id: 'selfdrive-side-v3', storage: localStorage });
   // Sidebar sections (Projeler / Onayını bekleyenler / Kullanım / Sistem): each folds down to its header; sizes are remembered by the layout.
   const secRefs = { projects: usePanelRef(), asks: usePanelRef(), usage: usePanelRef(), system: usePanelRef() };
@@ -248,6 +253,9 @@ export function App() {
           ))}
           <div className="spacer" />
           <InboxBell onOpenProject={(id) => (setActive(id), setDrawer(false))} />
+          <button className="help-btn" title={t('SelfDrive hakkında')} onClick={() => setAbout(true)}>
+            <Info />
+          </button>
           <button className="help-btn" title={t('Kullanım kılavuzu')} onClick={() => setHelp(true)}>
             <HelpIcon />
           </button>
@@ -300,6 +308,10 @@ export function App() {
       <StatusBar online={online} project={current} />
       <ScreenFlash />
       <UpdateOverlay online={online} />
+      <Suspense fallback={null}>
+        {about && <AboutDialog onClose={() => setAbout(false)} onRetro={() => (setAbout(false), setRetro(true))} />}
+        {retro && <RetroDesktop onExit={() => setRetro(false)} />}
+      </Suspense>
       {help && <HelpBook onClose={() => (localStorage.setItem('selfdrive.helpSeen', '1'), setHelp(false))} />}
       {creating && (
         <NewProjectDialog
