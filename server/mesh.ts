@@ -108,7 +108,10 @@ export function peerOf(req: IncomingMessage): Peer | null {
 // ---------------- addresses ----------------
 
 const isTailnetHost = (h: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(h) || /^fd7a:115c:a1e0:/i.test(h.replace(/^\[|\]$/g, '')) || h.endsWith('.ts.net');
-const isLoopback = (h: string) => ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(h);
+// URL.hostname keeps 127.0.0.2 as-is and normalises 127.1 / 2130706433 to 127.0.0.1, and IPv4-mapped
+// loopback to [::ffff:7f00:x]. A fixed list left most of 127.0.0.0/8 able to point us at our own ports.
+const isLoopback = (h: string) =>
+  h === 'localhost' || /^127\./.test(h) || h === '[::1]' || h === '::1' || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/i.test(h);
 
 /** A peer address we are willing to send a token to: https anywhere; plain http only inside the tailnet (or this machine, for tests). */
 export function checkUrl(raw: string, via: Via): string {
@@ -553,7 +556,14 @@ export function relaySocket(peerId: string, req: IncomingMessage, socket: Duplex
   });
   remote.once('open', () => {
     remote.removeAllListeners('error');
+    // A peer frame can be invalid before the browser handshake finishes. ws emits 'error' even with no
+    // listener, which would take down the daemon during that window; keep a guard until 'local' exists.
+    remote.on('error', () => {
+      socket.destroy();
+      remote.terminate();
+    });
     accept((local) => {
+      remote.removeAllListeners('error');
       remote.on('message', (d) => local.readyState === local.OPEN && local.send(String(d)));
       local.on('message', (d) => remote.readyState === remote.OPEN && remote.send(String(d)));
       const closeBoth = () => {
