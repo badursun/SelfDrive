@@ -72,11 +72,15 @@ function isFolder(base: string, d: Dirent): boolean {
 export function listDir(asked: string, opts: { hidden: boolean; projects: Map<string, string> }) {
   // a path that is not on this machine (e.g. typed for another one): show the nearest folder that exists
   let base = asked;
-  while (!existsSync(base) && dirname(base) !== base) base = dirname(base);
-  let note: string | null = base !== asked ? t('{path} bu makinede yok; en yakın üst klasör gösteriliyor.', { path: asked }) : null;
+  let note: string | null = null;
   let entries: Entry[] = [];
   let truncated = false;
   try {
+    while (dirname(base) !== base) {
+      if (existsSync(base) && (base === asked || statSync(base, { throwIfNoEntry: false })?.isDirectory())) break;
+      base = dirname(base);
+    }
+    if (base !== asked) note = t('{path} bu makinede yok; en yakın üst klasör gösteriliyor.', { path: asked });
     const all = safeEntries(base).filter((d) => opts.hidden || !d.name.startsWith('.'));
     all.sort((a, b) => {
       const ad = isFolder(base, a),

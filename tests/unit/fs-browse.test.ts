@@ -31,6 +31,14 @@ test('a path that is not there falls back to the nearest existing parent, with a
   assert.ok(r.note?.includes(join(root, 'nope', 'deeper')));
 });
 
+test('a missing path below a file falls back to the nearest directory', () => {
+  const asked = join(root, 'notes.txt', 'subfolder');
+  const result = listDir(asked, { hidden: false, projects: new Map() });
+  assert.equal(result.path, root, 'fallback must be a directory, not the existing file');
+  assert.deepEqual(result.entries.map((entry) => entry.name), ['app', 'notes.txt']);
+  assert.ok(result.note?.includes(asked));
+});
+
 test('peek reads hints and the start of the README', () => {
   const p = peek(join(root, 'app'), new Map());
   assert.equal(p.git, true);
@@ -51,6 +59,8 @@ test('peek counts a symlink to a folder as a folder, like listDir', (t) => {
   const entries = listDir(scanned, { hidden: false, projects: new Map() }).entries;
   assert.equal(entries.find((e) => e.name === 'plain')?.dir, true, 'control: a real folder is a folder');
   assert.equal(entries.find((e) => e.name === 'link')?.dir, true, 'control: a symlink to a folder is a folder');
+  const link = join(scanned, 'link');
+  assert.equal(listDir(join(link, 'missing'), { hidden: false, projects: new Map() }).path, link);
 
   const p = peek(scanned, new Map());
   assert.equal(p.folders, 2, 'peek must agree with listDir on both folders');
