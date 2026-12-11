@@ -1320,8 +1320,10 @@ export class ProjectRuntime {
       text,
       taskId,
       // Notes never start a turn on their own: they reach a busy agent at once and an idle one with its next turn.
+      // Every kind goes into a running turn: a request means "now", and holding it until the turn ends left it
+      // waiting for as long as the recipient's longest command.
       wake: kind !== 'note',
-      steer: kind !== 'request',
+      steer: true,
     });
     return this.describeDelivery(msg);
   }

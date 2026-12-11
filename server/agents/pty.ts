@@ -68,6 +68,9 @@ const DIALOGS: { kind: 'bypass' | 'trust'; title: string; test: RegExp; yes: Reg
   },
 ];
 
+/** What Claude Code prints under the cut-off turn ("Interrupted · What should Claude do instead?"). */
+const INTERRUPTED = /\bInterrupted\b/;
+
 export class PtyAgent extends AgentRuntime {
   readonly transport = 'pty';
   /** Claude and Codex TUIs both accept typing while busy and fold it into the running turn. */
@@ -86,6 +89,9 @@ export class PtyAgent extends AgentRuntime {
   private bgWait: { what: string; last: () => string | null } | null = null;
   private openDialog: string | null = null;
   private lastInjectAt = 0;
+  /** Last Claude hook seen: an interrupt is only taken as the turn's end when Claude stayed silent after it. */
+  private lastHookAt = 0;
+  private interruptTimer: NodeJS.Timeout | null = null;
   private stopping = false;
   private watcher: CodexRolloutWatcher | null = null;
 
@@ -149,6 +155,7 @@ export class PtyAgent extends AgentRuntime {
       this.onOutput(`\r\n\x1b[90m[selfdrive] process exited (${exitCode})\x1b[0m\r\n`);
       // onOutput sees the pre-exit state and may arm a fresh quiet/dialog timer; a dead process has no turn left.
       if (this.quietTimer) clearTimeout(this.quietTimer);
+      if (this.interruptTimer) clearTimeout(this.interruptTimer);
       if (this.dialogTimer) clearTimeout(this.dialogTimer);
       this.quietTimer = null;
       this.dialogTimer = null;
@@ -280,6 +287,7 @@ export class PtyAgent extends AgentRuntime {
     if (this.shellTimer) clearTimeout(this.shellTimer);
     this.shellTimer = null;
     if (this.quietTimer) clearTimeout(this.quietTimer);
+    if (this.interruptTimer) clearTimeout(this.interruptTimer);
     if (this.dialogTimer) clearTimeout(this.dialogTimer);
     const t = this.term;
     if (!t) return this.setState('stopped', null);
@@ -321,6 +329,28 @@ export class PtyAgent extends AgentRuntime {
 
   async interrupt() {
     this.term?.write(this.launch.interruptKeys ?? '\x1b');
+    // Claude Code runs no Stop hook when a turn is interrupted, so without this the agent would look busy until
+    // its next Stop and every message for it would wait. Once the screen shows the interrupt and no hook has
+    // arrived since, the turn is over.
+    if (this.launch.completion !== 'claude-hooks' || this.state !== 'working') return;
+    const at = Date.now();
+    let tries = 0;
+    const check = () => {
+      this.interruptTimer = null;
+      if (this.state !== 'working' || this.lastHookAt > at || this.openDialog) return;
+      const tail = this.screenLines().slice(-12).join('\n');
+      if (INTERRUPTED.test(tail)) {
+        this.clearShellTimer();
+        this.tool = null;
+        this.host.onEvent('agent', `${this.host.role}: turn interrupted`);
+        this.becomeIdle();
+        this.host.onTurnEnd({ lastMessage: null, reason: 'interrupted' });
+        return;
+      }
+      if (++tries < 10) this.interruptTimer = setTimeout(check, 1000);
+    };
+    if (this.interruptTimer) clearTimeout(this.interruptTimer);
+    this.interruptTimer = setTimeout(check, 1500);
   }
 
   async compact() {
@@ -366,6 +396,7 @@ export class PtyAgent extends AgentRuntime {
   }
 
   handleHook(event: string, p: any): unknown {
+    if (!p?.agent_id) this.lastHookAt = Date.now();
     // Claude is active again only when the main agent takes a turn or a tool; its next Stop decides about the turn.
     // Not SubagentStart/SubagentStop: Claude Code runs a helper agent right after a turn ends (seen 2 s after Stop),
     // and a subagent's own tool calls carry agent_id.
