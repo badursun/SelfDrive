@@ -95,6 +95,20 @@ test('a relayed pairing with a loopback address is refused without consuming the
     assert.equal(remote.status, 400, 'a relayed loopback address must be rejected');
     assert.equal(codeView()?.code, code, 'a refused pairing must not consume the code');
     assert.equal(peers().some((p) => p.id === 'peer-loopback-remote'), false, 'a refused pairing must not store a peer');
+
+    // The whole 127.0.0.0/8 is loopback, not just 127.0.0.1; URL hostname keeps 127.0.0.2 verbatim.
+    for (const host of ['127.0.0.2', '127.42.7.9']) {
+      const c = newCode().code;
+      const other = await post(
+        {
+          code: c,
+          from: { id: `peer-loopback-${host}`, name: 'RemotePeer', url: `https://${host}:1881`, via: 'internet', token: 'another-token-1234567890', version: '1' },
+        },
+        { 'x-forwarded-for': '203.0.113.7' },
+      );
+      assert.equal(other.status, 400, `a relayed peer must not point us at ${host}`);
+      assert.equal(peers().some((p) => p.id === `peer-loopback-${host}`), false, `${host} must not be stored`);
+    }
   } finally {
     server.closeAllConnections();
     server.close();

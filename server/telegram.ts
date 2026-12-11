@@ -760,6 +760,9 @@ async function poll(ctl: AbortController) {
       setState('running');
       backoff = 2000;
       for (const u of updates) {
+        // A loop stopped mid-batch (another bot, polling restarted) must not touch the store that replaced it:
+        // its offset would confirm, and so drop, the new loop's updates. Unread ones stay for the new loop.
+        if (ctl.signal.aborted) return;
         store.offset = u.update_id + 1;
         save();
         await onUpdate(u).catch((e) => console.error('[telegram] update:', e.message));

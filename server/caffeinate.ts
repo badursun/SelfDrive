@@ -30,11 +30,16 @@ export function updateCaffeinate() {
     flags = nextFlags;
     const spawned = spawn('/usr/bin/caffeinate', [flags, '-w', String(process.pid)], { stdio: 'ignore' });
     child = spawned;
-    spawned.on('exit', () => {
-      // A replacement may already be running when the old process's exit event arrives.
+    const clear = () => {
+      // A replacement may already be running when the old child reports an exit or error.
       if (child !== spawned) return;
       child = null;
       broadcastGlobal();
+    };
+    spawned.on('exit', clear);
+    spawned.on('error', (error) => {
+      console.error('[caffeinate]', error.message);
+      clear();
     });
   }
   broadcastGlobal();

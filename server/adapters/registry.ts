@@ -393,7 +393,11 @@ function loadCustom(): AdapterDef[] {
           return ids.map((id) => ({ id, label: id }));
         },
         create(view, host, config, bin) {
-          if (view === 'chat' && s.acp) return new AcpAgent(host, config, resolveBin(s.acp.command) ?? bin, s.acp.args ?? []);
+          if (view === 'chat' && s.acp) {
+            // Hand-written adapters.json can put any JSON value here; only string args can be spawned.
+            const args = Array.isArray(s.acp.args) ? s.acp.args.filter((a): a is string => typeof a === 'string') : [];
+            return new AcpAgent(host, config, resolveBin(s.acp.command) ?? bin, args);
+          }
           const t = s.terminal!;
           const model = config.model;
           // Hand-written adapters.json can put any JSON value here. Only string args can be spawned, and a
