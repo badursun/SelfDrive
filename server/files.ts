@@ -57,6 +57,8 @@ const safeName = (name: string) =>
     .normalize('NFC')
     .replace(/[^\p{L}\p{N}._ -]/gu, '_')
     .replace(/^\.+/, '')
+    // findFile refuses any stored name with "..": a name kept with one could be saved but never opened again
+    .replace(/\.{2,}/g, '.')
     .slice(-120) || 'file';
 const STORED = /^([a-z0-9]{6,20})__(.+)$/u;
 
@@ -119,7 +121,8 @@ export function shareFromDisk(projectId: string, projectPath: string, path: stri
   const st = statSync(real);
   if (!st.isFile()) throw new Error('not a file');
   if (st.size > MAX_FILE) throw new Error(`file is larger than ${MAX_FILE / 1024 / 1024} MB`);
-  if (real.startsWith(realpathSync(dirOf(projectId)) + sep)) {
+  // The store folder appears with the project's first upload; before that nothing in it can be the source.
+  if (existsSync(dirOf(projectId)) && real.startsWith(realpathSync(dirOf(projectId)) + sep)) {
     const hit = findFile(projectId, basename(real));
     if (hit) return hit;
   }
