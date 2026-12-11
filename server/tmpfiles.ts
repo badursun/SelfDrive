@@ -45,7 +45,9 @@ function newestMtime(path: string, budget = { n: 20_000 }): number {
     return 0;
   }
   let newest = st.mtimeMs;
-  if (!st.isDirectory() || --budget.n <= 0) return newest;
+  // Every entry must consume the budget, files included: `a && --n` skipped files and let one folder with
+  // tens of thousands of cache files stall the daemon, contrary to this walk's bounded contract.
+  if (--budget.n <= 0 || !st.isDirectory()) return newest;
   let names: string[] = [];
   try {
     names = readdirSync(path);
@@ -80,15 +82,27 @@ export function listTmp(projectId: string): TmpEntry[] {
   return names.map((name) => ({ name, touchedAt: newestMtime(join(dir, name)) }));
 }
 
+/** A command names an entry only when the path ends at a boundary; `dir/pro` is not `dir/profile`. */
+function mentions(command: string, path: string): boolean {
+  for (let at = command.indexOf(path); at >= 0; at = command.indexOf(path, at + 1)) {
+    const next = command[at + path.length];
+    if (next === undefined || !/[\w.-]/.test(next)) return true;
+  }
+  return false;
+}
+
 /**
  * Entries that can go: untouched for `idleMs` and not mentioned in any running command line (a browser started
  * with --user-data-dir=<entry> keeps its profile even when it has been idle for a day).
  */
 export function staleTmp(projectId: string, commands: string[], idleMs = TMP_IDLE_MS, now = Date.now(), entries = listTmp(projectId)): string[] {
   const dir = projectTmpDir(projectId);
+  // projectTmpEnv publishes TMPDIR with a trailing slash, so a process using $TMPDIR/<entry> names it with two
+  // slashes. Normalise that spelling before matching, or a live profile looks idle and gets removed.
+  const named = commands.map((c) => c.replace(/\/{2,}/g, '/'));
   return entries
     .filter((e) => now - e.touchedAt > idleMs)
-    .filter((e) => !commands.some((c) => c.includes(join(dir, e.name))))
+    .filter((e) => !named.some((c) => mentions(c, join(dir, e.name))))
     .map((e) => e.name);
 }
 

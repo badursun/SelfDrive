@@ -170,3 +170,47 @@ test("the agents' temporary folder: idle entries go, entries a running process n
   assert.ok(existsSync(join(dir, 'old-in-use')) && existsSync(join(dir, 'fresh')));
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('a profile named through the published TMPDIR is not mistaken for stale', (t) => {
+  const id = 'tmp-tmpdir-ref';
+  const dir = tmp.projectTmpDir(id);
+  const env = tmp.projectTmpEnv(id);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(env.TMPDIR, `${dir}/`);
+
+  const old = Date.now() / 1000 - 3 * 86400;
+  for (const name of ['idle', 'in-use-path', 'in-use-tmpdir']) {
+    mkdirSync(join(dir, name, 'Default'), { recursive: true });
+    writeFileSync(join(dir, name, 'Default', 'Prefs'), 'x');
+    for (const p of [join(dir, name, 'Default', 'Prefs'), join(dir, name, 'Default'), join(dir, name)]) utimesSync(p, old, old);
+  }
+  // $TMPDIR/<entry> is the natural way to name an entry, and the published value ends in a slash: dir//entry.
+  const commands = [
+    `/x/chrome --headless --user-data-dir=${join(dir, 'in-use-path')}`,
+    `/x/chrome --headless --user-data-dir=${env.TMPDIR}/in-use-tmpdir`,
+  ];
+  const stale = tmp.staleTmp(id, commands).sort();
+  assert.deepEqual(stale, ['idle'], 'both running profiles stay, only the untouched one goes');
+  assert.equal(tmp.removeTmp(id, stale), 1);
+  assert.ok(existsSync(join(dir, 'in-use-tmpdir')), 'the doubled slash must not make a live profile stale');
+});
+
+test('an entry whose name only prefixes a running path is stale', (t) => {
+  const id = 'tmp-prefix-ref';
+  const dir = tmp.projectTmpDir(id);
+  tmp.projectTmpEnv(id);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const old = Date.now() / 1000 - 3 * 86400;
+  for (const name of ['idle', 'profile', 'profile-extra', 'in-use']) {
+    mkdirSync(join(dir, name), { recursive: true });
+    writeFileSync(join(dir, name, 'Prefs'), 'x');
+    for (const p of [join(dir, name, 'Prefs'), join(dir, name)]) utimesSync(p, old, old);
+  }
+  // Control: naming one entry protects only that entry.
+  const control = tmp.staleTmp(id, [`/x/chrome --user-data-dir=${join(dir, 'in-use')}`]).sort();
+  assert.deepEqual(control, ['idle', 'profile', 'profile-extra'], 'control: only the named entry stays');
+  // Target: a path ending in "-extra" does not mention the shorter, unrelated "profile" entry.
+  const stale = tmp.staleTmp(id, [`/x/chrome --user-data-dir=${join(dir, 'profile-extra')}`]).sort();
+  assert.deepEqual(stale, ['idle', 'in-use', 'profile'], 'a longer sibling path must not protect a prefix-named entry');
+});
