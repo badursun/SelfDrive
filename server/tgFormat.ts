@@ -75,7 +75,8 @@ export function mdToHtml(md: string): string {
     }
     out.push(inline(line));
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  // Compact blank separators without rewriting newlines inside rendered blocks.
+  return out.filter((part, i) => part !== '' || out[i - 1] !== '').join('\n').trim();
 }
 
 /** Back to plain text when Telegram refuses the HTML (an unbalanced tag after a split). */

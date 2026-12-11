@@ -17,3 +17,13 @@ test('Markdown from the agents becomes Telegram HTML', () => {
   assert.equal(mdToHtml('üst\n\n---\n\nalt'), 'üst\n\nalt');
   assert.equal(htmlToText('<b>a &lt; b</b> &amp; c'), 'a < b & c');
 });
+
+test('compacts extra blank lines between paragraphs', () => {
+  assert.equal(mdToHtml('Before\n\n\nAfter'), 'Before\n\nAfter');
+});
+
+test('preserves consecutive blank lines in fenced code', () => {
+  const code = 'message = """first\n\n\nlast < end"""';
+  const html = mdToHtml(`Before\n\n\n\`\`\`python\n${code}\n\`\`\`\n\n\nAfter`);
+  assert.equal(html, 'Before\n\n<pre><code class="language-python">message = """first\n\n\nlast &lt; end"""</code></pre>\n\nAfter');
+});
