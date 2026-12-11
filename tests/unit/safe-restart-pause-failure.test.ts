@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -64,4 +64,35 @@ test('a failed safe restart restores projects paused by that attempt', async () 
     await disposeRuntime(first.id);
     await disposeRuntime(failing.id);
   }
+});
+
+test('a restart plan write failure releases the attempt’s pauses and leaves the daemon usable', async (t) => {
+  const p = db.projects.create('plan-write-failure', home, settings);
+  const rt = runtime(p.id);
+  rt.agents.manager = agent();
+  t.after(() => disposeRuntime(p.id));
+  const planPath = join(home, 'restart-plan.json');
+  mkdirSync(planPath); // a rename/write cannot replace a directory at the plan path
+  t.after(() => rmSync(planPath, { recursive: true, force: true }));
+  const restart = t.mock.fn(async () => {});
+
+  await assert.rejects(() => safeRestart({ restart }), { code: 'EISDIR' });
+  assert.equal(restart.mock.callCount(), 0);
+  assert.equal(db.projects.get(p.id)?.hold, null);
+  assert.equal(updateState().phase, 'idle');
+});
+
+test('a failed local restart handoff drops the published plan and releases its pause', async (t) => {
+  const p = db.projects.create('handoff-failure', home, settings);
+  const rt = runtime(p.id);
+  rt.agents.manager = agent();
+  t.after(() => disposeRuntime(p.id));
+  const logPath = join(home, 'daemon.log');
+  mkdirSync(logPath);
+  t.after(() => rmSync(logPath, { recursive: true, force: true }));
+
+  await assert.rejects(() => safeRestart(), { code: 'EISDIR' });
+  assert.equal(existsSync(join(home, 'restart-plan.json')), false);
+  assert.equal(db.projects.get(p.id)?.hold, null);
+  assert.equal(updateState().phase, 'idle');
 });

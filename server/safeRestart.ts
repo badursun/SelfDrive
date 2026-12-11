@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
-import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bus } from './bus.ts';
 import { DATA_DIR } from './config.ts';
 import { allRuntimes, runtime } from './orchestrator.ts';
-import type { Role } from './types.ts';
+import type { Project, Role } from './types.ts';
 import { t } from './i18n.ts';
 
 /**
@@ -44,8 +45,24 @@ export async function safeRestart(opts: { timeoutMin?: number; restart?: () => P
   // Only the agents that were actually running come back (a stopped manager stays stopped).
   const plan = live.map((rt) => ({ id: rt.project.id, name: rt.project.name, wasHeld: !!rt.project.hold, roles: rt.runningRoles() }));
   set({ phase: 'pausing', detail: live.length ? t('Projeler duraklatılıyor') : t('Çalışan proje yok'), waiting: [], since: Date.now(), done: false });
+  const paused = new Map<string, number>();
+  const pauseNote = t('Güvenli yeniden başlatma için duraklatıldı');
+  const ownPause = (id: string, hold: Project['hold']) =>
+    hold != null && hold.note === pauseNote && hold.since === paused.get(id);
+  const rememberPause = (id: string, hold: Project['hold']) => {
+    if (hold?.note === pauseNote) paused.set(id, hold.since);
+  };
+  let published = false;
   try {
-    for (const rt of live) if (!rt.project.hold) await rt.hold(false, { note: t('Güvenli yeniden başlatma için duraklatıldı') });
+    for (const rt of live) {
+      if (rt.project.hold) continue;
+      try {
+        await rt.hold(false, { note: pauseNote });
+      } finally {
+        // hold() can persist the pause before a subsequent side effect throws.
+        rememberPause(rt.project.id, rt.project.hold);
+      }
+    }
     const deadline = Date.now() + (opts.timeoutMin ?? 15) * 60_000;
     for (;;) {
       const waiting = live.filter((rt) => rt.project.hold?.state === 'pausing' && rt.isActive()).map((rt) => rt.project.name);
@@ -58,51 +75,66 @@ export async function safeRestart(opts: { timeoutMin?: number; restart?: () => P
       set({ detail: t('Ajanlar işini güvenli noktaya getiriyor: {projects}', { projects: waiting.join(', ') }), waiting });
       await new Promise((r) => setTimeout(r, 1000));
     }
-  } catch (e: any) {
-    // A pause can fail after earlier projects were already held. Undo those holds: a failed safe restart
-    // must not leave work stopped. A pause the user made before this attempt stays in place.
+    // A replacement hold added while waiting also belongs to the user/automatic policy, not the restart.
+    for (const [i, rt] of live.entries()) {
+      if (rt.project.hold && !ownPause(rt.project.id, rt.project.hold)) plan[i].wasHeld = true;
+    }
+    writePlan(plan);
+    published = true;
+    set({ phase: 'restarting', detail: t('SelfDrive yeniden başlatılıyor'), waiting: [] });
+    await (opts.restart ?? restartProcess)();
+  } catch (e) {
+    if (published) {
+      try { rmSync(PLAN, { force: true }); }
+      catch (cleanup) { console.error('[safe-restart] removing failed plan:', cleanup); }
+    }
+    // Restore only the pauses this attempt made, not user/automatic pauses that replaced them.
     for (const p of plan) {
-      if (p.wasHeld) continue;
+      const since = paused.get(p.id);
+      if (since === undefined || p.wasHeld) continue;
       try {
         const rt = runtime(p.id);
-        await rt.resumeRoles(p.roles);
-        await rt.unhold('auto');
-      } catch {}
+        if (!ownPause(p.id, rt.project.hold)) continue;
+        try { await rt.resumeRoles(p.roles); }
+        finally {
+          if (ownPause(p.id, rt.project.hold)) await rt.unhold('auto');
+        }
+      } catch (restore) { console.error('[safe-restart] restoring', p.name, restore); }
     }
-    set({ phase: 'idle', detail: t('Durduruldu: {error}', { error: e.message }), waiting: [] });
-    throw e;
-  }
-  writeFileSync(PLAN, JSON.stringify({ at: Date.now(), projects: plan }, null, 2));
-  set({ phase: 'restarting', detail: t('SelfDrive yeniden başlatılıyor'), waiting: [] });
-  if (!opts.restart) return restartProcess();
-  try {
-    await opts.restart();
-  } catch (e: any) {
-    rmSync(PLAN, { force: true });
-    for (const p of plan) {
-      if (p.wasHeld) continue;
-      try {
-        const rt = runtime(p.id);
-        await rt.resumeRoles(p.roles);
-        await rt.unhold('auto');
-      } catch {}
-    }
-    set({ phase: 'idle', detail: t('Durduruldu: {error}', { error: e.message }), waiting: [] });
+    set({ phase: 'idle', detail: t('Durduruldu: {error}', { error: e instanceof Error ? e.message : String(e) }), waiting: [] });
     throw e;
   }
 }
 
+/** Publish a complete plan on the same filesystem; boot never sees a partial JSON file. */
+function writePlan(projects: { id: string; name: string; wasHeld: boolean; roles: Role[] }[]) {
+  const dir = mkdtempSync(join(DATA_DIR, '.restart-plan-'));
+  try {
+    const path = join(dir, 'plan.json');
+    writeFileSync(path, JSON.stringify({ at: Date.now(), projects }, null, 2), { mode: 0o600 });
+    renameSync(path, PLAN);
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true }); }
+    catch (cleanup) { console.error('[safe-restart] removing temporary plan:', cleanup); }
+  }
+}
+
 /** Start a detached helper that waits for this daemon to exit, then runs the same command again; then exit. */
-function restartProcess() {
+async function restartProcess() {
   const log = openSync(join(DATA_DIR, 'daemon.log'), 'a');
-  const cmd = [process.execPath, ...process.execArgv, ...process.argv.slice(1)].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
-  const helper = spawn('/bin/sh', ['-c', `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done; exec ${cmd}`], {
-    cwd: process.cwd(),
-    env: process.env,
-    detached: true,
-    stdio: ['ignore', log, log],
-  });
-  helper.unref();
+  try {
+    const cmd = [process.execPath, ...process.execArgv, ...process.argv.slice(1)].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
+    const helper = spawn('/bin/sh', ['-c', `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done; exec ${cmd}`], {
+      cwd: process.cwd(),
+      env: process.env,
+      detached: true,
+      stdio: ['ignore', log, log],
+    });
+    await once(helper, 'spawn'); // rejects on spawn error; never stop the daemon without a helper
+    helper.unref();
+  } finally {
+    closeSync(log);
+  }
   // Graceful stop (agents saved), exactly like Ctrl+C.
   setTimeout(() => process.kill(process.pid, 'SIGTERM'), 300);
 }
