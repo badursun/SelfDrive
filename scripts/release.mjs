@@ -15,7 +15,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, createReadStream, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,20 +40,35 @@ if (!args.includes('--dirty') && out('git', ['-C', ROOT, 'status', '--porcelain'
   console.error('Working tree has changes; commit first (or pass --dirty to build HEAD anyway).');
   process.exit(1);
 }
-const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-const commit = out('git', ['-C', ROOT, 'rev-parse', '--short=10', 'HEAD']);
-const name = `${pkg.version}-${commit}`;
-const dest = join(ROOT, 'release', name);
-const stage = join(tmpdir(), `selfdrive-release-${name}`);
-rmSync(stage, { recursive: true, force: true });
-mkdirSync(join(stage, 'src'), { recursive: true });
-mkdirSync(dest, { recursive: true });
+const revision = out('git', ['-C', ROOT, 'rev-parse', 'HEAD']);
+const commit = out('git', ['-C', ROOT, 'rev-parse', '--short=10', revision]);
+const stage = mkdtempSync(join(tmpdir(), 'selfdrive-release-'));
+process.once('exit', () => rmSync(stage, { recursive: true, force: true }));
+const src = join(stage, 'src');
+mkdirSync(src);
 
 step(`source of ${commit}`);
-execFileSync('sh', ['-c', `git -C "${ROOT}" archive HEAD | tar -x -C "${join(stage, 'src')}"`], { stdio: 'inherit' });
+const archive = join(stage, 'source.tar');
+sh('git', ['-C', ROOT, 'archive', '--output', archive, revision]);
+sh('tar', ['-xf', archive, '-C', src]);
+rmSync(archive);
+const pkg = JSON.parse(readFileSync(join(src, 'package.json'), 'utf8'));
+const name = `${pkg.version}-${commit}`;
+const releaseRoot = join(ROOT, 'release');
+const dest = join(releaseRoot, name);
+if (existsSync(dest)) throw new Error(`release/${name} already exists; move it aside before rebuilding`);
+mkdirSync(releaseRoot, { recursive: true });
+// Stage on the destination filesystem so the final rename exposes the complete set at once.
+const pending = mkdtempSync(join(releaseRoot, '.building-'));
+process.once('exit', () => rmSync(pending, { recursive: true, force: true }));
+const output = join(pending, name);
+mkdirSync(output);
 
 step('web UI');
-sh('pnpm', ['exec', 'vite', 'build', '--config', 'web/vite.config.ts', '--outDir', join(stage, 'src', 'web', 'dist'), '--emptyOutDir'], { cwd: ROOT });
+// Resolve build dependencies from the archived lockfile, not the live checkout.
+sh('pnpm', ['install', '--frozen-lockfile', '--prod=false'], { cwd: src, env: { ...process.env, CI: 'true' } });
+sh('pnpm', ['exec', 'vite', 'build', '--config', 'web/vite.config.ts'], { cwd: src });
+rmSync(join(src, 'node_modules'), { recursive: true, force: true });
 // what the bundle does not need at run time
 for (const p of ['tests', 'menubar', 'docs/help/img', '.github']) rmSync(join(stage, 'src', p), { recursive: true, force: true });
 writeFileSync(join(stage, 'src', 'RELEASE'), `${pkg.version} ${commit}\n`);
@@ -70,14 +85,16 @@ for (const target of TARGETS) {
     sh('npx', ['-y', `pnpm@${PNPM}`, ...install, '--os=darwin', '--cpu=arm64', '--cpu=x64'], { cwd: dir, env: { ...process.env, CI: 'true' } });
   } else {
     const platform = target === 'linux-x64' ? 'linux/amd64' : 'linux/arm64';
+    // Match the owner of the bind mount; keep package caches in the disposable container.
     sh('docker', [
-      'run', '--rm', '--platform', platform, '-e', 'CI=true', '-v', `${dir}:/app`, '-w', '/app', `node:${NODE}-bookworm`,
-      'sh', '-c', `npx -y pnpm@${PNPM} ${install.join(' ')} && test -f node_modules/node-pty/build/Release/pty.node`,
+      'run', '--rm', '--platform', platform, '--user', `${process.getuid()}:${process.getgid()}`,
+      '-e', 'CI=true', '-e', 'HOME=/tmp', '-v', `${dir}:/app`, '-w', '/app', `node:${NODE}-bookworm`,
+      'sh', '-c', `npx -y pnpm@${PNPM} ${install.join(' ')} --store-dir=/tmp/pnpm-store && test -f node_modules/node-pty/build/Release/pty.node`,
     ]);
   }
   const file = `selfdrive-${pkg.version}-${target}.tar.gz`;
-  execFileSync('sh', ['-c', `COPYFILE_DISABLE=1 tar --no-xattrs -czf "${join(dest, file)}" -C "${join(stage, target)}" selfdrive`], { stdio: 'inherit' });
-  bundles[target] = { file, sha256: await sha256(join(dest, file)), size: statSync(join(dest, file)).size };
+  sh('tar', ['--no-xattrs', '-czf', join(output, file), '-C', join(stage, target), 'selfdrive'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  bundles[target] = { file, sha256: await sha256(join(output, file)), size: statSync(join(output, file)).size };
   console.log(`  ${file}  ${(bundles[target].size / 1e6).toFixed(1)} MB`);
 }
 
@@ -98,7 +115,7 @@ for (const [k, file] of Object.entries(NODE_FILES)) {
 }
 
 const manifest = { name: 'selfdrive', version: pkg.version, commit, builtAt: Date.now(), node: { version: NODE, files: nodeFiles }, bundles };
-writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2));
+writeFileSync(join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
 // the same as KEY=value lines: the installer reads them with grep (no jq/python on a fresh machine); never sourced
 const env = [`VERSION=${pkg.version}`, `COMMIT=${commit}`, `NODE_VERSION=${NODE}`];
 for (const [k, v] of Object.entries(nodeFiles)) {
@@ -109,11 +126,11 @@ for (const [k, v] of Object.entries(bundles)) {
   const K = k.replace(/-/g, '_');
   env.push(`BUNDLE_${K}_FILE=${v.file}`, `BUNDLE_${K}_SHA=${v.sha256}`);
 }
-writeFileSync(join(dest, 'manifest.env'), env.join('\n') + '\n');
-copyFileSync(join(ROOT, 'scripts', 'install.sh'), join(dest, 'install.sh'));
+writeFileSync(join(output, 'manifest.env'), env.join('\n') + '\n');
+copyFileSync(join(src, 'scripts', 'install.sh'), join(output, 'install.sh'));
 writeFileSync(
-  join(dest, 'SHA256SUMS'),
-  (await Promise.all(['manifest.json', 'manifest.env', 'install.sh', ...Object.values(bundles).map((b) => b.file)].map(async (f) => `${await sha256(join(dest, f))}  ${f}`))).join('\n') + '\n',
+  join(output, 'SHA256SUMS'),
+  (await Promise.all(['manifest.json', 'manifest.env', 'install.sh', ...Object.values(bundles).map((b) => b.file)].map(async (f) => `${await sha256(join(output, f))}  ${f}`))).join('\n') + '\n',
 );
-rmSync(stage, { recursive: true, force: true });
+renameSync(output, dest);
 console.log(`\n✓ release/${name}: ${Object.keys(bundles).join(', ')}`);

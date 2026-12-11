@@ -226,7 +226,9 @@ pnpm i18n:check   # every interface text translated
 Translators: `pnpm i18n:extract` adds new texts to `i18n/locales/*.json`, then `node scripts/i18n-validate.mjs`.
 
 Release bundles: `pnpm release` builds them from the committed code into `release/` (Docker is needed for the
-Linux bundles); `pnpm release:publish` uploads the newest one as a GitHub release, which the installer then uses.
+Linux bundles). A release directory appears only when all requested bundles and checksums are ready. Move an existing
+version-and-commit directory out of `release/` before rebuilding it. `pnpm release:publish` uploads the newest release
+to GitHub, which the installer then uses.
 
 ## License
 

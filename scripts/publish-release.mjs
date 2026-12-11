@@ -23,6 +23,7 @@ const versionOf = (dir) => {
 };
 // The newest version wins even if an older release directory was touched later; mtime only breaks version ties.
 const dirs = readdirSync(base)
+  .filter((d) => !d.startsWith('.building-'))
   .map((d) => join(base, d))
   .filter((d) => statSync(d).isDirectory())
   .sort((a, b) => versionOf(b).localeCompare(versionOf(a), undefined, { numeric: true }) || statSync(b).mtimeMs - statSync(a).mtimeMs);
