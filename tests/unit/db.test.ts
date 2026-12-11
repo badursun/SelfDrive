@@ -12,7 +12,7 @@ process.env.SELFDRIVE_PORT = '4391';
 
 after(() => rmSync(home, { recursive: true, force: true }));
 
-const { projects, tasks, chat, globalSettings, kv } = await import('../../server/db.ts');
+const { projects, tasks, chat, globalSettings, history, kv } = await import('../../server/db.ts');
 
 const project = projects.create('Probe', join(tmpdir(), 'sd-db-project'), {});
 
@@ -126,4 +126,24 @@ test('done tasks closed before ticking get their checklist ticked from the accep
   assert.equal(db.tasks.get(open.id)!.description, '- [ ] A', 'only done tasks');
   db.tasks.update(accepted.id, { description: '- [ ] A\n- [ ] B' });
   assert.equal(db.backfillCriteriaTicks(tickCriteria), 0, 'runs once per database');
+});
+
+test('board mutations roll back if their history cannot be recorded', () => {
+  const task = tasks.create(project.id, { title: 'atomic transition' }, 'probe');
+  const raw = new DatabaseSync(join(home, 'selfdrive.db'));
+  try {
+    raw.exec(`CREATE TRIGGER reject_board_history BEFORE INSERT ON task_history
+      WHEN NEW.task_id = ${task.id} AND NEW.kind IN ('edited', 'deleted')
+      BEGIN SELECT RAISE(ABORT, 'history write failed'); END`);
+    assert.throws(() => tasks.update(task.id, { status: 'doing', title: 'renamed' }, 'probe'), /history write failed/);
+    assert.deepEqual(tasks.get(task.id), task);
+    assert.equal(history.since(project.id, 0, 100, task.id).some((item) => item.kind === 'status'), false);
+    assert.throws(() => tasks.remove(task.id, 'probe'), /history write failed/);
+    assert.deepEqual(tasks.get(task.id), task);
+  } finally {
+    raw.exec('DROP TRIGGER IF EXISTS reject_board_history');
+    raw.close();
+  }
+  assert.equal(tasks.update(task.id, { status: 'doing' }, 'probe')?.status, 'doing');
+  assert.ok(history.since(project.id, 0, 100, task.id).some((item) => item.kind === 'status' && item.to === 'doing'));
 });

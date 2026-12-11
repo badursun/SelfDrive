@@ -315,6 +315,19 @@ export const sessions = {
   },
 };
 
+/** Keep a logical write and its audit metadata in the same synchronous SQLite transaction. */
+function writeTransaction<T>(write: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = write();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export const tasks = {
   list(projectId: string): Task[] {
     return (db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM task_comments c WHERE c.task_id = t.id) AS comments FROM tasks t WHERE project_id = ? ORDER BY sort, id`).all(projectId) as Row[]).map(toTask);
@@ -357,27 +370,33 @@ export const tasks = {
     by = 'unknown',
   ): Task | null {
     if (patch.priority !== undefined && !TASK_PRIORITIES.includes(patch.priority)) throw new Error('bad priority');
-    const cur = this.get(id);
-    if (!cur) return null;
-    const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
-    db.prepare(
-      'UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, sort = ?, updated_at = ? WHERE id = ?',
-    ).run(next.title, next.description, next.status, next.priority, next.sort, Date.now(), id);
-    if (next.status !== cur.status) history.add(cur.projectId, id, next.title, 'status', by, cur.status, next.status);
-    const edited = (['title', 'description', 'priority'] as const).filter((k) => next[k] !== cur[k]);
-    if (edited.length) history.add(cur.projectId, id, next.title, 'edited', by, null, null, edited.join(', '));
-    return this.get(id);
+    return writeTransaction(() => {
+      const cur = this.get(id);
+      if (!cur) return null;
+      const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+      db.prepare(
+        'UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, sort = ?, updated_at = ? WHERE id = ?',
+      ).run(next.title, next.description, next.status, next.priority, next.sort, Date.now(), id);
+      if (next.status !== cur.status) history.add(cur.projectId, id, next.title, 'status', by, cur.status, next.status);
+      const edited = (['title', 'description', 'priority'] as const).filter((k) => next[k] !== cur[k]);
+      if (edited.length) history.add(cur.projectId, id, next.title, 'edited', by, null, null, edited.join(', '));
+      return this.get(id);
+    });
   },
   remove(id: number, by = 'unknown') {
-    const cur = this.get(id);
-    db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
-    if (cur) history.add(cur.projectId, id, cur.title, 'deleted', by, cur.status, null);
+    return writeTransaction(() => {
+      const cur = this.get(id);
+      db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+      if (cur) history.add(cur.projectId, id, cur.title, 'deleted', by, cur.status, null);
+    });
   },
   comment(taskId: number, author: string, text: string): TaskComment {
-    const ts = Date.now();
-    const res = db.prepare('INSERT INTO task_comments (task_id, author, text, ts) VALUES (?, ?, ?, ?)').run(taskId, author, text, ts);
-    db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(ts, taskId);
-    return { id: Number(res.lastInsertRowid), taskId, author, text, ts };
+    return writeTransaction(() => {
+      const ts = Date.now();
+      const res = db.prepare('INSERT INTO task_comments (task_id, author, text, ts) VALUES (?, ?, ?, ?)').run(taskId, author, text, ts);
+      db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(ts, taskId);
+      return { id: Number(res.lastInsertRowid), taskId, author, text, ts };
+    });
   },
   comments(taskId: number): TaskComment[] {
     return (db.prepare('SELECT * FROM task_comments WHERE task_id = ? ORDER BY id').all(taskId) as Row[]).map((r) => ({
