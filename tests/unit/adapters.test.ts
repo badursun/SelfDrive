@@ -268,3 +268,17 @@ test('every model placeholder in a custom terminal adapter argument is replaced 
     writeFileSync(ADAPTERS_FILE, '[]');
   }
 });
+
+test('malformed custom ACP args do not reach the agent', () => {
+  const control = JSON.stringify([{ id: 'acp-control', acp: { command: '/bin/sh', args: ['-c', 'echo ok'] }, models: [] }]);
+  writeFileSync(ADAPTERS_FILE, control);
+  const host = {} as any;
+  const config = { adapter: 'acp-control', model: null, effort: null, permission: 'auto' };
+  const good = getAdapter('acp-control')!.create('chat', host, config, '/bin/sh') as any;
+  assert.deepEqual(good.args, ['-c', 'echo ok'], 'control: valid ACP args are preserved');
+
+  writeFileSync(ADAPTERS_FILE, JSON.stringify([{ id: 'acp-bad-args', acp: { command: '/bin/sh', args: [null, 7, '-c'] }, models: [] }]));
+  const agent = getAdapter('acp-bad-args')!.create('chat', host, { ...config, adapter: 'acp-bad-args' }, '/bin/sh') as any;
+  assert.ok(agent.args.every((a: unknown) => typeof a === 'string'), 'only string args can be spawned');
+  assert.deepEqual(agent.args, ['-c'], 'malformed entries are dropped without changing valid ones');
+});
